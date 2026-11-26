@@ -1888,9 +1888,9 @@
     "_enabled": true,
     "__prefab": null,
     "isTestEnvironment": true,
-    "isClearLocalData": true,
+    "isClearLocalData": false,
     "gatewayAddresses": [
-      "http://127.0.0.1:8080"
+      "http://127.0.0.1:8080 "
     ],
     "_id": "c7386d6hBPO43rg1sdJ8A2"
   },
