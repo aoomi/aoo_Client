@@ -11,7 +11,7 @@
 // disagreeing about whether a nested bundle is available.
 export const COMMON_PREFAB_BUNDLE = 'games-common';
 export const COMMON_ASSET_BUNDLE = 'common';
-export const NUMPAD_ASSET = 'Numpad';
+export const NUM_KEY_ASSET = 'NumKey';
 export const COMMON_HEAD_ASSET = 'Prefab/CommonHead';
 
 export interface CommonPrefabCandidate {
@@ -20,6 +20,7 @@ export interface CommonPrefabCandidate {
 }
 
 const COMMON_CLUB_FORM_ASSETS = Object.freeze<Record<string, CommonPrefabCandidate>>({
+    Broadcast: { bundle: COMMON_ASSET_BUNDLE, asset: 'Prefab/Broadcast' },
     CommonRoom: { bundle: COMMON_PREFAB_BUNDLE, asset: 'Prefab/CommonRoom' },
     // The historic message variants are logical presentation keys. They now all
     // resolve to the one retained Message prefab instead of missing subtemplates.
@@ -43,7 +44,6 @@ const COMMON_CLUB_FORM_ASSETS = Object.freeze<Record<string, CommonPrefabCandida
     ChatPanel: { bundle: COMMON_PREFAB_BUNDLE, asset: 'Prefab/ChatPanel' },
     MagicExpressionPanel: { bundle: COMMON_PREFAB_BUNDLE, asset: 'Prefab/MagicPanel' },
     VoiceRecordingPanel: { bundle: COMMON_PREFAB_BUNDLE, asset: 'Prefab/VoiceRecordingPanel' },
-    SettingsPanel: { bundle: COMMON_ASSET_BUNDLE, asset: 'Prefab/SettingsPanel' },
 });
 
 export function resolveCommonPrefabAsset(formPath: string): CommonPrefabCandidate | null {
@@ -57,8 +57,8 @@ export function listCommonPrefabForms(): readonly string[] {
 
 /**
  * 数字键盘是可复用控件资源，不属于任一业务弹窗；调用方只拿逻辑键，
- * 由统一加载器解析到 Common Bundle，后续用户调整 Numpad 内部结构无需改业务路径。
+ * 由统一加载器解析到 Common Bundle，后续用户调整 NumKey 内部结构无需改业务路径。
  */
-export function resolveCommonNumpadAsset(assetKey: string): string | null {
-    return assetKey === NUMPAD_ASSET ? `Prefab/${NUMPAD_ASSET}` : null;
+export function resolveCommonNumKeyAsset(assetKey: string): string | null {
+    return assetKey === NUM_KEY_ASSET ? `Prefab/${NUM_KEY_ASSET}` : null;
 }

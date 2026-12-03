@@ -8,6 +8,7 @@ import { LobbyClubListController } from './LobbyClubListController';
 import { LobbyClubListGateway, type LobbyClubSummary } from './LobbyClubListGateway';
 import { hostRouteStore } from '../../../Common/Code/Runtime/navigation/HostRouteStore';
 import { HallRoomGateway } from '../HallRoomGateway';
+import type { NumKeyAvatarResource } from '../../../Common/Code/Runtime/ui/NumKeyService';
 
 interface ClubDetail extends LobbyClubSummary {
     roomCard?: number;
@@ -35,6 +36,7 @@ export class LobbyClubEntryController {
         private readonly playerId: number,
         private readonly playerName: string,
         private readonly accountId: string,
+        private readonly avatarResource: (assetId: number) => NumKeyAvatarResource | null,
     ) {}
 
     public install(): void {
@@ -48,6 +50,7 @@ export class LobbyClubEntryController {
         this.mainController = new LegacyClubMainController(
             this.forms, this.client, this.hallRoomGateway, this.mainNode, this.top, this.playerId, this.playerName,
             () => hostRouteStore.save(this.accountId, { name: 'lobby' }),
+            this.avatarResource,
         );
         this.mainController.install();
         this.forms.register('UILobbyClubList', {
@@ -132,7 +135,7 @@ export class LobbyClubEntryController {
         const createPanel = root.getChildByName('CreatecCub');
         if (!createPanel) return;
         createPanel.active = false;
-        this.onClick(createPanel.getChildByPath('Popup/Tag/Close'), () => { createPanel.active = false; });
+        this.onClick(createPanel.getChildByPath('Popup/Close'), () => { createPanel.active = false; });
         this.onClick(createPanel.getChildByPath('Create/Confirm'), () => { void this.createClub(root); });
     }
 

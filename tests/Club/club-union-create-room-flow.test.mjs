@@ -102,9 +102,9 @@ test('联盟建房使用下一步并接通 ClubRoomFee 参数界面', () => {
     assert.ok(node(settingsPrefab, 'EntryCent'));
     assert.ok(label(settingsPrefab, '房间名称'));
     assert.ok(label(settingsPrefab, '入场分数'));
-    assert.match(formManager, /bindClubNumericNumpads\(form\)/);
+    assert.match(formManager, /bindClubNumericNumKeys\(form\)/);
     assert.match(formManager, /form\.path\.startsWith\('club\/'\) \|\| form\.path\.includes\('\/club\/'\)/);
-    assert.match(formManager, /clubNumpadService\.open\(form\.node, \(\) => this\.loadCommonNumpad\(\)/);
+    assert.match(formManager, /clubNumKeyService\.open\(form\.node, \(\) => this\.loadCommonNumKey\(\)/);
     assert.match(formManager, /\['UIJoinClub', 'UIJoinUnion'\]\.includes\(form\.name\)/);
     assert.match(formManager, /EditBox\.InputMode\.NUMERIC/);
     assert.match(formManager, /EditBox\.InputMode\.PHONE_NUMBER/);
@@ -112,6 +112,6 @@ test('联盟建房使用下一步并接通 ClubRoomFee 参数界面', () => {
         'UIClubPromoterAdd/EditBox', 'UIForbidAddUser/EditBox', 'UIForbidGameAddUser/EditBox',
         'UIClubPromoterLevelAdd/EditBox', 'UIPromoterXIaShuAdd/EditBox', 'UIPromoterXiaShuList/EditBox',
         'UIUnionYaoQing/EditBox', 'UIYaoQing/EditBox',
-    ]) assert.ok(formManager.includes(`'${field}'`), `${field} 必须使用 Common Numpad`);
+    ]) assert.ok(formManager.includes(`'${field}'`), `${field} 必须使用 Common NumKey`);
     assert.equal(settingsMeta.uuid, 'aa957b46-d867-4e72-9c32-9774f4e53a10');
 });

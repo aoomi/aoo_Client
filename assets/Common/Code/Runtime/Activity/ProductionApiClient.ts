@@ -60,6 +60,23 @@ export class ProductionApiClient {
         return request;
     }
 
+    /** Authenticated resource descriptor for Cocos remote loaders (for example private avatar media). */
+    public authorizedResource(path: string): { url: string; headers: Readonly<Record<string, string>> } {
+        const token = this.currentAccessToken();
+        if (!token) throw new ProductionApiError('SESSION_EXPIRED', '登录会话已失效，请重新登录', 401, false);
+        const endpoints = resolveRuntimeEndpoints();
+        return {
+            url: this.endpoint(path),
+            headers: {
+                Authorization: `Bearer ${token}`,
+                [API_VERSION_HEADER]: API_VERSION,
+                'X-Device-Id': endpoints.deviceId,
+                'X-Client-Channel': endpoints.clientChannel,
+                'X-Client-Version': endpoints.clientVersion,
+            },
+        };
+    }
+
     public destroy(): void { this.disposed = true; this.cancelPending(); }
     public cancelPending(): void { for (const controller of this.controllers) controller.abort(); this.controllers.clear(); this.inflight.clear(); }
     public static operationKey(scope: string): string { return `client:${scope}:${this.uuid()}`.slice(0, 128); }

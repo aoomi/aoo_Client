@@ -1,4 +1,4 @@
-import { Label, Layout, Node, ScrollView, Toggle, UITransform, instantiate } from 'cc';
+import { Color, Label, Layout, Node, ScrollView, Toggle, UITransform, instantiate } from 'cc';
 import { UnifiedScroll } from '../../../Common/Code/UI/UnifiedScroll';
 import type { HallRoomRuleField, HallRoomRuleOption } from '../../../Lobby/Code/HallRoomGateway';
 
@@ -6,6 +6,8 @@ export interface RuleValidationResult { readonly ok: boolean; readonly message: 
 type RuleControl = 'radio' | 'checkbox' | 'number';
 type RuleOption = HallRoomRuleOption | string | number | boolean;
 interface OptionPlacement { readonly x: number; readonly y: number; readonly width: number; readonly visualRows: number; }
+
+const SELECTED_OPTION_TEXT_COLOR = Object.freeze({ r: 0xd0, g: 0x6e, b: 0x16 });
 
 /** 唯一规则渲染器：几何参数全部继承用户维护的 TemplateRoot，代码不写回 Prefab。 */
 export class CreateRoomRulePresenter {
@@ -75,7 +77,7 @@ export class CreateRoomRulePresenter {
             const label = category?.getComponent(Label);
             if (!category || !label || !radio || !checkbox) throw new Error(`规则模板节点契约无效: ${field.key}`);
             const categoryNode = category;
-            label.string = this.fieldLabel(field); radio.active = false; checkbox.active = false;
+            label.string = this.ruleTitleLabel(field); radio.active = false; checkbox.active = false;
             const control = this.control(field);
             const prototype = control === 'checkbox' ? checkbox : radio;
             const options: readonly RuleOption[] = control === 'number'
@@ -181,6 +183,11 @@ export class CreateRoomRulePresenter {
     private applyState(item: Node, selected: boolean): void {
         const selectedNode = item.getChildByName('Icon_Selected'); const unselectedNode = item.getChildByName('Icon_Unselected');
         if (selectedNode) selectedNode.active = selected; if (unselectedNode) unselectedNode.active = !selected;
+        const label = item.getChildByName('Label')?.getComponent(Label);
+        if (selected && label) {
+            label.color = new Color(SELECTED_OPTION_TEXT_COLOR.r, SELECTED_OPTION_TEXT_COLOR.g,
+                SELECTED_OPTION_TEXT_COLOR.b, label.color.a);
+        }
     }
     private choose(field: HallRoomRuleField, option: RuleOption): void {
         if (field.disabled || this.optionDisabled(option)) return;
@@ -294,6 +301,10 @@ export class CreateRoomRulePresenter {
     }
     private fieldLabel(field: HallRoomRuleField): string {
         return String(field.label ?? field.title ?? field.key);
+    }
+    private ruleTitleLabel(field: HallRoomRuleField): string {
+        const label = this.fieldLabel(field).trim().replace(/[：:]+$/u, '').trimEnd();
+        return label ? `${label}：` : '';
     }
     private estimatedLabelWidth(value: string, fontSize: number): number {
         return [...value].reduce((width, character) => width + (/^[\x00-\xff]$/.test(character) ? fontSize * 0.58 : fontSize), 0);

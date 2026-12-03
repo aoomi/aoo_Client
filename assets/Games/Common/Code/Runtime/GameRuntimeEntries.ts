@@ -3,7 +3,7 @@ import { CommonHeadController } from '../../../../Common/Code/UI/CommonHeadContr
 import { commonRoomSeatSlots, createSeatPerspective } from '../../../../Common/Code/Runtime/state/SeatPerspective';
 import type { CommonRoomSeatSlot } from '../../../../Common/Code/Runtime/state/SeatPerspective';
 import { createNnGameRuntimeEntry } from '../../../Poker/NN/Common/Code/NnRuntimeEntry';
-import { createChengdu1001RuntimeEntry } from '../../../Mahjong/Chengdu1001/Chengdu1001RuntimeEntry';
+import { createChengdu1001RuntimeEntry } from '../../../Mahjong/Chengdu1001/Code/Chengdu1001RuntimeEntry';
 import { createMahjongCatalogRuntimeEntry } from '../../../Mahjong/Common/Code/MahjongCatalogRuntimeEntry';
 import { createZjhGameRuntimeEntry } from '../../../Poker/ZJH/Common/Code/ZjhGameRuntimeEntry';
 import {
@@ -34,6 +34,9 @@ import { RoomNetworkControllerMount } from '../Room/RoomNetworkControllerMount';
 import type { CommonRoomFormHost, CommonRoomRuntimeDependencies } from '../Room/RoomNetworkControllerMount';
 import { CommonRoomMagicPanelController } from '../Room/CommonRoomMagicPanelController';
 import { CommonRoomDissolveController } from '../Room/CommonRoomDissolveController';
+import { commonRoomSettingsCategory, createCommonRoomSettingsAction,
+    type CommonRoomSettingsCategory } from '../Room/CommonRoomSettingsRoute';
+import { CommonRoomSettingsButtonBinder } from '../Room/CommonRoomSettingsButtonBinder';
 import { mountCommonRoomShell } from '../Room/CommonRoomShellMount';
 import { COMMON_ASSET_BUNDLE, COMMON_HEAD_ASSET } from '../../../../Common/Code/Runtime/ui/CommonPrefabRegistry';
 import {
@@ -186,6 +189,7 @@ type ResolvedCommonRoomFeaturePorts = Omit<CommonRoomFeaturePorts,
 };
 type PreparedCommonRoom = Readonly<{
     readonly roomId: number;
+    readonly settingsCategory: CommonRoomSettingsCategory;
 }>;
 
 /**
@@ -277,7 +281,7 @@ function withPresentationLifecycle(entry: GameRuntimeEntry,
         // Gameplay owns the family-specific controller and authored table
         // prefab. Common prepare therefore records only immutable identity;
         // feature ports are resolved at commit, after gameplay commit exists.
-        preparedCommonRoom = Object.freeze({ roomId });
+        preparedCommonRoom = Object.freeze({ roomId, settingsCategory: commonRoomSettingsCategory(handoff) });
     };
     const commitCommonRoom = async (context?: RoomOrchestratorContext): Promise<void> => {
         if (commonRoom) {
@@ -306,8 +310,13 @@ function withPresentationLifecycle(entry: GameRuntimeEntry,
                 render: (event: CommonRoomSocialEvent) => commonRoom?.renderDefaultSocial(event, defaults!.playVoice),
                 clear: () => commonRoom?.clearDefaultSocial(),
             });
+            const formHost = commonRoomRuntimeDependencies?.formHost ?? defaults.formHost;
             const ports: ResolvedCommonRoomFeaturePorts = Object.freeze({
                 ...overrides,
+                menuActions: Object.freeze({
+                    ...overrides.menuActions,
+                    settings: createCommonRoomSettingsAction(formHost, prepared.settingsCategory),
+                }),
                 chatWindow: overrides.chatWindow ?? defaults.chatWindow,
                 voiceCapture: overrides.voiceCapture ?? defaults.voiceCapture,
                 voiceWindow: overrides.voiceWindow ?? defaults.voiceWindow,
@@ -315,7 +324,7 @@ function withPresentationLifecycle(entry: GameRuntimeEntry,
                 settlementHistoryRenderer: overrides.settlementHistoryRenderer
                     ?? (overrides.settlementHistoryWindow
                         ? new CommonRoomSettlementWindowRenderer(
-                            commonRoomRuntimeDependencies?.formHost ?? defaults.formHost,
+                            formHost,
                             overrides.settlementHistoryWindow,
                             report,
                         )
@@ -330,7 +339,7 @@ function withPresentationLifecycle(entry: GameRuntimeEntry,
             const lifecycle = new CommonRoomRuntimeLifecycle(entry.id, root, ports, session,
                 defaults.destroy, !overrides.mountedRoot,
                 Boolean(overrides.settlementHistoryRenderer || overrides.settlementHistoryWindow), true,
-                commonRoomRuntimeDependencies?.formHost ?? defaults.formHost);
+                formHost);
             commonRoom = lifecycle;
             preparedCommonRoom = null;
             await lifecycle.install();
@@ -576,7 +585,7 @@ function mountCommonRoomShellCancellable(parent: Node, signal?: AbortSignal): Pr
     });
 }
 
-class CommonRoomRuntimeLifecycle {
+export class CommonRoomRuntimeLifecycle {
     private readonly createdHeads = new Map<CommonRoomSeatSlot, Node>();
     private readonly dynamicHosts = new Map<CommonRoomSeatSlot, Node>();
     private readonly capability: CommonRoomCapabilityController;
@@ -584,6 +593,7 @@ class CommonRoomRuntimeLifecycle {
     private readonly magicPanel: CommonRoomMagicPanelController | null;
     private readonly history: RoomSettlementHistory;
     private readonly dissolve: CommonRoomDissolveController | null;
+    private readonly settingsBinder: CommonRoomSettingsButtonBinder;
     private generation = 0;
     private readonly report: (error: unknown) => void;
     private readonly disposers: Array<() => void> = [];
@@ -618,6 +628,11 @@ class CommonRoomRuntimeLifecycle {
         this.dissolve = formHost && ports.menuActions?.dissolve
             ? new CommonRoomDissolveController(session, formHost, ports.menuActions.dissolve, this.report)
             : null;
+        if (!ports.menuActions?.settings) throw new Error('COMMON_ROOM_SETTINGS_ACTION_REQUIRED');
+        this.settingsBinder = new CommonRoomSettingsButtonBinder({
+            root, action: ports.menuActions.settings,
+            closeWindows: () => this.capability.closeWindows(), report: this.report,
+        });
         const chat = new CommonRoomChatController(this.social, ports.chatWindow);
         const voice = new CommonRoomVoiceController(this.social, ports.voiceCapture, ports.voiceWindow);
         this.history = new RoomSettlementHistory(ports.settlementHistoryRenderer);
@@ -647,6 +662,7 @@ class CommonRoomRuntimeLifecycle {
         this.bindRoomRule();
         this.bindWaitingActions();
         this.bindMenuActions();
+        this.settingsBinder.install();
         this.capability.install();
         for (const event of normalizeCommonRoomSocialEvents(
             ['room.quick_text', 'room.voice', 'room.magic_expression'])) this.social.listen(event);
@@ -692,6 +708,7 @@ class CommonRoomRuntimeLifecycle {
         this.social.destroy();
         this.magicPanel?.destroy();
         this.dissolve?.destroy();
+        this.settingsBinder.destroy();
         for (const head of this.boundMagicHeads) {
             if (head.isValid) {
                 head.off(Node.EventType.TOUCH_END, this.onMagicHeadPointer, this, true);
@@ -861,8 +878,6 @@ class CommonRoomRuntimeLifecycle {
     }
 
     private bindMenuActions(): void {
-        this.bindMenuAction('settings', 'CardCounter/MoreMenu/MoreItems/Btn_Settings',
-            this.ports.menuActions?.settings);
         this.bindMenuAction('dissolve', 'CardCounter/MoreMenu/MoreItems/Btn_DissolveRoom',
             this.dissolve ? () => this.dissolve!.open() : undefined);
     }

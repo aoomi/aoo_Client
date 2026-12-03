@@ -33,16 +33,18 @@ export interface LegacyFormLifecycle {
     ): void;
 }
 
-import { COMMON_ASSET_BUNDLE, listCommonPrefabForms, resolveCommonNumpadAsset, resolveCommonPrefabAsset } from './CommonPrefabRegistry';
+import { COMMON_ASSET_BUNDLE, listCommonPrefabForms, resolveCommonNumKeyAsset, resolveCommonPrefabAsset } from './CommonPrefabRegistry';
 import { listGamePrefabForms, resolveGamePrefabAsset } from './GamePrefabRegistry';
 import { listModulePrefabForms, resolveModulePrefabAsset } from './ModulePrefabRegistry';
 import { NAVIGATION_REVEAL_DELAY_MS, PresentationTransition, presentationTransition } from './PresentationTransitionCoordinator';
-import { NumpadHandle, NumpadService } from './NumpadService';
+import { NumKeyHandle, NumKeyService, type NumKeyContext } from './NumKeyService';
 
 export interface LegacyFormOptions {
     zOrder?: number;
     showFromCenter?: boolean;
     modal?: boolean;
+    /** AUTHORED preserves every transform/widget exactly as serialized by Creator. */
+    layoutPolicy?: 'AUTHORED' | 'LEGACY_FULLSCREEN';
     /** An enclosing scene transaction owns the final draw/paint barrier. */
     presentationOwnedExternally?: boolean;
     lifecycle?: LegacyFormLifecycle;
@@ -79,7 +81,7 @@ export class LegacyForm {
         // Reopening that form must restore the root before its onShow lifecycle
         // hides the underlying surface, otherwise both surfaces become invisible.
         this.node.active = true;
-        if (!this.shown && this.options.showFromCenter && this.name !== 'Numpad') {
+        if (!this.shown && this.options.showFromCenter && this.name !== 'NumKey') {
             const scale = this.node.scale.clone();
             this.node.setScale(new Vec3(scale.x * 0.5, scale.y * 0.5, scale.z));
             tween(this.node).to(0.5, { scale }, { easing: 'elasticOut' }).start();
@@ -132,9 +134,10 @@ export class LegacyForm {
 }
 
 export class LegacyFormManager {
-    private readonly numericNumpadService = new NumpadService();
-    private numericNumpad: NumpadHandle | null = null;
+    private readonly numericNumKeyService = new NumKeyService();
+    private numericNumKey: NumKeyHandle | null = null;
     private readonly numericOpeners = new WeakMap<Node, () => void>();
+    private readonly numericContexts = new Map<string, () => NumKeyContext>();
     private readonly loaded = new Map<string, LegacyForm>();
     private readonly interactionGuard = new Map<string, number>();
     private readonly creating = new Map<string, {
@@ -151,12 +154,21 @@ export class LegacyFormManager {
     private readonly shownStack: string[] = [];
     private readonly modalMask = new Node('LegacyModalInputMask');
     private epoch = 0;
+
+    public registerNumericNumKeyContext(formName: string, fieldName: string,
+        context: () => NumKeyContext): () => void {
+        const key = `${formName}/${fieldName}`;
+        this.numericContexts.set(key, context);
+        return () => { if (this.numericContexts.get(key) === context) this.numericContexts.delete(key); };
+    }
     private loadingCount = 0;
     private disposed = false;
     private suppressPointerContinuation = false;
+    private pointerContinuationToken = 0;
+    private pointerContinuationTimer: ReturnType<typeof setTimeout> | null = null;
     private readonly pointerStart = (event?: unknown): void => {
         this.deferBackgroundWarmup();
-        this.suppressPointerContinuation = false;
+        this.releasePointerContinuationSuppression();
         let target = (event as { target?: Node } | undefined)?.target ?? null;
         while (target && target !== this.uiLayer) {
             const open = this.numericOpeners.get(target);
@@ -344,7 +356,7 @@ export class LegacyFormManager {
             }
             form = new LegacyForm(node, path, this.uiLayer, this.options.get(path) ?? {});
             this.loaded.set(path, form);
-            this.bindNumericNumpads(form);
+            this.bindNumericNumKeys(form);
             this.options.get(path)?.lifecycle?.onCreate?.(form);
             transition.update('正在挂载界面...', 0.82, 'STAGE');
             this.activate(path, form, request.args);
@@ -409,6 +421,8 @@ export class LegacyFormManager {
     }
 
     private adaptLegacyFullscreenForm(root: Node, path: string): void {
+        const layoutPolicy = this.options.get(path)?.layoutPolicy ?? 'LEGACY_FULLSCREEN';
+        if (layoutPolicy === 'AUTHORED') return;
         const transform = root.getComponent(UITransform);
         if (!transform) return;
         const designWidth = transform.width;
@@ -467,7 +481,10 @@ export class LegacyFormManager {
                 const isScreenSized = Boolean(childTransform)
                     && childTransform!.width >= designWidth * 0.8
                     && childTransform!.height >= designHeight * 0.8;
-                const isBackground = backgroundNames.test(child.name) || isScreenSized;
+                // A nested popup/title node named merely "Bg" is not a screen
+                // background. Name-based compatibility is restricted to direct
+                // legacy-form children; nested nodes must already be screen-sized.
+                const isBackground = isScreenSized || (depth === 0 && backgroundNames.test(child.name));
                 if (childTransform && childSprite && isBackground) {
                     childSprite.sizeMode = Sprite.SizeMode.CUSTOM;
                     childTransform.setContentSize(coverWidth, coverHeight);
@@ -657,9 +674,9 @@ export class LegacyFormManager {
             this.refreshLayers();
             return;
         }
-        if (this.numericNumpad?.node.isValid && this.isDescendantOf(this.numericNumpad.node, form.node)) {
-            this.numericNumpad.dispose();
-            this.numericNumpad = null;
+        if (this.numericNumKey?.node.isValid && this.isDescendantOf(this.numericNumKey.node, form.node)) {
+            this.numericNumKey.dispose();
+            this.numericNumKey = null;
         }
         form.close(destroy);
         if (destroy) this.loaded.delete(path);
@@ -671,9 +688,26 @@ export class LegacyFormManager {
      * transaction before an underlying form is made interactive again.
      */
     public closeAfterPointer(formPath: string, destroy = false): void {
-        if (this.suppressPointerContinuation) return;
-        this.suppressPointerContinuation = true;
+        this.armPointerContinuationSuppression();
         this.close(formPath, destroy);
+    }
+
+    private armPointerContinuationSuppression(): void {
+        const token = ++this.pointerContinuationToken;
+        if (this.pointerContinuationTimer !== null) clearTimeout(this.pointerContinuationTimer);
+        this.suppressPointerContinuation = true;
+        this.pointerContinuationTimer = setTimeout(() => {
+            if (token !== this.pointerContinuationToken) return;
+            this.pointerContinuationTimer = null;
+            this.suppressPointerContinuation = false;
+        }, 0);
+    }
+
+    private releasePointerContinuationSuppression(): void {
+        this.pointerContinuationToken += 1;
+        if (this.pointerContinuationTimer !== null) clearTimeout(this.pointerContinuationTimer);
+        this.pointerContinuationTimer = null;
+        this.suppressPointerContinuation = false;
     }
 
     public closeAllClubForms(destroy = false): void {
@@ -722,6 +756,7 @@ export class LegacyFormManager {
 
     public destroy(): void {
         if (this.disposed) return;
+        this.releasePointerContinuationSuppression();
         this.closeAll(true);
         this.disposed = true;
         this.interactionGuard.clear();
@@ -812,8 +847,8 @@ export class LegacyFormManager {
     private activate(path: string, form: LegacyForm, args: unknown[]): void {
         form.show(args);
         // Some Club forms create interval/value rows during onShow. Bind after the
-        // lifecycle as well so those runtime-instantiated EditBoxes use Numpad too.
-        this.bindNumericNumpads(form);
+        // lifecycle as well so those runtime-instantiated EditBoxes use NumKey too.
+        this.bindNumericNumKeys(form);
         this.removeFromStack(path);
         this.shownStack.push(path);
         this.refreshLayers();
@@ -933,19 +968,27 @@ export class LegacyFormManager {
         const formName = this.formName(path);
         const canonicalName = this.canonicalPrefabName(formName);
         const commonGameAsset = resolveCommonPrefabAsset(path);
-        const numpadAsset = resolveCommonNumpadAsset(canonicalName);
+        const numKeyAsset = resolveCommonNumKeyAsset(canonicalName);
         const gameAsset = resolveGamePrefabAsset(path);
         const moduleAsset = resolveModulePrefabAsset(path);
-        const candidates: Array<{ bundle: string; asset: string }> = [
+        const registeredCandidates: Array<{ bundle: string; asset: string }> = [
             ...(moduleAsset ? [moduleAsset] : []),
             ...(gameAsset ? [gameAsset] : []),
             ...(commonGameAsset ? [commonGameAsset] : []),
-            ...(numpadAsset ? [{ bundle: COMMON_ASSET_BUNDLE, asset: numpadAsset }] : []),
-            { bundle: 'lobby', asset: 'Prefab/' + canonicalName },
-            // Club/Prefab belongs to the parent `club` Bundle; it is not a Bundle itself.
-            { bundle: 'club', asset: 'Prefab/' + canonicalName },
-            { bundle: 'mahjong01-prefab', asset: 'game/hzmj/' + canonicalName },
+            ...(numKeyAsset ? [{ bundle: COMMON_ASSET_BUNDLE, asset: numKeyAsset }] : []),
         ];
+        // A registered form has one authoritative physical route. Falling through to
+        // legacy bundles would silently resurrect stale same-named prefabs when that
+        // route is missing or broken. Unregistered legacy forms retain their historic
+        // discovery order until they receive an explicit registry entry.
+        const candidates: Array<{ bundle: string; asset: string }> = registeredCandidates.length > 0
+            ? registeredCandidates
+            : [
+                { bundle: 'lobby', asset: 'Prefab/' + canonicalName },
+                // Club/Prefab belongs to the parent `club` Bundle; it is not a Bundle itself.
+                { bundle: 'club', asset: 'Prefab/' + canonicalName },
+                { bundle: 'mahjong01-prefab', asset: 'game/hzmj/' + canonicalName },
+            ];
         return new Promise((resolve) => {
             const loadNext = (index: number): void => {
                 if (index >= candidates.length) {
@@ -971,12 +1014,12 @@ export class LegacyFormManager {
         });
     }
 
-    public loadCommonNumpad(): Promise<Prefab | null> {
-        return this.loadNativePrefab('common/Numpad');
+    public loadCommonNumKey(): Promise<Prefab | null> {
+        return this.loadNativePrefab('common/NumKey');
     }
 
-    /** Every numeric legacy field is routed through the single Common Numpad asset. */
-    private bindNumericNumpads(form: LegacyForm): void {
+    /** Every numeric legacy field is routed through the single Common NumKey asset. */
+    private bindNumericNumKeys(form: LegacyForm): void {
         if (['UIJoinClub', 'UIJoinUnion'].includes(form.name)) return;
         const numericName = /(?:pid|page|percent|sports|prize|score|cost|point|password|active|value|joinGame|leave|panker|diamond|choushui|PL(?:EditBox|Double|Start)|AutoDissolve)/i;
         const decimalName = /(?:percent|sports|score|cost|point|value|joinGame|leave|panker|choushui|PL(?:EditBox|Double|Start)|AutoDissolve)/i;
@@ -1012,7 +1055,7 @@ export class LegacyFormManager {
                     const now = Date.now();
                     if (now - lastOpen < 180) return;
                     lastOpen = now;
-                    void this.openNumericNumpad(form, edit, edit.inputMode === EditBox.InputMode.DECIMAL || decimalName.test(node.name));
+                    void this.openNumericNumKey(form, edit, edit.inputMode === EditBox.InputMode.DECIMAL || decimalName.test(node.name));
                 };
                 this.numericOpeners.set(node, open);
                 // ScrollView may cancel an end/click gesture even when the pointer did
@@ -1029,8 +1072,8 @@ export class LegacyFormManager {
         visit(form.node);
     }
 
-    private async openNumericNumpad(form: LegacyForm, edit: EditBox, allowDecimal: boolean): Promise<void> {
-        this.numericNumpad?.dispose();
+    private async openNumericNumKey(form: LegacyForm, edit: EditBox, allowDecimal: boolean): Promise<void> {
+        this.numericNumKey?.dispose();
         let value = edit.string.trim();
         const label = edit.node.getChildByName('lb')?.getComponent(Label) ?? null;
         const setValue = (next: string): void => {
@@ -1039,11 +1082,12 @@ export class LegacyFormManager {
             if (label) label.string = next;
         };
         const maxDigits = edit.maxLength > 0 ? edit.maxLength : 12;
-        const close = (): void => { this.numericNumpad?.dispose(); this.numericNumpad = null; };
-        this.numericNumpad = await this.numericNumpadService.open(form.node, () => this.loadCommonNumpad(), {
+        const close = (): void => { this.numericNumKey?.dispose(); this.numericNumKey = null; };
+        const context = this.numericContexts.get(`${form.name}/${edit.node.name}`)?.() ?? {};
+        this.numericNumKey = await this.numericNumKeyService.open(form.node, () => this.loadCommonNumKey(), {
             close,
             confirm: close,
-        }, { digitCount: maxDigits, maxDigits: maxDigits + (allowDecimal ? 3 : 0), decimalPlaces: allowDecimal ? 2 : 0, value: () => value, setValue }, { title: '请输入数字' });
+        }, { digitCount: maxDigits, maxDigits: maxDigits + (allowDecimal ? 3 : 0), decimalPlaces: allowDecimal ? 2 : 0, value: () => value, setValue }, { title: '请输入数字' }, context);
     }
 
     private isDescendantOf(node: Node, ancestor: Node): boolean {
@@ -1107,7 +1151,6 @@ export class LegacyFormManager {
 
     private canonicalPrefabName(name: string): string {
         if (name === 'UILobbyMain') return 'LobbyMain';
-        if (name === 'UILobbyProfile') return 'Lobby_Profile';
         if (name === 'UILobbyRecords') return 'Lobby_Records';
         if (name === 'UILobbyRecordDetail') return 'Lobby_RecordDetail';
         return name.startsWith('UI') && name.length > 2 ? name.slice(2) : name;

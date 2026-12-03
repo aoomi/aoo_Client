@@ -79,12 +79,12 @@ test('NN E2E persists sanitized join diagnostics before isolated browsers are de
         < source.indexOf('} finally {'), 'failure evidence must be written before browser cleanup');
 });
 
-test('NN join enters all six room digits only through the authored Numpad subtree', async () => {
+test('NN join enters all six room digits only through the authored NumKey subtree', async () => {
     const source = await readFile(path, 'utf8');
     assert.match(source, /assert\.match\(roomId, \/\^\\d\{6\}\$\//);
     assert.match(source, /for \(const digit of roomId\)/);
-    assert.match(source, /pathClickExpression\('Numpad', `Keypad\/Keys\/Btn_\$\{digit\}`\)/);
-    assert.match(source, /pathClickExpression\('Numpad', 'Keypad\/Btn_Confirm'\)/);
+    assert.match(source, /pathClickExpression\('NumKey', `Keypad\/Keys\/Btn_\$\{digit\}`\)/);
+    assert.match(source, /pathClickExpression\('NumKey', 'Keypad\/Btn_Confirm'\)/);
     assert.doesNotMatch(source, /clickVisible\(player, `\^Btn_\$\{digit\}/,
         'room digits must never use a scene-wide name/label selector');
     assert.doesNotMatch(source, /clickVisible\(player, '\^Btn_Confirm/,
@@ -93,10 +93,10 @@ test('NN join enters all six room digits only through the authored Numpad subtre
 
 test('NN join-only diagnostic proves each display length and captures structured stages', async () => {
     const source = await readFile(path, 'utf8');
-    assert.match(source, /numpadDisplayLength/);
+    assert.match(source, /numKeyDisplayLength/);
     assert.match(source, /joinDigitLengths\.push\(length\)/);
-    assert.match(source, /Numpad display length mismatch after digit/);
-    assert.match(source, /Numpad display must contain six digits before confirm/);
+    assert.match(source, /NumKey display length mismatch after digit/);
+    assert.match(source, /NumKey display must contain six digits before confirm/);
     assert.match(source, /__aooJoinStages/);
     for (const stage of ['confirm', 'request', 'response', 'failed', 'validation-failed']) {
         assert.match(source, new RegExp(`'${stage}'`), stage);

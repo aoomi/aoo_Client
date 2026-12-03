@@ -68,7 +68,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "sprite",
+    "_name": "Bg",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -131,7 +131,7 @@
     "_contentSize": {
       "__type__": "cc.Size",
       "width": 650,
-      "height": 60
+      "height": 50
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -167,7 +167,7 @@
       "a": 255
     },
     "_spriteFrame": {
-      "__uuid__": "1280d314-ed41-447b-ac1a-4aa6325788b3@f9941",
+      "__uuid__": "df55d4d9-facb-4405-82a0-b8bad14c9234@c0750",
       "__expectedType__": "cc.SpriteFrame"
     },
     "_type": 0,
@@ -182,7 +182,10 @@
     "_fillRange": 0,
     "_isTrimmedMode": true,
     "_useGrayscale": false,
-    "_atlas": null,
+    "_atlas": {
+      "__uuid__": "df55d4d9-facb-4405-82a0-b8bad14c9234",
+      "__expectedType__": "cc.SpriteAtlas"
+    },
     "_id": ""
   },
   {
@@ -198,11 +201,13 @@
       "__id__": 0
     },
     "fileId": "3evVl/GBtM25cLdx95VQJB",
+    "instance": null,
+    "targetOverrides": null,
     "nestedPrefabInstanceRoots": null
   },
   {
     "__type__": "cc.Node",
-    "_name": "LabelMessage",
+    "_name": "Label",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -264,8 +269,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 67.36831652162448,
-      "height": 41.800000000000004
+      "width": 67.37169314856958,
+      "height": 41.8
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -303,7 +308,7 @@
     "_string": "label",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
-    "_actualFontSize": 33.328125,
+    "_actualFontSize": 36.046875,
     "_fontSize": 30,
     "_fontFamily": "Arial",
     "_lineHeight": 30,

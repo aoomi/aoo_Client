@@ -8,12 +8,12 @@ const read = (path) => readFile(new URL(path, root), 'utf8');
 test('club template desks use the same UnifiedScroll policy as ClubList', async () => {
     const prefab = JSON.parse(await read('assets/Club/Prefab/ClubMain.prefab'));
     const marks = prefab.map((item, index) => ({ item, index }))
-        .filter(({ item }) => item?.__type__ === 'cc.Node' && item._name === 'mark');
+        .filter(({ item }) => item?.__type__ === 'cc.Node' && item._name === 'Mark');
     const mark = marks.find(({ item }) => item._children
-        .map((entry) => prefab[entry.__id__]?._name).includes('view'));
-    assert.ok(mark, 'RoomList mark must retain its view child');
-    const view = mark.item._children.map((entry) => prefab[entry.__id__]).find((node) => node?._name === 'view');
-    assert.deepEqual(view._children.map((entry) => prefab[entry.__id__]?._name), ['layout']);
+        .map((entry) => prefab[entry.__id__]?._name).includes('View'));
+    assert.ok(mark, 'RoomList/Mark must retain its View child');
+    const view = mark.item._children.map((entry) => prefab[entry.__id__]).find((node) => node?._name === 'View');
+    assert.deepEqual(view._children.map((entry) => prefab[entry.__id__]?._name), ['Content']);
     const components = mark.item._components.map((entry) => prefab[entry.__id__]);
     const native = components.filter((item) => item?.__type__ === 'cc.ScrollView');
     assert.equal(native.length, 1);
@@ -41,6 +41,9 @@ test('club desks and page buttons route through the ClubList UnifiedScroll compo
         read('assets/Common/Code/UI/UnifiedScroll.ts'),
     ]);
     assert.match(controller, /UnifiedScroll\.ensure\(mark, UnifiedScrollDirection\.Horizontal\)/);
+    assert.match(controller, /roomList\?\.getChildByName\('Mark'\)/);
+    assert.match(controller, /mark\?\.getChildByName\('View'\)\?\.getChildByName\('Content'\)/);
+    assert.doesNotMatch(controller, /findDescendant\(roomList, 'mark'\)/);
     assert.match(controller, /unifiedScroll\.scrollByPage\(delta\)/);
     assert.match(controller, /unifiedScroll\?\.shouldSuppressClick\(\)/);
     assert.doesNotMatch(controller, /layout\.setPosition\(layout\.position\.x - delta/);
@@ -69,7 +72,9 @@ test('legacy template response wrappers and nested rule player counts remain ren
     const source = await read('assets/Club/Code/Runtime/LegacyClubMainController.ts');
     assert.match(source, /packet\.data \?\? packet\.result/);
     assert.match(source, /JSON\.parse\(room\.rules\)/);
-    assert.match(source, /rules\.playerNum \?\? rules\.playerCount \?\? rules\.renshu/);
+    assert.match(source, /playerNum: this\.firstPositiveInteger\(\[/);
+    assert.match(source, /rules\.playerNum,\s*rules\.playerCount,\s*rules\.renshu,\s*rules\.maxPlayers/);
+    assert.match(source, /Number\.isSafeInteger\(value\) && value > 0/);
 });
 
 test('active-room projection failure cannot blank permanent template desks', async () => {

@@ -583,7 +583,7 @@ test('implementation has no broad clear, protected-login allowlist, old gateway 
     assert.match(bootstrapSource, /claimAutomaticRestoreReset\(\)/);
     assert.match(bootstrapSource, /services\.auth\.blockAutomaticRestore\(\)/);
     assert.match(bootstrapSource, /services\.scenes\.resetSession\(\)/);
-    assert.match(authSource, /if \(this\.autoRestoreBlocked\) return Promise\.resolve\(null\)/);
+    assert.match(authSource, /if \(this\.autoRestoreBlocked \|\| this\.manualLogoutIntent\) return Promise\.resolve\(null\)/);
     assert.match(authSource, /interactiveLoginAllowed:/);
     assert.doesNotMatch(bootstrapSource, /ServerDirectorySelector|区服：|installServerDirectorySelector/);
     assert.match(bootstrapSource, /bootstrapRuntime\.initialize\(\)/);

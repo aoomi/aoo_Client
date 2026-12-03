@@ -1,9 +1,10 @@
 import { Button, EditBox, Label, Layout, Node, RichText, ScrollView, Toggle, UITransform, instantiate } from 'cc';
 import { ProtocolClient } from '../../../Common/Code/Runtime/network/ProtocolClient';
 import { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
-import { NumpadHandle, NumpadService } from '../../../Common/Code/Runtime/ui/NumpadService';
+import { NumKeyHandle, NumKeyService } from '../../../Common/Code/Runtime/ui/NumKeyService';
 import { clubPlayerDisplayId, setClubDynamicLabel } from './ClubDynamicLabel';
 import { ScrollEvents } from '../../../Common/Code/UI/UnifiedScroll';
+import { applyRemarkChange, remarkPlayerContext } from '../../../Modules/Profile/Code/RemarkController';
 
 interface PromotionContext {
     id?: number; clubId?: number; unionId?: number; minister?: number; levelPromotion?: number;
@@ -15,7 +16,7 @@ interface PromotionContext {
 interface PromotionRow {
     consume?: number; sportsPointConsume?: number; theoryEntryFee?: number; playerTotalPoint?: number;
     sumSportsPoint?: number; sportsPointWarning?: number; personalSportsPointWarning?: number;
-    pid?: number; displayId?: number | string; name?: string; number?: number; setCount?: number;
+    pid?: number; displayId?: number | string; name?: string; playerName?: string; remarkName?: string; number?: number; setCount?: number;
     /** 大赢家场次，协议字段保持 winner。 */
     winner?: number;
     entryFee?: number; actualEntryFee?: number;
@@ -87,7 +88,7 @@ export class LegacyClubPromotionController {
     private shareContext: PromotionContext & PromotionRow & { isSelf?: boolean; doShareValue?: number; minShareValue?: number; doShareFixedValue?: number; minShareFixedValue?: number; shareType?: number; detailType?: number; reservedValue?: number; promotionCalcActiveItemList?: Array<{ configId: number; value: number }> } = {};
     private sectionContext: PromotionContext & { opClubId?: number; opPid?: number; unionFlag?: number; isSelf?: boolean; unionSectionId?: number; minAllowShareToValue?: number; shareToSelfValue?: number } = {};
     private sectionItems: Array<Record<string, unknown>> = [];
-    private numpad: NumpadHandle | null = null;
+    private numKey: NumKeyHandle | null = null;
     private readonly captainNodes = new WeakSet<Node>();
     private readonly captainRows = new Map<Node, Set<Node>>();
     private readonly captainColumns = new Map<Node, CaptainColumnBinding>();
@@ -98,7 +99,7 @@ export class LegacyClubPromotionController {
     private captainSortAscending = false;
     private savingCaptainColumns = false;
     private managerRequest = 0;
-    private readonly numpadService = new NumpadService();
+    private readonly numKeyService = new NumKeyService();
 
     public constructor(
         private readonly forms: LegacyFormManager,
@@ -168,7 +169,7 @@ export class LegacyClubPromotionController {
         this.forms.register('ui/club/UIUserSetReservedBaoMingFei', { zOrder: 13, lifecycle: { onCreate: (form) => this.bindReserved(form), onShow: (form, value) => this.showReserved(form, value) }});
     }
 
-    public dispose(): void { this.numpad?.dispose(); this.numpad = null; this.clearRows(); for (const dispose of this.disposers.splice(0)) dispose(); this.captainColumns.clear(); this.captainData = []; this.captainSortKey = null; }
+    public dispose(): void { this.numKey?.dispose(); this.numKey = null; this.clearRows(); for (const dispose of this.disposers.splice(0)) dispose(); this.captainColumns.clear(); this.captainData = []; this.captainSortKey = null; }
 
     private bindManager(form: LegacyForm, path: string): void {
         if (path === 'ui/club/ClubCaptain') {
@@ -389,13 +390,17 @@ export class LegacyClubPromotionController {
                 }
             }
             const control = this.desc(node, 'controlNode'); if (control) control.active = false; const pid = Number(row.pid ?? 0);
-            const remarkContext = {
-                pid,
-                name: row.name,
-                onChanged: (remarkName: string) => { if (node.isValid) this.label(node, 'lb_userName', remarkName); },
+            const openRemark = (): void => {
+                void this.forms.show('UILobbyRemark', {
+                    ...remarkPlayerContext(row),
+                    onChanged: (remarkName: string) => {
+                        const displayName = applyRemarkChange(row, remarkName);
+                        if (node.isValid) this.label(node, 'lb_userName', displayName);
+                    },
+                });
             };
-            this.rowClick(scope, node, 'Avatar', () => { void this.forms.show('UILobbyRemark', remarkContext); });
-            this.rowClick(scope, node, 'lb_userName', () => { void this.forms.show('UILobbyRemark', remarkContext); });
+            this.rowClick(scope, node, 'Avatar', openRemark);
+            this.rowClick(scope, node, 'lb_userName', openRemark);
             // 服务端队长列表的首行固定为当前用户；显示ID可能与登录身份字段不同，不能只依赖ID判断。
             const isSelf = index === 0 || pid === this.playerId
                 || pid === Number(this.context.promotionManagePid ?? 0)
@@ -696,17 +701,17 @@ export class LegacyClubPromotionController {
     private async loadSection(): Promise<void> { const form = this.activeForm; if (!form) return; try { const result = await this.client.request<{ promotionShareSectionItems?: Array<Record<string, unknown>>; minAllowShareToValue?: number }>('club.CClubPromotionSectionChangeList', { clubId: this.clubId(), opClubId: Number(this.sectionContext.opClubId ?? 0), opPid: Number(this.sectionContext.opPid ?? 0), pageNum: 1, isShowSelf: Boolean(this.sectionContext.isSelf), unionFlag: Number(this.sectionContext.unionFlag ?? 0), unionId: 0 }); this.sectionItems = result.promotionShareSectionItems ?? []; this.sectionContext.minAllowShareToValue = Number(result.minAllowShareToValue ?? 0); this.renderSection(); } catch (e) { await this.tip(e instanceof Error ? e.message : '获取分成区间失败'); } }
     private renderSection(): void { const form = this.activeForm; if (!form) return; const content = this.desc(form.node, 'layout'); const demo = this.desc(form.node, 'demo'); if (!content || !demo) return; this.clearRows(form.node); for (const child of [...content.children]) if (child !== demo) child.destroy(); demo.active = false; this.sectionItems.forEach((row, index) => { const node = instantiate(demo); node.name = String(row.unionSectionId ?? index); node.active = true; const end = Number(row.endValue ?? 0); this.label(node, 'lb_index', String(index + 1)); this.label(node, 'lb_section', `(${row.beginValue ?? 0},${end === -1 ? '∞' : end}]`); this.label(node, 'lb_allowShareToValue', String(row.allowShareToValue ?? 0)); this.label(node, 'lb_shareToSelfValue', String(row.shareToSelfValue ?? 0)); const own = Number(row.shareToSelfValue ?? 0); this.label(node, 'lb_renJunValue', `人均:(${(own / 2).toFixed(2)},${(own / 3).toFixed(2)},${(own / 4).toFixed(2)},${(own / 10).toFixed(2)})`); this.action(form.node, node, 'btn_change', !this.sectionContext.isSelf, () => { void this.forms.show('ui/club/UIUserChangeSection', { ...this.sectionContext, ...row }); }); content.addChild(node); }); content.getComponent(Layout)?.updateLayout(); }
     private async saveSection(): Promise<void> { if (this.sectionContext.isSelf) { this.forms.close('ui/club/UIUserSetSection'); return; } const items = this.sectionItems.map((row) => ({ unionSectionId: Number(row.unionSectionId ?? 0), shareToSelfValue: Number(row.shareToSelfValue ?? 0), beginValue: Number(row.beginValue ?? 0), endValue: Number(row.endValue ?? 0) })); try { await this.client.request('club.CClubPromotionShareSectionChangeBatch', { opClubId: Number(this.sectionContext.opClubId ?? 0), opPid: Number(this.sectionContext.opPid ?? 0), promotionSectionCalcActiveItems: items }); this.forms.close('ui/club/UIUserSetSection'); await this.tip('保存成功'); } catch (e) { await this.tip(e instanceof Error ? e.message : '保存分成区间失败'); } }
-    private bindChangeSection(form: LegacyForm): void { this.click(form.node, 'btn_close', () => this.forms.close('ui/club/UIUserChangeSection')); this.click(form.node, 'btn_reset', () => this.resetSectionNumber(form)); this.click(form.node, 'btn_save', () => this.commitSectionNumber(form)); void this.attachNumpad(form); }
+    private bindChangeSection(form: LegacyForm): void { this.click(form.node, 'btn_close', () => this.forms.close('ui/club/UIUserChangeSection')); this.click(form.node, 'btn_reset', () => this.resetSectionNumber(form)); this.click(form.node, 'btn_save', () => this.commitSectionNumber(form)); void this.attachNumKey(form); }
     private showChangeSection(form: LegacyForm, value: unknown): void { this.sectionContext = { ...this.sectionContext, ...(this.value(value) as typeof this.sectionContext) }; this.active(form.node, 'lb_xiaji', Number(this.sectionContext.unionSectionId ?? 0) !== -1); this.active(form.node, 'lb_xiajiNum', Number(this.sectionContext.unionSectionId ?? 0) !== -1); this.resetSectionNumber(form); }
     private resetSectionNumber(form: LegacyForm): void { const own = Number(this.sectionContext.shareToSelfValue ?? 0); this.label(form.node, 'lb_selfNum', String(own)); this.label(form.node, 'lb_xiajiNum', (Number(this.sectionContext.minAllowShareToValue ?? 0) - own).toFixed(2)); }
     private setSectionNumber(form: LegacyForm, text: string): void { const value = Number(text || 0); const remain = Number(this.sectionContext.minAllowShareToValue ?? 0) - value; if (!Number.isFinite(value) || remain < 0) return; this.label(form.node, 'lb_selfNum', text); this.label(form.node, 'lb_xiajiNum', remain.toFixed(2)); }
     private commitSectionNumber(form: LegacyForm): void { const value = Number(this.desc(form.node, 'lb_selfNum')?.getComponent(Label)?.string ?? 0); const id = Number(this.sectionContext.unionSectionId ?? -1); for (const row of this.sectionItems) if (id === -1 || Number(row.unionSectionId ?? 0) === id) row.shareToSelfValue = value; this.forms.close('ui/club/UIUserChangeSection'); this.renderSection(); }
 
-    private async attachNumpad(form: LegacyForm): Promise<void> {
-        this.numpad?.dispose();
+    private async attachNumKey(form: LegacyForm): Promise<void> {
+        this.numKey?.dispose();
         const legacyKeyboard = this.desc(form.node, 'sp_num');
         if (legacyKeyboard) legacyKeyboard.active = false;
-        this.numpad = await this.numpadService.open(form.node, () => this.forms.loadCommonNumpad(), {
+        this.numKey = await this.numKeyService.open(form.node, () => this.forms.loadCommonNumKey(), {
             close: () => this.forms.close('ui/club/UIUserChangeSection'), confirm: () => this.commitSectionNumber(form),
         }, {
             digitCount: 11,

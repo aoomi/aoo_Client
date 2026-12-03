@@ -19,7 +19,7 @@ import {
 import { CATALOG_FAMILY_BINDINGS, CATALOG_GAME_METADATA } from '../../../Games/Common/Code/Catalog/CatalogFamilyBindings';
 import { ProductionApiError } from '../../../Common/Code/Runtime/Activity/ProductionApiClient';
 import { presentationTransition } from '../../../Common/Code/Runtime/ui/PresentationTransitionCoordinator';
-import { NumpadHandle, NumpadService } from '../../../Common/Code/Runtime/ui/NumpadService';
+import { NumKeyHandle, NumKeyService } from '../../../Common/Code/Runtime/ui/NumKeyService';
 import { hostRouteStore } from '../../../Common/Code/Runtime/navigation/HostRouteStore';
 
 interface ClubContext { clubId?: number; unionId?: number; gameIndex?: number; cfgData?: Record<string, unknown> | null; templateRoomMode?: boolean; onTemplateSaved?: (room?: unknown) => void | Promise<void>; }
@@ -34,7 +34,7 @@ const BASE_SCORE_LABEL_PATH = 'Create/Btn/Ante/Btn_BaseScore/Label';
 const GAME_LIST_TEMPLATE_PATH = 'Create/GamePlay/GameList/ScrollView/Viewport/Btn_Game';
 const GAME_LIST_CONTENT_PATH = 'Create/GamePlay/GameList/ScrollView/Viewport/Content';
 const ADD_GAME_PATH = 'AddGame';
-const ADD_GAME_CLOSE_PATH = 'AddGame/Btn/Btn_Close';
+const ADD_GAME_CLOSE_PATH = 'AddGame/Btn_Close';
 const ADD_GAME_REGION_TEMPLATE_PATH = 'AddGame/Region/RegionList/ScrollView/Viewport/Btn_Game';
 const ADD_GAME_REGION_CONTENT_PATH = 'AddGame/Region/RegionList/ScrollView/Viewport/Content';
 const ADD_GAME_TEMPLATE_PATH = 'AddGame/GameGrid/TemplateRoot/GameItem';
@@ -73,8 +73,8 @@ export class PlaySelectorController {
     private preferenceIdentity: ScopedPreferenceIdentity | null = null;
     private baseScore = 1;
     private baseScoreDraft = '';
-    private numpad: NumpadHandle | null = null;
-    private readonly numpadService = new NumpadService();
+    private numKey: NumKeyHandle | null = null;
+    private readonly numKeyService = new NumKeyService();
     public constructor(private readonly forms: LegacyFormManager, private readonly host: Node,
         private readonly top: LobbyTopBarController, private readonly gateway: HallRoomGateway,
         private readonly onCreated: (packet: Record<string, unknown>) => Promise<void>,
@@ -118,7 +118,7 @@ export class PlaySelectorController {
         if (this.schemaRefreshTimer !== null) clearTimeout(this.schemaRefreshTimer);
         this.feedbackTimer = null;
         this.schemaRefreshTimer = null;
-        this.numpad?.dispose(); this.numpad = null;
+        this.numKey?.dispose(); this.numKey = null;
         for (const dispose of this.gameItemDisposers.splice(0)) dispose();
         this.clearAddGameItems();
         for (const dispose of this.disposers.splice(0)) dispose();
@@ -131,7 +131,7 @@ export class PlaySelectorController {
         this.onClick(this.requireNode(form, CREATE_BUTTON_PATH), () => { void this.submit(); }, form.node.scene ?? form.node);
         this.onClick(this.requireNode(form, NEXT_BUTTON_PATH), () => { void this.openUnionSettings(); }, form.node.scene ?? form.node);
         this.onClick(this.requireNode(form, RESET_BUTTON_PATH), () => this.presenter?.reset());
-        this.onClick(this.requireNode(form, BASE_SCORE_BUTTON_PATH), () => { void this.openBaseScoreNumpad(); });
+        this.onClick(this.requireNode(form, BASE_SCORE_BUTTON_PATH), () => { void this.openBaseScoreNumKey(); });
         this.onClick(this.requireNode(form, 'Create/GamePlay/Btn_AddSubtractGame'), () => { void this.openAddGame(); });
         this.onClick(this.requireNode(form, ADD_GAME_CLOSE_PATH), () => this.closeAddGame());
         this.renderBaseScore();
@@ -764,15 +764,15 @@ export class PlaySelectorController {
         const addGame = this.form?.find(ADD_GAME_PATH); if (addGame) addGame.active = false;
         this.regionFilters = []; this.selectedRegionCode = 'ALL';
         this.favoriteGameIds.clear();
-        this.numpad?.dispose(); this.numpad = null; this.baseScoreDraft = ''; this.baseScore = 1;
+        this.numKey?.dispose(); this.numKey = null; this.baseScoreDraft = ''; this.baseScore = 1;
         this.selectedGame = null; this.preferenceIdentity = null; this.presenter?.clear(); this.club = null; this.allowedGameKeys.clear(); this.submitting = false; this.rulesReady = false;
     }
 
-    private async openBaseScoreNumpad(): Promise<void> {
-        if (!this.form || this.numpad) return;
+    private async openBaseScoreNumKey(): Promise<void> {
+        if (!this.form || this.numKey) return;
         this.baseScoreDraft = '';
-        const close = (): void => { this.numpad?.dispose(); this.numpad = null; this.baseScoreDraft = ''; };
-        this.numpad = await this.numpadService.open(this.form.node, () => this.forms.loadCommonNumpad(), {
+        const close = (): void => { this.numKey?.dispose(); this.numKey = null; this.baseScoreDraft = ''; };
+        this.numKey = await this.numKeyService.open(this.form.node, () => this.forms.loadCommonNumKey(), {
             close,
             confirm: () => {
                 const value = Number(this.baseScoreDraft);

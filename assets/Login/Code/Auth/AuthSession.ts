@@ -12,6 +12,8 @@ export class AuthSession {
     private retryTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
     private finishRetryWait: (() => void) | null = null;
     private autoRestoreBlocked = false;
+    private manualLogoutIntent = false;
+    private manualLogoutInitialized = false;
     private restoreFailureMessage = '';
     private started = false;
     private disposed = false;
@@ -26,6 +28,10 @@ export class AuthSession {
 
     public start(): void {
         if (this.disposed) throw new Error('AuthSession has been disposed');
+        if (!this.manualLogoutInitialized) {
+            this.manualLogoutIntent = this.loadManualLogoutIntent();
+            this.manualLogoutInitialized = true;
+        }
         this.started = true;
     }
 
@@ -50,7 +56,7 @@ export class AuthSession {
 
     public getLastAccount(): string {
         this.assertStarted();
-        return this.autoRestoreBlocked ? '' : this.lastAccountStore.load();
+        return this.autoRestoreBlocked || this.manualLogoutIntent ? '' : this.lastAccountStore.load();
     }
 
     public acceptExternalSession(account: AuthenticatedAccount): AuthenticatedAccount {
@@ -60,6 +66,7 @@ export class AuthSession {
         this.lastAccountStore.save(account.account);
         this.saveSession(account);
         this.autoRestoreBlocked = false;
+        this.clearManualLogoutIntent();
         this.restoreFailureMessage = '';
         this.resumeNetworkSession();
         return account;
@@ -147,10 +154,33 @@ export class AuthSession {
         });
     }
 
+    /**
+     * Test preview may automate the initial guest entry, but an explicit
+     * account logout owns the login screen until the player chooses a login
+     * action. The intent is persisted so a page/app restart cannot silently
+     * turn an explicit logout into another automatic guest session.
+     */
+    public allowsAutomaticGuestLogin(): boolean {
+        this.assertStarted();
+        return !this.manualLogoutIntent;
+    }
+
     public logout(clearAccountHint = false): void {
         this.assertStarted();
         const account = this.currentAccount;
-        this.clearSession();
+        account?.cancelWsTicketRequest?.();
+        if (account) account.onSessionRotated = undefined;
+        this.manualLogoutIntent = true;
+        try { this.lastAccountStore.persistManualLogoutIntent(); }
+        catch (error: unknown) { console.warn('持久化手动退出状态失败', error); }
+        try { this.clearSession(); }
+        catch (error: unknown) {
+            this.sessionEpoch += 1;
+            this.pending = false;
+            this.currentAccount = null;
+            console.warn('清除本地登录会话失败', error);
+        }
+        this.restorePending = null;
         if (account && this.gateway.logout) void this.gateway.logout(account).catch((error) => console.warn('服务端退出登录失败', error));
         if (clearAccountHint) this.lastAccountStore.clear();
     }
@@ -179,6 +209,7 @@ export class AuthSession {
             this.saveSession(authenticated);
             this.currentAccount = authenticated;
             this.autoRestoreBlocked = false;
+            this.clearManualLogoutIntent();
             this.restoreFailureMessage = '';
             this.resumeNetworkSession();
             return authenticated;
@@ -205,6 +236,7 @@ export class AuthSession {
             this.saveSession(authenticated);
             this.currentAccount = authenticated;
             this.autoRestoreBlocked = false;
+            this.clearManualLogoutIntent();
             this.restoreFailureMessage = '';
             this.resumeNetworkSession();
             return authenticated;
@@ -235,6 +267,7 @@ export class AuthSession {
             this.lastAccountStore.save(account.account);
             this.currentAccount = account;
             this.autoRestoreBlocked = false;
+            this.clearManualLogoutIntent();
             this.restoreFailureMessage = '';
             this.resumeNetworkSession();
             return account;
@@ -243,7 +276,7 @@ export class AuthSession {
 
     public restoreSession(): Promise<AuthenticatedAccount | null> {
         this.assertStarted();
-        if (this.autoRestoreBlocked) return Promise.resolve(null);
+        if (this.autoRestoreBlocked || this.manualLogoutIntent) return Promise.resolve(null);
         if (this.currentAccount) return Promise.resolve(this.currentAccount);
         if (this.restorePending) return this.restorePending;
         const restore = this.performRestoreSession(this.sessionEpoch);
@@ -312,6 +345,20 @@ export class AuthSession {
             accessToken: account.accessToken, refreshToken: account.refreshToken,
             accessExpiresAt: account.accessExpiresAt, refreshExpiresAt: account.refreshExpiresAt,
             accountId: account.accountId, guestCredential: account.guestCredential, profile: account.profile });
+    }
+
+    private clearManualLogoutIntent(): void {
+        this.manualLogoutIntent = false;
+        try { this.lastAccountStore.clearManualLogoutIntent(); }
+        catch (error: unknown) { console.warn('清除手动退出状态失败', error); }
+    }
+
+    private loadManualLogoutIntent(): boolean {
+        try { return this.lastAccountStore.loadManualLogoutIntent(); }
+        catch (error: unknown) {
+            console.warn('读取手动退出状态失败', error);
+            return true;
+        }
     }
 
     private assertStarted(): void {

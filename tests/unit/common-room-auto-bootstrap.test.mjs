@@ -28,8 +28,7 @@ test('enter success installs once and failure or destroy unbinds once', () => {
     assert.match(entries, /if \(this\.destroyed\) return/);
     assert.doesNotMatch(entries, /entry\.commonRoomBinding/);
     assert.doesNotMatch(entries, /COMMON_ROOM_FEATURE_PORTS_REQUIRED/);
-    assert.match(entries, /const providedOverrides = entry\.commonRoomPorts\?\.\(\) \?\? null/);
-    assert.match(entries, /const overrides: CommonRoomFeaturePorts = providedOverrides \?\? Object\.freeze\(\{\}\)/);
+    assert.match(entries, /const overrides: CommonRoomFeaturePorts = entry\.commonRoomPorts\?\.\(\) \?\? Object\.freeze\(\{\}\)/);
     assert.match(entries, /const session = ProtocolClient\.commonRoomSession\(prepared\.roomId\)/);
     const prepareStart = entries.indexOf('const prepareCommonRoom =');
     const commitStart = entries.indexOf('const commitCommonRoom =');
@@ -62,7 +61,7 @@ test('bootstrap owns one normalized inbound social subscription per canonical ev
 test('bootstrap owns the single fail-closed Back lifecycle', () => {
     assert.match(contract, /interface CommonRoomExitPort/);
     assert.match(contract, /readonly request: \(\) => Promise<void>/);
-    assert.match(entries, /exit: overrides\.exit \?\? Object\.freeze\(\{ request: \(\) => requestRoomExit\(roomId\) \}\)/);
+    assert.match(entries, /exit: overrides\.exit \?\? Object\.freeze\(\{ request: \(\) => requestRoomExit\(prepared\.roomId\) \}\)/);
     assert.match(entries, /getChildByPath\('Btn\/Btn_Back'\)/);
     assert.match(entries, /node\.on\(Button\.EventType\.CLICK, handler, this\)/);
     assert.match(entries, /node\.off\(Button\.EventType\.CLICK, handler, this\)/);
@@ -132,7 +131,7 @@ test('public defaults and typed overrides have one field-level precedence path',
 });
 
 test('default factory lifetime is retained through install failure and Common destroy', () => {
-    assert.match(entries, /new CommonRoomRuntimeLifecycle\(entry\.id, root, prepared\.ports, session,\s*prepared\.defaults\.destroy/);
+    assert.match(entries, /new CommonRoomRuntimeLifecycle\(entry\.id, root, ports, session,\s*defaults\.destroy/);
     assert.match(entries, /private readonly destroyDefaults: \(\) => void/);
     assert.match(entries, /this\.destroyDefaults\(\);\s*for \(const dispose of this\.disposers\.splice\(0\)\)/);
     assert.match(entries, /defaults\?\.destroy\(\);\s*if \(!overrides\.mountedRoot && root\?\.isValid\) root\.destroy\(\)/);
@@ -147,7 +146,7 @@ test('Common session acquisition is deferred until after Gameplay commit', () =>
     assert.match(entries.slice(commitStart, bindStart), /const session = ProtocolClient\.commonRoomSession\(prepared\.roomId\)/);
     assert.match(entries, /let preparedCommonRoom: PreparedCommonRoom \| null = null/);
     assert.match(entries, /preparedCommonRoom = Object\.freeze\(/);
-    assert.match(entries, /if \(prepared\) \{\s*prepared\.defaults\.destroy\(\)/);
+    assert.match(entries, /preparedCommonRoom = null;\s*commonRoom = null;\s*throw error/);
 });
 
 test('Common lifecycle cleanup and fail-closed machine codes remain explicit', () => {
@@ -157,7 +156,7 @@ test('Common lifecycle cleanup and fail-closed machine codes remain explicit', (
         'ROOM_ORCHESTRATOR_ABORTED',
         'COMMON_ROOM_RUNTIME_DESTROYED',
     ]) assert.match(entries, new RegExp(code));
-    assert.match(entries, /prepared\.defaults\.destroy\(\)/);
+    assert.match(entries, /defaults\?\.destroy\(\)/);
     assert.match(entries, /for \(const dispose of this\.disposers\.splice\(0\)\)/);
     assert.match(entries, /if \(this\.destroyed\) return/);
 });

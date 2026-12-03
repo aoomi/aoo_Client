@@ -6,11 +6,12 @@ import process from 'node:process';
 const require = createRequire(import.meta.url);
 const root = resolve(import.meta.dirname, '..');
 const files = [
-    'assets/Games/Mahjong/Chengdu1001/Chengdu1001RuntimeEntry.ts',
-    'assets/Games/Mahjong/Chengdu1001/Chengdu1001RoomView.ts',
-    'assets/Games/Mahjong/Chengdu1001/Chengdu1001SmallSettlementAdapter.ts',
-    'assets/Games/Mahjong/Chengdu1001/Chengdu1001BigSettlementAdapter.ts',
-    'assets/Games/Mahjong/Chengdu1001/Chengdu1001ProtocolAdapter.ts',
+    'assets/Games/Mahjong/Chengdu1001/Code/Chengdu1001RuntimeEntry.ts',
+    'assets/Games/Mahjong/Chengdu1001/Code/Chengdu1001RoomView.ts',
+    'assets/Games/Mahjong/Chengdu1001/Code/Chengdu1001SmallSettlementAdapter.ts',
+    'assets/Games/Mahjong/Chengdu1001/Code/Chengdu1001BigSettlementAdapter.ts',
+    'assets/Games/Mahjong/Chengdu1001/Code/Chengdu1001ProtocolAdapter.ts',
+    'assets/Games/Mahjong/Chengdu1001/Code/Chengdu1001RuleAdapter.ts',
     'assets/Games/Common/Code/Runtime/GameRuntimeEntries.ts',
 ].map(file => resolve(root, file));
 const creatorDeclarations = [
@@ -45,7 +46,7 @@ if (diagnostics.length > 0) {
 
 const runtime = readFileSync(files[0], 'utf8');
 const protocol = readFileSync(files[4], 'utf8');
-const entries = readFileSync(files[5], 'utf8');
+const entries = readFileSync(files[6], 'utf8');
 const lobby = readFileSync(resolve(root, 'assets/Lobby/Code/LobbyScreenController.ts'), 'utf8');
 const meta = JSON.parse(readFileSync(resolve(root, 'assets/Games/Mahjong.meta'), 'utf8'));
 const failures = [];

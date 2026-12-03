@@ -1,8 +1,8 @@
 import { _decorator, assetManager, Button, Component, EventTouch, instantiate, Label, Layout, Node, Prefab, sp, Sprite, SpriteAtlas, SpriteFrame, tween, Tween, UITransform, Vec3, Widget } from 'cc';
 import { CommonHeadController } from '../../../../Common/Code/UI/CommonHeadController';
 import { StaticList } from '../../../../Common/Code/UI/StaticList';
-import { NumpadHandle, NumpadService } from '../../../../Common/Code/Runtime/ui/NumpadService';
-import { COMMON_ASSET_BUNDLE, COMMON_PREFAB_BUNDLE, NUMPAD_ASSET, resolveCommonNumpadAsset } from '../../../../Common/Code/Runtime/ui/CommonPrefabRegistry';
+import { NumKeyHandle, NumKeyService } from '../../../../Common/Code/Runtime/ui/NumKeyService';
+import { COMMON_ASSET_BUNDLE, COMMON_PREFAB_BUNDLE, NUM_KEY_ASSET, resolveCommonNumKeyAsset } from '../../../../Common/Code/Runtime/ui/CommonPrefabRegistry';
 import { Poker_Card_Face } from '../../Common/Code/Card/Poker_Card_Presenter';
 import { Poker_Card_Factory } from '../../Common/Code/Card/Poker_Card_Factory';
 import { settlementTemplateResolver } from '../../../Common/Code/Settlement/SettlementTemplateResolver';
@@ -75,8 +75,8 @@ export class CD299LandscapeRoomViewComponent extends Component implements CD299R
     private addCentWindow: Node | null = null;
     private reservedSeat: number | null = null;
     private seatReservationPending: number | null = null;
-    private addCentNumpad: NumpadHandle | null = null;
-    private readonly numpadService = new NumpadService();
+    private addCentNumKey: NumKeyHandle | null = null;
+    private readonly numKeyService = new NumKeyService();
     private commonRoom: Node | null = null;
     private commonRoomMountedView: CommonRoomMountedView | null = null;
     private waitingStartVisible = false;
@@ -1733,7 +1733,7 @@ export class CD299LandscapeRoomViewComponent extends Component implements CD299R
             if (!scoreInput) throw new Error('[CD299] add-cent score input missing');
             scoreInput.on(Node.EventType.TOUCH_END, () => {
                 console.info('[CD299] carry score editor requested', { roomId: this.roomId, seat: reservedSeat });
-                void this.openCarryScoreNumpad(window).catch(error => console.error('[CD299] carry score editor failed', {
+                void this.openCarryScoreNumKey(window).catch(error => console.error('[CD299] carry score editor failed', {
                     roomId: this.roomId, seat: reservedSeat, reason: error instanceof Error ? error.message : String(error),
                 }));
             }, this);
@@ -1782,7 +1782,7 @@ export class CD299LandscapeRoomViewComponent extends Component implements CD299R
             this.bindPopupButton(window.getChildByPath('Popup/Tag/Close'), () => this.closeAddCentWindow());
             const scoreInput = window.getChildByPath('Add/Num');
             if (!scoreInput) throw new Error('[CD299] restart carry score input missing');
-            scoreInput.on(Node.EventType.TOUCH_END, () => { void this.openCarryScoreNumpad(window); }, this);
+            scoreInput.on(Node.EventType.TOUCH_END, () => { void this.openCarryScoreNumKey(window); }, this);
             this.bindPopupButton(window.getChildByPath('Add/Btns/Sure'), () => {
                 const carryScore = this.popupCarryScore(window);
                 console.info('[CD299] terminal continue confirmed', { roomId: this.roomId, seat, carryScore });
@@ -1808,7 +1808,7 @@ export class CD299LandscapeRoomViewComponent extends Component implements CD299R
             this.bindPopupButton(window.getChildByPath('Popup/Tag/Close'), () => this.closeAddCentWindow());
             const scoreInput = window.getChildByPath('Add/Num');
             if (!scoreInput) throw new Error('[CD299] rebuy carry score input missing');
-            scoreInput.on(Node.EventType.TOUCH_END, () => { void this.openCarryScoreNumpad(window); }, this);
+            scoreInput.on(Node.EventType.TOUCH_END, () => { void this.openCarryScoreNumKey(window); }, this);
             this.bindPopupButton(window.getChildByPath('Add/Btns/Sure'), () => {
                 const carryScore = this.popupCarryScore(window);
                 console.info('[CD299] depleted seat rebuy confirmed', { roomId: this.roomId, seat, carryScore });
@@ -1824,8 +1824,8 @@ export class CD299LandscapeRoomViewComponent extends Component implements CD299R
     }
 
     private closeAddCentWindow(cancelReservation = false): void {
-        this.addCentNumpad?.dispose();
-        this.addCentNumpad = null;
+        this.addCentNumKey?.dispose();
+        this.addCentNumKey = null;
         if (this.addCentWindow?.isValid) this.addCentWindow.destroy();
         this.addCentWindow = null;
         if (cancelReservation && this.reservedSeat !== null) {
@@ -1875,31 +1875,31 @@ export class CD299LandscapeRoomViewComponent extends Component implements CD299R
         if (countDownLabel) countDownLabel.string = '120秒';
     }
 
-    private async openCarryScoreNumpad(window: Node): Promise<void> {
+    private async openCarryScoreNumKey(window: Node): Promise<void> {
         const label = window.getChildByPath('Add/Num/Num')?.getComponent(Label);
         if (!label || !window.isValid) throw new Error('[CD299] carry score label unavailable');
-        this.addCentNumpad?.dispose();
+        this.addCentNumKey?.dispose();
         let value = label.string.replace(/[^0-9]/g, '');
-        const close = (): void => { this.addCentNumpad?.dispose(); this.addCentNumpad = null; };
-        const handle = await this.numpadService.open(window, () => this.loadNumpad(), { close, confirm: close }, {
+        const close = (): void => { this.addCentNumKey?.dispose(); this.addCentNumKey = null; };
+        const handle = await this.numKeyService.open(window, () => this.loadNumKey(), { close, confirm: close }, {
             digitCount: 10, maxDigits: 10, value: () => value,
             setValue: next => { value = next; label.string = next || '0'; },
         }, { title: '携带积分' });
-        if (!handle) throw new Error('[CD299] carry score numpad unavailable');
-        // The shared numpad is authored on UI_2D while the gameplay camera
+        if (!handle) throw new Error('[CD299] carry score numKey unavailable');
+        // The shared numKey is authored on UI_2D while the gameplay camera
         // renders the CX game layer, so it needs the same normalisation as the
         // form: without this the editor is instantiated but never drawn.
         this.setLayerRecursively(handle.node, this.node.layer);
-        this.addCentNumpad = handle;
+        this.addCentNumKey = handle;
         console.info('[CD299] carry score editor opened', { roomId: this.roomId });
     }
 
-    private loadNumpad(): Promise<Prefab | null> {
-        const asset = resolveCommonNumpadAsset(NUMPAD_ASSET);
-        if (!asset) throw new Error('[CD299] common numpad asset unresolved');
+    private loadNumKey(): Promise<Prefab | null> {
+        const asset = resolveCommonNumKeyAsset(NUM_KEY_ASSET);
+        if (!asset) throw new Error('[CD299] common numKey asset unresolved');
         return new Promise((resolve, reject) => {
             const load = (bundle: ReturnType<typeof assetManager.getBundle>): void => {
-                if (!bundle) return reject(new Error('[CD299] common numpad bundle unavailable'));
+                if (!bundle) return reject(new Error('[CD299] common numKey bundle unavailable'));
                 bundle.load(asset, Prefab, (error, prefab) => error ? reject(error) : resolve(prefab ?? null));
             };
             const bundle = assetManager.getBundle(COMMON_ASSET_BUNDLE);

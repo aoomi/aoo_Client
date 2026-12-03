@@ -1,7 +1,7 @@
 import { EventTouch, Node } from 'cc';
 import { ProtocolClient } from '../../../Common/Code/Runtime/network/ProtocolClient';
 import { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
-import { NumpadHandle, NumpadService } from '../../../Common/Code/Runtime/ui/NumpadService';
+import { NumKeyHandle, NumKeyService } from '../../../Common/Code/Runtime/ui/NumKeyService';
 
 export class LegacyJoinClubController {
     private readonly digits: number[] = [];
@@ -9,8 +9,8 @@ export class LegacyJoinClubController {
     private form: LegacyForm | null = null;
     private submitting = false;
     private submissionEpoch = 0;
-    private numpad: NumpadHandle | null = null;
-    private readonly numpadService = new NumpadService();
+    private numKey: NumKeyHandle | null = null;
+    private readonly numKeyService = new NumKeyService();
 
     public constructor(
         private readonly forms: LegacyFormManager,
@@ -32,7 +32,7 @@ export class LegacyJoinClubController {
     private bind(form: LegacyForm): void {
         this.form = form;
         this.blockInput(form.node);
-        this.attachNumpad(form);
+        this.attachNumKey(form);
     }
 
     private reset(): void {
@@ -40,7 +40,7 @@ export class LegacyJoinClubController {
         this.render();
     }
 
-    private render(): void { this.numpad?.refreshDigits(); }
+    private render(): void { this.numKey?.refreshDigits(); }
 
     private async submit(): Promise<void> {
         if (this.submitting) return;
@@ -91,13 +91,13 @@ export class LegacyJoinClubController {
     private dispose(): void {
         for (const dispose of this.disposers.splice(0)) dispose();
         this.form = null;
-        this.numpad?.dispose();
-        this.numpad = null;
+        this.numKey?.dispose();
+        this.numKey = null;
     }
 
-    private attachNumpad(form: LegacyForm): void {
-        this.numpad?.dispose();
-        this.numpad = this.numpadService.attach(form.node, {
+    private attachNumKey(form: LegacyForm): void {
+        this.numKey?.dispose();
+        this.numKey = this.numKeyService.attach(form.node, {
             close: () => this.forms.close('ui/club/UIJoinClub'),
             confirm: () => { void this.submit(); },
         }, { digitCount: 6, maxDigits: 6, value: () => this.digits.join(''), setValue: value => { this.digits.splice(0, this.digits.length, ...[...value].map(Number)); } }, { title: '加入俱乐部' });

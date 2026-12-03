@@ -19,7 +19,6 @@ import { PdkRecordController } from './PdkRecordController';
 import { PdkShareController } from './PdkShareController';
 import { settlementBundlePreloader } from '../../../../../Common/Code/Settlement/SettlementBundlePreloader';
 import { settlementTemplateResolver } from '../../../../../Common/Code/Settlement/SettlementTemplateResolver';
-import { CommonSettingsController } from '../../../../../../Common/Code/UI/CommonSettingsController';
 import type { CommonRoomFeaturePorts } from '../../../../../Common/Code/Runtime/GameRuntimeEntry';
 import type { CommonRoomDissolvePort } from '../../../../../Common/Code/Room/CommonRoomDissolveController';
 import type { CommonRoomSeatSlot } from '../../../../../../Common/Code/Runtime/state/SeatPerspective';
@@ -52,7 +51,6 @@ interface GameServerInfo {
     gameServerPort?: number;
 }
 
-const COMMON_SETTINGS_FORM = 'room/SettingsPanel';
 const AUTO_PLAY_FORM = 'room/AutoPlay';
 const HistoryFeed = RoomSettlementHistoryFeed;
 
@@ -67,7 +65,6 @@ export class PdkSwitchCoordinator {
     private shareController: PdkShareController | null = null;
     private readonly commonRoomHistory = new HistoryFeed();
     private commonRoomHeadPort: CommonRoomHeadPort | null = null;
-    private settingsController: CommonSettingsController | null = null;
     private switching = false;
     private inGame = false;
     private sourceTicket: LegacySubgameTicket | null = null;
@@ -149,8 +146,6 @@ export class PdkSwitchCoordinator {
                     ? () => play.requestCommonRoomStart() : undefined,
             },
             menuActions: {
-                settings: this.roomCapabilities.supportsSettings
-                    ? () => this.openRoomForm(COMMON_SETTINGS_FORM, '设置界面') : undefined,
                 dissolve: this.roomCapabilities.supportsDissolve
                     ? this.commonDissolvePort() : undefined,
             },
@@ -469,14 +464,6 @@ export class PdkSwitchCoordinator {
         });
         this.registerSmallSettlementForm('settlement/poker/SmallSettlement');
         this.registerBigSettlementForm('settlement/poker/BigSettlement');
-        this.forms.register(COMMON_SETTINGS_FORM, {
-            zOrder: 30,
-            lifecycle: {
-                onCreate: (form) => this.settingsController?.onCreate(form.node),
-                onShow: () => this.settingsController?.onShow('poker'),
-                onDestroy: () => this.settingsController?.destroy(),
-            },
-        });
     }
 
     public async enter(ticket: LegacySubgameTicket): Promise<void> {
@@ -722,8 +709,6 @@ export class PdkSwitchCoordinator {
                     ? new Liangshan2003PlayedCardFlow() : undefined,
             );
             this.playController = play;
-            this.settingsController = this.roomCapabilities.supportsSettings
-                ? new CommonSettingsController(() => this.forms.close(COMMON_SETTINGS_FORM)) : null;
             this.resultController = new PdkResultController(
                 runtime,
                 this.forms,
@@ -902,7 +887,6 @@ export class PdkSwitchCoordinator {
             for (const form of [
                 this.smallSettlementForm,
                 this.bigSettlementForm,
-                COMMON_SETTINGS_FORM,
                 POKER_CARD_SELECTION_FORM,
                 DEAL_QUALITY_FORM,
             ]) {
@@ -1227,7 +1211,6 @@ export class PdkSwitchCoordinator {
         this.recordController = null;
         this.shareController = null;
         this.commonRoomHistory.clear();
-        this.settingsController = null;
         this.gameClient?.close();
         this.gameClient = null;
         this.sourceTicket = null;
@@ -1250,7 +1233,6 @@ export class PdkSwitchCoordinator {
         this.recordController?.destroy();
         this.recordController = null;
         this.commonRoomHistory.clear();
-        this.settingsController = null;
         // Hall recovery is a fresh session transition. The room-scoped socket
         // must never request the retired C1110 handoff through hall.dispatch;
         // use the Account service's one-time wsTicket issuer instead.

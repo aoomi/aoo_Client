@@ -4,21 +4,6 @@
     <dict>
         <key>frames</key>
         <dict>
-            <key>bg.png</key>
-            <dict>
-                <key>aliases</key>
-                <array/>
-                <key>spriteOffset</key>
-                <string>{0,0}</string>
-                <key>spriteSize</key>
-                <string>{956,580}</string>
-                <key>spriteSourceSize</key>
-                <string>{956,580}</string>
-                <key>textureRect</key>
-                <string>{{2,2},{956,580}}</string>
-                <key>textureRotated</key>
-                <false/>
-            </dict>
             <key>bg_ante.png</key>
             <dict>
                 <key>aliases</key>
@@ -30,97 +15,172 @@
                 <key>spriteSourceSize</key>
                 <string>{153,51}</string>
                 <key>textureRect</key>
-                <string>{{676,737},{153,51}}</string>
+                <string>{{2,150},{153,51}}</string>
                 <key>textureRotated</key>
                 <false/>
             </dict>
-            <key>bg_bottom.png</key>
+            <key>btn_cjfj.png</key>
             <dict>
                 <key>aliases</key>
                 <array/>
                 <key>spriteOffset</key>
                 <string>{0,0}</string>
                 <key>spriteSize</key>
-                <string>{44,72}</string>
+                <string>{260,70}</string>
                 <key>spriteSourceSize</key>
-                <string>{44,72}</string>
+                <string>{260,70}</string>
                 <key>textureRect</key>
-                <string>{{833,737},{44,72}}</string>
+                <string>{{2,309},{260,70}}</string>
                 <key>textureRotated</key>
                 <true/>
             </dict>
-            <key>bg_gamerule.png</key>
+            <key>btn_dx_0.png</key>
             <dict>
                 <key>aliases</key>
                 <array/>
                 <key>spriteOffset</key>
                 <string>{0,0}</string>
                 <key>spriteSize</key>
-                <string>{57,25}</string>
+                <string>{29,29}</string>
                 <key>spriteSourceSize</key>
-                <string>{57,25}</string>
+                <string>{29,29}</string>
                 <key>textureRect</key>
-                <string>{{921,586},{57,25}}</string>
-                <key>textureRotated</key>
-                <true/>
-            </dict>
-            <key>bg_playmodeselect.png</key>
-            <dict>
-                <key>aliases</key>
-                <array/>
-                <key>spriteOffset</key>
-                <string>{0,0}</string>
-                <key>spriteSize</key>
-                <string>{269,49}</string>
-                <key>spriteSourceSize</key>
-                <string>{269,49}</string>
-                <key>textureRect</key>
-                <string>{{676,684},{269,49}}</string>
+                <string>{{106,241},{29,29}}</string>
                 <key>textureRotated</key>
                 <false/>
             </dict>
-            <key>bg_zuo.png</key>
+            <key>btn_dx_1.png</key>
             <dict>
                 <key>aliases</key>
                 <array/>
                 <key>spriteOffset</key>
                 <string>{0,0}</string>
                 <key>spriteSize</key>
-                <string>{210,580}</string>
+                <string>{29,29}</string>
                 <key>spriteSourceSize</key>
-                <string>{210,580}</string>
+                <string>{29,29}</string>
                 <key>textureRect</key>
-                <string>{{2,586},{210,580}}</string>
-                <key>textureRotated</key>
-                <true/>
-            </dict>
-            <key>btn_playmodeselect.png</key>
-            <dict>
-                <key>aliases</key>
-                <array/>
-                <key>spriteOffset</key>
-                <string>{0,0}</string>
-                <key>spriteSize</key>
-                <string>{241,94}</string>
-                <key>spriteSourceSize</key>
-                <string>{241,94}</string>
-                <key>textureRect</key>
-                <string>{{676,586},{241,94}}</string>
+                <string>{{106,274},{29,29}}</string>
                 <key>textureRotated</key>
                 <false/>
             </dict>
-            <key>btndb_0.png</key>
+            <key>btn_fh.png</key>
             <dict>
                 <key>aliases</key>
                 <array/>
                 <key>spriteOffset</key>
                 <string>{0,0}</string>
                 <key>spriteSize</key>
-                <string>{214,86}</string>
+                <string>{76,75}</string>
                 <key>spriteSourceSize</key>
-                <string>{214,86}</string>
+                <string>{76,75}</string>
                 <key>textureRect</key>
-                <string>{{586,586},{214,86}}</string>
+                <string>{{166,76},{76,75}}</string>
+                <key>textureRotated</key>
+                <false/>
+            </dict>
+            <key>btn_gx_0.png</key>
+            <dict>
+                <key>aliases</key>
+                <array/>
+                <key>spriteOffset</key>
+                <string>{0,0}</string>
+                <key>spriteSize</key>
+                <string>{29,29}</string>
+                <key>spriteSourceSize</key>
+                <string>{29,29}</string>
+                <key>textureRect</key>
+                <string>{{106,307},{29,29}}</string>
+                <key>textureRotated</key>
+                <false/>
+            </dict>
+            <key>btn_gx_1.png</key>
+            <dict>
+                <key>aliases</key>
+                <array/>
+                <key>spriteOffset</key>
+                <string>{0,0}</string>
+                <key>spriteSize</key>
+                <string>{29,29}</string>
+                <key>spriteSourceSize</key>
+                <string>{29,29}</string>
+                <key>textureRect</key>
+                <string>{{2,573},{29,29}}</string>
+                <key>textureRotated</key>
+                <false/>
+            </dict>
+            <key>btn_gz.png</key>
+            <dict>
+                <key>aliases</key>
+                <array/>
+                <key>spriteOffset</key>
+                <string>{0,0}</string>
+                <key>spriteSize</key>
+                <string>{160,70}</string>
+                <key>spriteSourceSize</key>
+                <string>{160,70}</string>
+                <key>textureRect</key>
+                <string>{{2,76},{160,70}}</string>
+                <key>textureRotated</key>
+                <false/>
+            </dict>
+            <key>btn_jjwf.png</key>
+            <dict>
+                <key>aliases</key>
+                <array/>
+                <key>spriteOffset</key>
+                <string>{0,0}</string>
+                <key>spriteSize</key>
+                <string>{240,70}</string>
+                <key>spriteSourceSize</key>
+                <string>{240,70}</string>
+                <key>textureRect</key>
+                <string>{{2,2},{240,70}}</string>
+                <key>textureRotated</key>
+                <false/>
+            </dict>
+            <key>btn_wf.png</key>
+            <dict>
+                <key>aliases</key>
+                <array/>
+                <key>spriteOffset</key>
+                <string>{0,0}</string>
+                <key>spriteSize</key>
+                <string>{444,94}</string>
+                <key>spriteSourceSize</key>
+                <string>{444,94}</string>
+                <key>textureRect</key>
+                <string>{{159,155},{444,94}}</string>
+                <key>textureRotated</key>
+                <true/>
+            </dict>
+            <key>btn_xyb.png</key>
+            <dict>
+                <key>aliases</key>
+                <array/>
+                <key>spriteOffset</key>
+                <string>{0,0}</string>
+                <key>spriteSize</key>
+                <string>{260,70}</string>
+                <key>spriteSourceSize</key>
+                <string>{260,70}</string>
+                <key>textureRect</key>
+                <string>{{76,340},{260,70}}</string>
+                <key>textureRotated</key>
+                <true/>
+            </dict>
+            <key>fgx.png</key>
+            <dict>
+                <key>aliases</key>
+                <array/>
+                <key>spriteOffset</key>
+                <string>{0,0}</string>
+                <key>spriteSize</key>
+                <string>{100,4}</string>
+                <key>spriteSourceSize</key>
+                <string>{100,4}</string>
+                <key>textureRect</key>
+                <string>{{246,2},{100,4}}</string>
                 <key>textureRotated</key>
                 <true/>
             </dict>
@@ -135,9 +195,24 @@
                 <key>spriteSourceSize</key>
                 <string>{43,32}</string>
                 <key>textureRect</key>
-                <string>{{909,737},{43,32}}</string>
+                <string>{{106,205},{43,32}}</string>
                 <key>textureRotated</key>
-                <true/>
+                <false/>
+            </dict>
+            <key>zz_zuo.png</key>
+            <dict>
+                <key>aliases</key>
+                <array/>
+                <key>spriteOffset</key>
+                <string>{0,0}</string>
+                <key>spriteSize</key>
+                <string>{100,100}</string>
+                <key>spriteSourceSize</key>
+                <string>{100,100}</string>
+                <key>textureRect</key>
+                <string>{{2,205},{100,100}}</string>
+                <key>textureRotated</key>
+                <false/>
             </dict>
         </dict>
         <key>metadata</key>
@@ -151,9 +226,9 @@
             <key>realTextureFileName</key>
             <string>CreateRoom.png</string>
             <key>size</key>
-            <string>{960,802}</string>
+            <string>{255,604}</string>
             <key>smartupdate</key>
-            <string>$TexturePacker:SmartUpdate:dedf5d1e4066ff0ca05c8593e494bf9b:eafd1070632fe04ce0222a778aa08f4a:65819d390b3e89b27b63741b1671ebf3$</string>
+            <string>$TexturePacker:SmartUpdate:078afa5f7bbc11c48f38d9f822cc262b:d6d6238a94b6a512d5f48ba7d585416b:65819d390b3e89b27b63741b1671ebf3$</string>
             <key>textureFileName</key>
             <string>CreateRoom.png</string>
         </dict>

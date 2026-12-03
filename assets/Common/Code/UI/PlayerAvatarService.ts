@@ -42,11 +42,11 @@ export class PlayerAvatarService {
         return base ? new URL(`tx${avatarFileNumber(playerId)}.png`, base).toString() : '';
     }
 
-    public static frame(playerId: number, preferredUrl = ''): Promise<SpriteFrame> {
+    public static frame(playerId: number, preferredUrl = '', headers?: Readonly<Record<string, string>>): Promise<SpriteFrame> {
         const fallbackUrl = this.url(playerId);
         const url = this.url(playerId, preferredUrl);
         if (!url) return Promise.reject(new Error('未配置头像资源服务器地址 avatarBaseUrl'));
-        return loadFrame(url).catch((error: unknown) => {
+        return loadFrame(url, headers).catch((error: unknown) => {
             if (!fallbackUrl || fallbackUrl === url) throw error;
             return loadFrame(fallbackUrl);
         });
@@ -61,12 +61,12 @@ export class PlayerAvatarService {
     }
 }
 
-function loadFrame(url: string): Promise<SpriteFrame> {
+function loadFrame(url: string, headers?: Readonly<Record<string, string>>): Promise<SpriteFrame> {
     const cached = frames.get(url);
     if (cached) return cached;
     const request = new Promise<SpriteFrame>((resolve, reject) => {
         const extension = /\.png(?:$|\?)/iu.test(url) ? '.png' : '.jpg';
-        assetManager.loadRemote<ImageAsset>(url, { ext: extension }, (error, image) => {
+        assetManager.loadRemote<ImageAsset>(url, { ext: extension, header: headers }, (error, image) => {
             if (error || !image) {
                 reportRemoteFailure();
                 reject(error ?? new Error(`玩家头像加载失败: ${url}`));

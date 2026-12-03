@@ -32,8 +32,9 @@ test('lobby club list owns only the nodes present in LobbyClubList prefab', () =
     assert.match(entry, /this\.mainNode\.active = !this\.isClubMainVisible\(\)/);
     assert.match(entry, /if \(!clubForm\?\.isShown\(\)\) throw new Error\('俱乐部界面未完成挂载'\)/);
     for (const path of [
-        'CreatecCub', 'CreatecCub/Create/Found/EditBox', 'Create/Confirm', 'Popup/Tag/Close',
+        'CreatecCub', 'CreatecCub/Create/Found/EditBox', 'Create/Confirm', 'Popup/Close',
     ]) assert.match(entry, new RegExp(path.replaceAll('/', '\\/')));
+    assert.doesNotMatch(entry, /Popup\/Tag\/Close/);
     assert.doesNotMatch(entry, /ui\/club\/UIClubCreate/);
     assert.match(lobby, /\.\/ClubList\/LobbyClubEntryController/);
     assert.match(registry, /UILobbyClubList: \{ bundle: 'lobby', asset: 'Prefab\/ClubList' \}/);

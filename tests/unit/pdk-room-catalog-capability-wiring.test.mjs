@@ -19,7 +19,7 @@ test('PDK room resolves all public feature gates from the authoritative catalog'
 
 test('disabled capabilities neither create controllers nor bind visible room entries', () => {
   assert.match(coordinator, /commonRoomPorts\(\): CommonRoomFeaturePorts \| null/);
-  assert.match(coordinator, /this\.roomCapabilities\.supportsSettings\s*\? new CommonSettingsController/);
+  assert.match(coordinator, /this\.roomCapabilities\.supportsSettings\s*\? new SettingsPanelController/);
   assert.match(coordinator, /this\.roomCapabilities\.supportsDissolve\s*\?\s*this\.commonDissolvePort\(\)/);
   assert.match(coordinator, /new PdkDissolveAdapter/);
 });

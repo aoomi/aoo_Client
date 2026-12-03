@@ -14,8 +14,8 @@ test('activity windows do not report optional catalog hydration as an open failu
 
 test('identity windows keep initial status hydration non-blocking', () => {
     const source = read('assets/Modules/Profile/Code/IdentityController.ts');
-    assert.match(source, /openRealName[\s\S]*catch\(e\)\{this\.unavailable\(g,e\);\}/);
     assert.match(source, /openPhone[\s\S]*catch\(e\)\{this\.unavailable\(g,e\);\}/);
+    assert.doesNotMatch(source, /openRealName|UILobbyRealName|submitRealName/);
     assert.match(source, /private async run[\s\S]*catch\(e\)\{this\.report\(e\);\}/);
 });
 

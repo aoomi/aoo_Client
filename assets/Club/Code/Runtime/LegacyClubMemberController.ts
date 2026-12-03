@@ -4,6 +4,7 @@ import { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/L
 import { adaptClubMemberLandscape } from './LegacyClubLandscapeAdapter';
 import { clubPlayerDisplayId, setClubDynamicLabel } from './ClubDynamicLabel';
 import { ScrollEvents, UnifiedScroll, UnifiedScrollDirection } from '../../../Common/Code/UI/UnifiedScroll';
+import { RemarkController, applyRemarkChange, remarkPlayerContext } from '../../../Modules/Profile/Code/RemarkController';
 
 interface MemberContext {
     id?: number; clubId?: number; unionId?: number; minister?: number;
@@ -12,7 +13,7 @@ interface MemberContext {
 interface MemberRow {
     status?: number; minister?: number; playerClubCard?: number; clubCent?: number;
     isBanGame?: boolean; isPromotionManage?: boolean;
-    shortPlayer?: { pid?: number; displayId?: number | string; name?: string };
+    shortPlayer?: { pid?: number; displayId?: number | string; name?: string; playerName?: string; remarkName?: string };
     upShortPlayer?: { pid?: number; displayId?: number | string; name?: string };
 }
 
@@ -26,13 +27,13 @@ export class LegacyClubMemberController {
     private pendingRefresh = false;
     private reachedEnd = false;
 
-    private remarkPlayer: { pid?: number; name?: string; onChanged?: (remarkName: string) => void } = {};
+    private readonly remark: RemarkController;
 
     public constructor(
         private readonly forms: LegacyFormManager,
         private readonly client: ProtocolClient,
         private readonly playerId: number,
-    ) {}
+    ) { this.remark = new RemarkController(forms, client, () => this.clubId()); }
 
     public install(): void {
         this.forms.register('ui/club/ClubMembers', {
@@ -43,13 +44,7 @@ export class LegacyClubMemberController {
                 onClose: () => { this.form = null; this.pendingRefresh = false; this.clearRows(); },
             },
         });
-        this.forms.register('UILobbyRemark', {
-            zOrder: 11,
-            lifecycle: {
-                onCreate: (form) => this.bindRemark(form),
-                onShow: (form, player) => this.showRemark(form, player),
-            },
-        });
+        this.remark.install();
         for (const event of ['SClub_PlayerNtf', 'OnClubPlayerNtf', 'SUnion_ClubCent']) {
             this.disposers.push(this.client.on(event, () => { if (this.form) void this.load(true); }));
         }
@@ -57,6 +52,7 @@ export class LegacyClubMemberController {
 
     public dispose(): void {
         this.clearRows();
+        this.remark.destroy();
         for (const dispose of this.disposers.splice(0)) dispose();
         this.form = null;
     }
@@ -251,12 +247,17 @@ export class LegacyClubMemberController {
         const rowToggle = node.getChildByName('btn_ShowBtn') ?? node.getChildByName('btn_control');
         if (rowToggle) rowToggle.active = pid !== this.playerId && targetMinister !== 2;
         this.bindRowClick(rowToggle, () => this.toggleMemberRow(node));
-        const remarkContext = {
-            ...(row.shortPlayer ?? {}),
-            onChanged: (remarkName: string) => this.label(node, 'name', remarkName),
+        const openRemark = (): void => {
+            const player = row.shortPlayer ?? {};
+            void this.forms.show('UILobbyRemark', {
+                ...remarkPlayerContext(player),
+                onChanged: (remarkName: string) => {
+                    this.label(node, 'name', applyRemarkChange(player, remarkName));
+                },
+            });
         };
-        this.bindRowClick(node.getChildByName('name'), () => { void this.forms.show('UILobbyRemark', remarkContext); });
-        this.bindRowClick(node.getChildByName('head'), () => { void this.forms.show('UILobbyRemark', remarkContext); });
+        this.bindRowClick(node.getChildByName('name'), openRemark);
+        this.bindRowClick(node.getChildByName('head'), openRemark);
         set('btn_tichu', canManage && targetMinister === 0, () => { void this.confirmKick(pid, String(row.shortPlayer?.name ?? '')); });
         set('btn_qxgl', selfMinister === 2 && (targetMinister === 1 || targetMinister === 3), () => { void this.setMinister(pid, 0); });
         set('btn_swgl', selfMinister === 2 && targetMinister !== 1, () => { void this.setMinister(pid, 1); });
@@ -327,32 +328,6 @@ export class LegacyClubMemberController {
                 myisminister: Number(row.minister ?? 0), isUnion: Number(this.context.unionId ?? 0) > 0, isPromoter: false,
                 onChanged: (changedValue: number) => this.label(this.findRow(pid), 'ClubCent', String(changedValue)) });
         } catch (error: unknown) { await this.forms.show('UIMessage_Drift', null, null, error instanceof Error ? error.message : '获取成员俱乐部积分失败'); }
-    }
-
-    private bindRemark(form: LegacyForm): void {
-        this.click(form.find('btn_close'), () => this.forms.close('UILobbyRemark'));
-        this.click(form.find('btn_save'), () => { void this.saveRemark(form); });
-    }
-
-    private showRemark(form: LegacyForm, player: unknown): void {
-        this.remarkPlayer = player && typeof player === 'object'
-            ? player as { pid?: number; name?: string; onChanged?: (remarkName: string) => void } : {};
-        this.label(form.node, 'label_name', String(this.remarkPlayer.name ?? ''));
-        this.label(form.node, 'label_ID', `ID:${this.remarkPlayer.pid ?? ''}`);
-        const edit = this.find(form.node, 'input/EditBox')?.getComponent(EditBox); if (edit) edit.string = '';
-    }
-
-    private async saveRemark(form: LegacyForm): Promise<void> {
-        const edit = this.find(form.node, 'input/EditBox')?.getComponent(EditBox); const remarkName = edit?.string.trim() ?? '';
-        if (!remarkName) { await this.forms.show('UIMessage_Drift', null, null, '备注名不能为空'); return; }
-        try {
-            await this.client.request('club.CClubChangePlayerRemarkName', {
-                clubId: this.clubId(), remarkID: Number(this.remarkPlayer.pid ?? 0), remarkName,
-            });
-            this.forms.close('UILobbyRemark');
-            this.remarkPlayer.onChanged?.(remarkName);
-        }
-        catch (error: unknown) { await this.forms.show('UIMessage_Drift', null, null, error instanceof Error ? error.message : '备注失败，请稍后重试'); }
     }
 
     private async kickMember(pid: number, row: Node): Promise<void> {

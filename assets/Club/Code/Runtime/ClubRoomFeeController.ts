@@ -1,7 +1,7 @@
 import { Button, Color, EditBox, Label, Layout, Node, Toggle, instantiate } from 'cc';
 import { ProtocolClient } from '../../../Common/Code/Runtime/network/ProtocolClient';
 import { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
-import { NumpadHandle, NumpadService } from '../../../Common/Code/Runtime/ui/NumpadService';
+import { NumKeyHandle, NumKeyService } from '../../../Common/Code/Runtime/ui/NumKeyService';
 import { adaptClubModalLandscape } from './LegacyClubLandscapeAdapter';
 
 interface FeeCondition { minWin: number; cost: number; bd: number }
@@ -37,8 +37,8 @@ export class ClubRoomFeeController {
     private readonly path = 'ui/club/UIClubRoomFee';
     private readonly disposers: Array<() => void> = [];
     private readonly rowDisposers: Array<() => void> = [];
-    private readonly numpadService = new NumpadService();
-    private numpad: NumpadHandle | null = null;
+    private readonly numKeyService = new NumKeyService();
+    private numKey: NumKeyHandle | null = null;
     private form: LegacyForm | null = null;
     private context: RoomFeeContext = {};
     private gameType = 0;
@@ -55,13 +55,13 @@ export class ClubRoomFeeController {
                 adaptClubModalLandscape(form.node);
                 this.show(form, context, gameType, packet);
             },
-            onClose: () => { this.form = null; this.clearRows(); this.closeNumpad(); },
+            onClose: () => { this.form = null; this.clearRows(); this.closeNumKey(); },
         }});
     }
 
     public dispose(): void {
         this.clearRows();
-        this.closeNumpad();
+        this.closeNumKey();
         for (const dispose of this.disposers.splice(0)) dispose();
     }
 
@@ -217,28 +217,28 @@ export class ClubRoomFeeController {
 
     private bindValueButton(root: Node, path: string, title: string): void {
         const button = this.desc(root, path);
-        this.clickNode(button, () => { if (button) void this.openNumpad(button, title); }, this.disposers);
+        this.clickNode(button, () => { if (button) void this.openNumKey(button, title); }, this.disposers);
     }
 
     private bindRowValueButton(root: Node, path: string, title: string): void {
         const button = this.desc(root, path);
-        this.clickNode(button, () => { if (button) void this.openNumpad(button, title); }, this.rowDisposers);
+        this.clickNode(button, () => { if (button) void this.openNumKey(button, title); }, this.rowDisposers);
     }
 
-    private async openNumpad(button: Node, title: string): Promise<void> {
+    private async openNumKey(button: Node, title: string): Promise<void> {
         const form = this.form;
         const label = button.getComponentInChildren(Label);
         if (!form || !label) return;
-        this.closeNumpad();
+        this.closeNumKey();
         let text = label.string === '0' ? '' : label.string;
-        const close = () => this.closeNumpad();
-        this.numpad = await this.numpadService.open(form.node, () => this.forms.loadCommonNumpad(), {
+        const close = () => this.closeNumKey();
+        this.numKey = await this.numKeyService.open(form.node, () => this.forms.loadCommonNumKey(), {
             close,
             confirm: close,
         }, { digitCount: 10, maxDigits: 13, decimalPlaces: 2, value: () => text, setValue: value => { text = value; label.string = value || '0'; } }, { title });
     }
 
-    private closeNumpad(): void { this.numpad?.dispose(); this.numpad = null; }
+    private closeNumKey(): void { this.numKey?.dispose(); this.numKey = null; }
 
     private async save(): Promise<void> {
         const root = this.form?.node;

@@ -33,7 +33,7 @@ test('club safe-box entry uses ClubSafePanel and removes the CaseSprots runtime 
     assert.match(main, /forms\.show\('ui\/club\/UIClubSafePanel'\)/);
     assert.match(main, /new ClubBoxController\(/);
     assert.match(main, /new ClubBoxGateway\(this\.client\)/);
-    assert.match(main, /this\.forms\.loadCommonNumpad\(\)/);
+    assert.match(main, /this\.forms\.loadCommonNumKey\(\)/);
     assert.doesNotMatch(main, /UICaseSprots|CClubGetCaseSprotsChange|PLEditBox|bindCaseSports|changeCaseSports/);
     assert.equal(nativeMap['ui/club/UIClubSafePanel.prefab'], 'native-ui/club/default/ClubSafePanel');
     assert.equal(nativeMap['ui/club/UIClubBox.prefab'], undefined);

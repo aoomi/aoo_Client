@@ -33,8 +33,8 @@ import {
 } from '../../../Games/Common/Code/Catalog/CanonicalRuntimeMetadataBindings';
 import { requireCanonicalIdentityProjection } from '../../../Games/Common/Code/Catalog/CanonicalIdentityRuntimeGate';
 import { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
-import { NumpadService } from '../../../Common/Code/Runtime/ui/NumpadService';
-import type { NumpadHandle } from '../../../Common/Code/Runtime/ui/NumpadService';
+import { NumKeyService } from '../../../Common/Code/Runtime/ui/NumKeyService';
+import type { NumKeyAvatarResource, NumKeyHandle, NumKeyPlayerInfo } from '../../../Common/Code/Runtime/ui/NumKeyService';
 import { LegacyClubRecordListController } from './LegacyClubRecordListController';
 import type { ClubTopBarPort } from './ClubTopBarPort';
 import { LegacyClubMemberController } from './LegacyClubMemberController';
@@ -60,6 +60,7 @@ import { AssetLoader } from '../../../Common/Code/UI/Infrastructure';
 import { COMMON_ASSET_BUNDLE, COMMON_HEAD_ASSET } from '../../../Common/Code/Runtime/ui/CommonPrefabRegistry';
 import { UnifiedScroll, UnifiedScrollDirection } from '../../../Common/Code/UI/UnifiedScroll';
 import { setClubDynamicLabel } from './ClubDynamicLabel';
+import { resolveClubInviteAvatar } from './ClubInviteAvatarResource';
 
 const CLUB_DESK_PREFAB = { bundle: 'club', path: 'Prefab/ClubDesk' } as const;
 const COMMON_HEAD_PREFAB = { bundle: COMMON_ASSET_BUNDLE, path: COMMON_HEAD_ASSET } as const;
@@ -197,9 +198,14 @@ interface ClubRoom {
 }
 
 /** Only an exact current identity tuple may cross the Club room-entry event. */
-function requireCanonicalClubRoomProjection(room: ClubRoom) {
+export function requireCanonicalClubRoomProjection(room: ClubRoom) {
     const gameId = Number(room.gameId);
-    const gameCode = String(room.gameCode ?? room.game_code ?? '').trim().toLowerCase();
+    const primaryGameCode = String(room.gameCode ?? '').trim().toLowerCase();
+    const secondaryGameCode = String(room.game_code ?? '').trim().toLowerCase();
+    if (primaryGameCode && secondaryGameCode && primaryGameCode !== secondaryGameCode) {
+        throw new Error('房间身份合同缺失或不匹配，已拒绝进入');
+    }
+    const gameCode = primaryGameCode || secondaryGameCode;
     const family = String(room.family ?? room.playFamily ?? '').trim();
     const playVersion = String(room.playVersion ?? '').trim();
     const binding = CANONICAL_RUNTIME_METADATA_BINDINGS.find(candidate =>
@@ -275,9 +281,9 @@ export class LegacyClubMainController {
     private hideFullRooms = true;
     private switchingClubId = 0;
     private clubBoxController: ClubBoxController | null = null;
-    private clubBoxNumpad: NumpadHandle | null = null;
+    private clubBoxNumKey: NumKeyHandle | null = null;
     private clubBoxAmountResolver: ((value: number | null) => void) | null = null;
-    private readonly clubBoxNumpadService = new NumpadService();
+    private readonly clubBoxNumKeyService = new NumKeyService();
     private readonly roomDetailPending = new Set<string>();
     private readonly skinBundleLoading = new Map<string, Promise<AssetManager.Bundle | null>>();
     private readonly assets = new AssetLoader();
@@ -313,9 +319,14 @@ export class LegacyClubMainController {
         private readonly playerId: number,
         private readonly playerName: string,
         private readonly onReturnLobby: () => void = () => undefined,
+        private readonly avatarResource: (assetId: number) => NumKeyAvatarResource | null = () => null,
     ) {}
 
     public install(): void {
+        this.disposers.push(this.forms.registerNumericNumKeyContext('UIYaoQing', 'EditBox', () => ({
+            mode: 'invite-player',
+            resolvePlayer: displayId => this.resolveInvitePlayer(displayId),
+        })));
         this.registerClubActionForms();
         this.memberController = new LegacyClubMemberController(this.forms, this.client, this.playerId);
         this.memberController.install();
@@ -482,7 +493,7 @@ export class LegacyClubMainController {
         // Required controls must resolve before any listeners are attached. This
         // keeps a partially authored ClubMain from silently accepting input.
         const requiredControls = [
-            'Btn_Back', 'Btn_More', 'Btn_Invite', 'Btn_ShowPlayFilter',
+            'Btn_Back', 'Btn_More', 'Btn_Invite',
             'Btn_ClubList', 'Btn_Record', 'Btn_Modify',
             'Btn_Find', 'Btn_FindRoom', 'Btn_Event', 'Btn_Member',
         ];
@@ -493,10 +504,6 @@ export class LegacyClubMainController {
         if (missingControls.length > 0) {
             throw new Error(`[ClubMain] required controls missing; binding aborted: ${missingControls.join(', ')}`);
         }
-        // ClubSwitcher is a visual container authored with a legacy full-panel Button.
-        // Keep only its child buttons interactive; otherwise the container consumes their taps.
-        const leftPanelButton = node('ClubSwitcher')?.getComponent(Button);
-        if (leftPanelButton) leftPanelButton.enabled = false;
         this.bindClubBack(node('Btn_Back'), path);
         const roomDetails = node('RoomDetails');
         if (roomDetails) {
@@ -506,16 +513,6 @@ export class LegacyClubMainController {
         const show = (nodeName: string, formPath: string, ...args: unknown[]) => {
             this.onClick(node(nodeName), () => { void this.forms.show(formPath, ...args); });
         };
-        this.onClick(node('Btn_HideClubList'), () => this.active(form, 'ClubSwitcher', false));
-        const clubSwitcher = node('ClubSwitcher');
-        const joinClubButton = clubSwitcher
-            ? this.findDescendant(clubSwitcher, 'Btn_Join') : null;
-        this.onClick(joinClubButton, () => { void this.forms.show('ui/club/UIJoinClub'); });
-        const createClubButton = clubSwitcher
-            ? this.findDescendant(clubSwitcher, 'Btn_Create') : null;
-        this.onClick(createClubButton, () => {
-            this.mainNode.emit('legacy-open-club-create');
-        });
         this.onClick(node('Btn_ClubList'), () => { void this.forms.show('ui/club/ClubSwitch', this.club ?? {}); });
         this.onClick(node('Btn_Member'), () => {
             void this.forms.show('ui/club/ClubMembers', this.club ?? {});
@@ -555,19 +552,12 @@ export class LegacyClubMainController {
             void this.forms.show('ui/club/UIClubSafePanel');
         });
         show('Btn_PromoterManage', 'ui/club/UIPromoterManager');
-        // Two Btn_Join nodes are authored for different surfaces: the nested
-        // ClubSwitcher join opens club enrollment; the root join starts quick
-        // room entry. Resolve the latter outside the ClubSwitcher container.
-        this.onClick(this.findOutsideContainer(form.node, 'ClubSwitcher', 'Btn_Join'),
-            () => this.startQuickJoin());
+        this.onClick(node('Btn_Join'), () => this.startQuickJoin());
         this.onClick(node('Btn_Modify'), () => { void this.forms.show('ui/club/UIQuickJoinRoom'); });
         this.onClick(node('Btn_Record'), () => this.openClubRecord());
         this.onClick(node('Btn_EventRecord'), () => this.openClubRecord());
         show('btn_shop', 'ui/club/UIClubStore');
         show('btn_addRoomCard', 'ui/club/UIClubStore');
-        this.onClick(this.findDescendant(node('ClubSwitcher') ?? form.node, 'Btn_Close'),
-            () => this.active(form, 'ClubSwitcher', false));
-        this.onClick(node('Btn_ShowPlayFilter'), () => this.togglePanel(form, 'PlayFilter'));
         const hideRoomToggle = node('HideRoomToggle')?.getComponent(Toggle) ?? null;
         if (hideRoomToggle) {
             const noSelect = hideRoomToggle.node.getChildByName('NoSelect');
@@ -1007,7 +997,7 @@ export class LegacyClubMainController {
                 'club.CClubFindPIDInfo', { clubId: this.clubId(), pid: Number(value) },
             );
             if (epoch !== this.inviteEpoch || !form.node.isValid || !form.isShown()) return;
-            const pid = Number(result.player?.pid ?? value);
+            const pid = Number(value);
             if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error('未找到该成员');
             this.inviteCandidatePid = pid;
             const user = this.findDescendant(form.node, 'user');
@@ -1025,6 +1015,23 @@ export class LegacyClubMainController {
         } finally {
             if (epoch === this.inviteEpoch) this.invitePending = false;
         }
+    }
+
+    private async resolveInvitePlayer(displayId: string): Promise<NumKeyPlayerInfo> {
+        const result = await this.client.request<{
+            player?: { displayId?: string; name?: string; nickName?: string; avatarAssetId?: unknown; headImageUrl?: unknown; iconUrl?: unknown };
+        }>('club.CClubFindPIDInfo', { clubId: this.clubId(), pid: displayId });
+        const player = result.player;
+        if (!player || String(player.displayId ?? '') !== displayId) throw new Error('未找到该成员');
+        const avatar = resolveClubInviteAvatar(
+            player.avatarAssetId ?? player.headImageUrl ?? player.iconUrl,
+            this.avatarResource,
+        );
+        return {
+            displayId,
+            nickname: String(player.name ?? player.nickName ?? `玩家${displayId}`),
+            ...(avatar ? { avatar } : {}),
+        };
     }
 
     private async sendClubInvite(form: LegacyForm): Promise<void> {
@@ -1281,13 +1288,13 @@ export class LegacyClubMainController {
                 if (settled) return;
                 settled = true;
                 this.clubBoxAmountResolver = null;
-                this.clubBoxNumpad?.dispose();
-                this.clubBoxNumpad = null;
+                this.clubBoxNumKey?.dispose();
+                this.clubBoxNumKey = null;
                 resolve(result);
             };
             this.clubBoxAmountResolver = finish;
             const maxDigits = Math.max(1, Math.min(12, String(Math.max(0, Math.trunc(maximum))).length));
-            void this.clubBoxNumpadService.open(form.node, () => this.forms.loadCommonNumpad(), {
+            void this.clubBoxNumKeyService.open(form.node, () => this.forms.loadCommonNumKey(), {
                 close: () => finish(null),
                 confirm: () => finish(value ? Number(value) : null),
             }, {
@@ -1306,7 +1313,7 @@ export class LegacyClubMainController {
                     finish(null);
                     return;
                 }
-                this.clubBoxNumpad = handle;
+                this.clubBoxNumKey = handle;
             }).catch((error: unknown) => {
                 finish(null);
                 void this.forms.show('UIMessage_Drift', null, null,
@@ -1319,8 +1326,8 @@ export class LegacyClubMainController {
         const resolve = this.clubBoxAmountResolver;
         this.clubBoxAmountResolver = null;
         if (resolve) resolve(null);
-        this.clubBoxNumpad?.dispose();
-        this.clubBoxNumpad = null;
+        this.clubBoxNumKey?.dispose();
+        this.clubBoxNumKey = null;
     }
 
     private closeClubBox(): void {
@@ -1367,7 +1374,7 @@ export class LegacyClubMainController {
         if (!this.activeForm?.node.isValid || clubId <= 0 || clubId !== expectedClubId) return false;
         const generation = ++this.templateRestoreGeneration;
         const roomList = this.findMainNode(this.activeForm, 'RoomList');
-        const mark = roomList ? this.findDescendant(roomList, 'mark') : null;
+        const mark = roomList?.getChildByName('Mark') ?? null;
         const hasRenderedSnapshot = this.rooms.length > 0;
         // Reconnect refreshes must not blank the last authoritative desk snapshot.
         // The replacement is rendered atomically after both club and template reads succeed.
@@ -1481,22 +1488,55 @@ export class LegacyClubMainController {
             const normalized = { ...rules, ...clubConfig, ...base, ...config, ...room } as ClubRoom;
             const roomKey = [room.roomKey, room.configId, room.id, room.gameIndex,
                 base.gameIndex, config.gameIndex, clubConfig.roomKey, room.tagId]
-                .find((candidate) => candidate !== undefined && candidate !== null
-                    && String(candidate).trim() !== '');
+                .find((candidate) => this.isUsableTemplateKey(candidate));
             if (roomKey === undefined) return [];
-            const gameCode = this.resolveCatalogGameCode(normalized);
-            const metadata = gameCode ? CATALOG_GAME_METADATA[gameCode] : undefined;
+            const primaryGameCode = this.firstNonEmptyString([
+                room.gameCode, config.gameCode, base.gameCode, rules.gameCode,
+            ]).toLowerCase();
+            const secondaryGameCode = this.firstNonEmptyString([
+                room.game_code, config.game_code, base.game_code, rules.game_code,
+            ]).toLowerCase();
+            let gameCode = primaryGameCode || secondaryGameCode;
+            let gameId = this.firstPositiveInteger([
+                room.gameId, config.gameId, base.gameId, rules.gameId,
+            ]) ?? 0;
+            // Explicit identity fields are evidence and are never rewritten. Only
+            // a genuinely absent side may be completed from the generated runtime
+            // authority: exact code -> id, or a uniquely mapped explicit id -> code.
+            if (gameId <= 0 && gameCode) gameId = CATALOG_GAME_METADATA[gameCode]?.gameId ?? 0;
+            if (!gameCode && gameId > 0) {
+                const codeMatches = Object.entries(CATALOG_GAME_METADATA)
+                    .filter(([, candidate]) => candidate.gameId === gameId);
+                if (codeMatches.length === 1) gameCode = codeMatches[0][0];
+            }
+            // The lightweight Club template projection is allowed to omit runtime
+            // routing metadata, but it may not invent or contradict it. Complete
+            // only absent fields from the generated runtime registry after the exact
+            // gameId/gameCode pair is known. Explicit mismatches remain untouched so
+            // requireCanonicalClubRoomProjection still rejects them at the boundary.
+            const codeConflict = Boolean(primaryGameCode && secondaryGameCode
+                && primaryGameCode !== secondaryGameCode);
+            const canonicalBinding = codeConflict ? undefined
+                : CANONICAL_RUNTIME_METADATA_BINDINGS.find(candidate =>
+                    candidate.gameId === gameId && candidate.gameCode === gameCode);
             return [{
                 ...normalized,
                 roomKey: roomKey as number | string,
                 roomName: String(room.roomName ?? room.name ?? base.roomName ?? config.roomName ?? ''),
                 gameCode: gameCode || undefined,
+                game_code: secondaryGameCode || undefined,
                 gameName: gameCode || String(room.gameName ?? room.gameType ?? config.gameType ?? ''),
-                gameId: metadata?.gameId ?? Number(room.gameId ?? config.gameId ?? base.gameId ?? 0),
-                playerNum: Number(room.playerNum ?? room.size ?? room.playerCount ?? room.renshu
-                    ?? base.playerNum ?? base.playerCount ?? base.renshu
-                    ?? config.playerNum ?? config.playerCount ?? config.renshu
-                    ?? rules.playerNum ?? rules.playerCount ?? rules.renshu ?? 0),
+                gameId,
+                family: this.firstNonEmptyString([normalized.family, normalized.playFamily])
+                    || canonicalBinding?.family,
+                playVersion: this.firstNonEmptyString([normalized.playVersion])
+                    || canonicalBinding?.playVersion,
+                playerNum: this.firstPositiveInteger([
+                    room.playerNum, room.size, room.playerCount, room.renshu, room.maxPlayers,
+                    base.playerNum, base.playerCount, base.renshu, base.maxPlayers,
+                    config.playerNum, config.playerCount, config.renshu, config.maxPlayers,
+                    rules.playerNum, rules.playerCount, rules.renshu, rules.maxPlayers,
+                ]) ?? 0,
                 setCount: Number(room.setCount ?? base.setCount ?? base.jushu
                     ?? config.setCount ?? config.roundCount ?? 0),
             }];
@@ -1550,7 +1590,6 @@ export class LegacyClubMainController {
     private async switchClub(summary: LegacyClubDetail): Promise<boolean> {
         const clubId = Number(summary.id ?? 0);
         if (clubId <= 0 || clubId === this.clubId()) {
-            if (this.activeForm) this.active(this.activeForm, 'ClubSwitcher', false);
             return clubId > 0;
         }
         if (this.switchingClubId !== 0) return false;
@@ -1599,7 +1638,7 @@ export class LegacyClubMainController {
 
     private scrollRooms(delta: number): void {
         const roomList = this.activeForm ? this.findMainNode(this.activeForm, 'RoomList') : null;
-        const mark = roomList ? this.findDescendant(roomList, 'mark') : null;
+        const mark = roomList?.getChildByName('Mark') ?? null;
         if (!mark) return;
         const unifiedScroll = mark.getComponent(UnifiedScroll);
         if (unifiedScroll) {
@@ -1607,7 +1646,7 @@ export class LegacyClubMainController {
             return;
         }
         const scroll = mark.getComponent(ScrollView);
-        const viewport = mark.getChildByName('view')?.getComponent(UITransform) ?? mark.getComponent(UITransform);
+        const viewport = mark.getChildByName('View')?.getComponent(UITransform) ?? mark.getComponent(UITransform);
         if (!scroll?.content || !viewport) return;
         const offset = scroll.getScrollOffset();
         const maximum = scroll.getMaxScrollOffset();
@@ -1623,7 +1662,6 @@ export class LegacyClubMainController {
         this.activePath = path;
         this.club = context?.club ?? {};
         this.rooms = this.templateRoomArray(context?.rooms);
-        this.active(form, 'ClubSwitcher', false);
         this.selectedBackground = this.readSkinSetting('ClubNewBg');
         this.selectedTable = this.readSkinSetting('ClubNewTb');
         this.applyBackground(this.selectedBackground);
@@ -2004,22 +2042,25 @@ export class LegacyClubMainController {
 
     private renderRooms(): void {
         const roomList = this.activeForm ? this.findMainNode(this.activeForm, 'RoomList') : null;
-        const mark = roomList ? this.findDescendant(roomList, 'mark') : null;
-        const layout = mark?.getChildByName('view')?.getChildByName('layout');
-        if (!mark || !layout) return;
-        const legacyDemo = mark.getChildByName('demo');
-        if (legacyDemo) legacyDemo.active = false;
+        const mark = roomList?.getChildByName('Mark') ?? null;
+        const content = mark?.getChildByName('View')?.getChildByName('Content') ?? null;
+        if (!mark || !content) {
+            console.error('[ClubRoomList] current prefab path missing', {
+                roomList: Boolean(roomList), mark: Boolean(mark), content: Boolean(content),
+            });
+            return;
+        }
         const epoch = ++this.roomRenderEpoch;
         this.setCollectionState(mark, 'loading');
         // CommonHead/Stat is only needed for occupied seats. Never put this optional
         // resource on the critical path of idle/template desk rendering.
         void this.loadClubDeskPrefab().then((prefab) => {
-            if (epoch !== this.roomRenderEpoch || !this.activeForm?.node.isValid || !mark.isValid || !layout.isValid) return;
+            if (epoch !== this.roomRenderEpoch || !this.activeForm?.node.isValid || !mark.isValid || !content.isValid) return;
             if (!prefab) {
                 this.setCollectionState(mark, 'error');
                 return;
             }
-            this.renderClubDesks(mark, layout, prefab, this.commonHeadPrefab?.isValid ? this.commonHeadPrefab : null);
+            this.renderClubDesks(mark, content, prefab, this.commonHeadPrefab?.isValid ? this.commonHeadPrefab : null);
             if (!this.commonHeadPrefabLoading && !this.commonHeadPrefab?.isValid) {
                 void this.loadCommonHeadPrefab().then((commonHeadPrefab) => {
                     if (!commonHeadPrefab || epoch !== this.roomRenderEpoch || !this.activeForm?.node.isValid) return;
@@ -2029,18 +2070,18 @@ export class LegacyClubMainController {
         });
     }
 
-    private renderClubDesks(mark: Node, layout: Node, prefab: Prefab, commonHeadPrefab: Prefab | null): void {
+    private renderClubDesks(mark: Node, content: Node, prefab: Prefab, commonHeadPrefab: Prefab | null): void {
         // ClubMain.prefab owns the desk viewport size. Its 1600px width deliberately
         // extends beyond the 1280px interaction area so the rightmost desk remains
         // complete; rendering must not shrink it to the RoomList parent width.
         const markTransform = mark.getComponent(UITransform);
         const markWidget = mark.getComponent(Widget);
         if (markWidget) markWidget.enabled = false;
-        const viewWidget = mark.getChildByName('view')?.getComponent(Widget) ?? null;
+        const viewWidget = mark.getChildByName('View')?.getComponent(Widget) ?? null;
         if (viewWidget) viewWidget.enabled = false;
         const roomScroll = UnifiedScroll.ensure(mark, UnifiedScrollDirection.Horizontal);
         const unifiedScroll = mark.getComponent(UnifiedScroll);
-        const roomLayout = layout.getComponent(Layout);
+        const roomLayout = content.getComponent(Layout);
         if (roomLayout) {
             // 2.2.2 creates one fixed placeholder for every desk and positions those
             // placeholders itself. Creator 3.8 Layout does not recalculate correctly
@@ -2051,25 +2092,22 @@ export class LegacyClubMainController {
         this.clearRoomListeners();
         // destroy() is deferred until the end of the frame. Detach first so Layout
         // never counts stale desks together with the freshly restored snapshot.
-        for (const child of [...layout.children]) {
+        for (const child of [...content.children]) {
             child.removeFromParent();
             child.destroy();
         }
         const seen = new Set<string>();
         const renderedDeskWidths: number[] = [];
-        const gameRooms = this.selectedGameFilter
-            ? this.rooms.filter((room) => this.gameFilterKey(room) === this.selectedGameFilter)
-            : this.rooms;
-        const filteredRooms = this.selectedRoomFilter
-            ? gameRooms.filter((room) => this.sameRoomTemplate(room, this.selectedRoomFilter as ClubRoom))
-            : gameRooms;
+        const filteredRooms = this.roomsForCurrentFilter();
         // The authored toggle says “隐藏已满房间”. Waiting entity desks must remain
         // visible so their occupied seats and avatars are actionable from the club.
         const visibleRooms = this.hideFullRooms
             ? filteredRooms.filter((room) => !this.isFullRoom(room))
             : filteredRooms;
         for (const room of visibleRooms) {
-            const key = `${Number(room.roomId ?? 0) > 0 ? 'room' : 'template'}:${String(room.roomKey ?? '')}`;
+            const key = Number(room.roomId ?? room.roomID ?? 0) > 0
+                ? `room:${Number(room.roomId ?? room.roomID)}`
+                : `template:${this.templateDeskIdentity(room)}`;
             if (!key || seen.has(key)) continue;
             const roomId = Number(room.roomId ?? room.roomID ?? 0);
             const activeClubId = this.clubId();
@@ -2120,23 +2158,7 @@ export class LegacyClubMainController {
                 const now = Date.now();
                 if (now - lastPointerAt < 250) return;
                 lastPointerAt = now;
-                const gameCode = this.roomGameCode(room);
-                let canonicalIdentity;
-                try {
-                    canonicalIdentity = requireCanonicalClubRoomProjection(room);
-                } catch (error: unknown) {
-                    void this.forms.show('UIMessage_Drift', null, null,
-                        error instanceof Error ? error.message : '房间身份合同缺失或不匹配，已拒绝进入');
-                    return;
-                }
-                this.saveQuickJoinSelection(room);
-                this.refreshQuickJoinLabel();
-                this.mainNode.emit('legacy-club-join-room', {
-                    ...room, gameName: gameCode || room.gameName,
-                    clubId: this.club?.id, unionId: this.club?.unionId,
-                    canonicalIdentity: canonicalIdentity.client,
-                    waitingEntry: this.isWaitingEntry(room),
-                });
+                this.emitClubDeskEntry(room);
             };
             const deskButton = node.getComponent(Button);
             if (deskButton) deskButton.enabled = false;
@@ -2160,10 +2182,10 @@ export class LegacyClubMainController {
                     if (detail.isValid) detail.off(Button.EventType.CLICK, showDetail);
                 });
             }
-            layout.addChild(node);
+            content.addChild(node);
         }
-        const contentTransform = layout.getComponent(UITransform);
-        const deskNodes = layout.children;
+        const contentTransform = content.getComponent(UITransform);
+        const deskNodes = content.children;
         // These are the effective 2.2.2 placeholder coordinates from
         // ClubMain: two rows per column, then paginate to the right.
         const rowStep = 215;
@@ -2182,7 +2204,7 @@ export class LegacyClubMainController {
             nextColumnX += width + horizontalGap;
         }
         const viewportWidth = markTransform?.contentSize.width
-            ?? layout.parent?.getComponent(UITransform)?.contentSize.width ?? 1066;
+            ?? content.parent?.getComponent(UITransform)?.contentSize.width ?? 1066;
         const contentWidth = Math.max(viewportWidth,
             nextColumnX - (columnCount > 0 ? horizontalGap : 0) + horizontalPadding);
         if (contentTransform) contentTransform.setContentSize(contentWidth, 550);
@@ -2389,6 +2411,71 @@ export class LegacyClubMainController {
         const templateCode = String(room.templateCode ?? room.clubTemplateCode ?? '').trim();
         if (templateCode) return `Template${templateCode}`;
         return `Game${Number(room.gameId ?? 0)}-${this.roomDisplayName(room)}`;
+    }
+
+    private roomsForCurrentFilter(): ClubRoom[] {
+        const gameRooms = this.selectedGameFilter
+            ? this.rooms.filter((room) => this.gameFilterKey(room) === this.selectedGameFilter)
+            : this.rooms;
+        return this.selectedRoomFilter
+            ? gameRooms.filter((room) => this.sameRoomTemplate(room, this.selectedRoomFilter as ClubRoom))
+            : gameRooms;
+    }
+
+    private isUsableTemplateKey(candidate: unknown): boolean {
+        if (candidate === undefined || candidate === null) return false;
+        const value = String(candidate).trim();
+        if (!value) return false;
+        const numeric = Number(value);
+        return !Number.isFinite(numeric) || numeric > 0;
+    }
+
+    private firstPositiveInteger(candidates: readonly unknown[]): number | null {
+        for (const candidate of candidates) {
+            if (typeof candidate !== 'number' && typeof candidate !== 'string') continue;
+            if (typeof candidate === 'string' && candidate.trim() === '') continue;
+            const value = typeof candidate === 'number' ? candidate : Number(candidate.trim());
+            if (Number.isSafeInteger(value) && value > 0) return value;
+        }
+        return null;
+    }
+
+    private firstNonEmptyString(candidates: readonly unknown[]): string {
+        for (const candidate of candidates) {
+            if (typeof candidate !== 'string') continue;
+            const value = candidate.trim();
+            if (value) return value;
+        }
+        return '';
+    }
+
+    /** Route one rendered desk through the Hall boundary; templates are not entity rooms. */
+    private emitClubDeskEntry(room: ClubRoom): boolean {
+        const gameCode = this.roomGameCode(room);
+        let canonicalIdentity;
+        try {
+            canonicalIdentity = requireCanonicalClubRoomProjection(room);
+        } catch (error: unknown) {
+            void this.forms.show('UIMessage_Drift', null, null,
+                error instanceof Error ? error.message : '房间身份合同缺失或不匹配，已拒绝进入');
+            return false;
+        }
+        this.saveQuickJoinSelection(room);
+        this.refreshQuickJoinLabel();
+        this.mainNode.emit('legacy-club-join-room', {
+            ...room,
+            gameName: gameCode || room.gameName,
+            clubId: this.club?.id,
+            unionId: this.club?.unionId,
+            canonicalIdentity: canonicalIdentity.client,
+            waitingEntry: this.isWaitingEntry(room),
+        });
+        return true;
+    }
+
+    private templateDeskIdentity(room: ClubRoom): string {
+        if (this.isUsableTemplateKey(room.roomKey)) return String(room.roomKey).trim();
+        return this.roomFilterKey(room);
     }
 
     private clearRoomFilterListeners(): void {
@@ -2840,22 +2927,6 @@ export class LegacyClubMainController {
         if (root.name === name) matches.push(root);
         for (const child of root.children) this.findAllDescendants(child, name, matches);
         return matches;
-    }
-
-    private findOutsideContainer(root: Node, excludedName: string, name: string): Node | null {
-        const matches: Node[] = [];
-        const visit = (current: Node): void => {
-            if (current.name === excludedName) return;
-            if (current.name === name) matches.push(current);
-            for (const child of current.children) visit(child);
-        };
-        visit(root);
-        if (matches.length > 1) {
-            console.error('[ClubMain] duplicate scoped control', name,
-                matches.map((candidate) => candidate.getPathInHierarchy()));
-            return null;
-        }
-        return matches[0] ?? null;
     }
 
     private findActiveDescendant(root: Node, name: string): Node | null {

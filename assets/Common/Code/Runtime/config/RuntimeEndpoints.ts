@@ -26,6 +26,8 @@ export interface RuntimePublicConfig {
     requestTimeoutMs?: number;
     requestMaxRetries?: number;
     luckDrawCampaignCode?: string;
+    /** Optional public HTTPS landing page used by the lobby share panel. */
+    publicShareUrl?: string;
     // Deprecated fields remain typed only so stale production injection fails closed.
     accountHttpUrl?: string;
     hallWebSocketUrl?: string;

@@ -1,7 +1,7 @@
 import { Button, Label, Node } from 'cc';
 import type { ProtocolClient } from '../../../Common/Code/Runtime/network/ProtocolClient';
 import type { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
-import { NumpadHandle, NumpadService } from '../../../Common/Code/Runtime/ui/NumpadService';
+import { NumKeyHandle, NumKeyService } from '../../../Common/Code/Runtime/ui/NumKeyService';
 
 export interface LegacyReplayTarget { type: 'LEGACY_11'; gameName: string; playBackCode: string; }
 export interface ShortReplayTarget { type: 'SHORT'; replayCode: string; roomId: string; setId: string; }
@@ -14,8 +14,8 @@ export class ReplayCodeController {
     private readonly disposers: Array<() => void> = [];
     private submitting = false;
     private epoch = 0;
-    private numpad: NumpadHandle | null = null;
-    private readonly numpadService = new NumpadService();
+    private numKey: NumKeyHandle | null = null;
+    private readonly numKeyService = new NumKeyService();
 
     public constructor(
         private readonly forms: LegacyFormManager,
@@ -38,7 +38,7 @@ export class ReplayCodeController {
 
     private bind(form: LegacyForm): void {
         this.form = form;
-        void this.attachNumpad(form);
+        void this.attachNumKey(form);
         const paste = (event: Event): void => {
             if (!this.form?.isShown()) return;
             const text = (event as ClipboardEvent).clipboardData?.getData('text')?.trim() ?? '';
@@ -57,7 +57,7 @@ export class ReplayCodeController {
             const label = this.form?.find(`sp_shuru/shurukuang/sp_bg${index + 1}/lb_num`)?.getComponent(Label);
             if (label) label.string = index < this.digits.length ? String(this.digits[index]) : '';
         }
-        this.numpad?.refreshDigits();
+        this.numKey?.refreshDigits();
     }
 
     private async submit(): Promise<void> {
@@ -102,12 +102,12 @@ export class ReplayCodeController {
         this.submitting = false;
         for (const dispose of this.disposers.splice(0)) dispose();
         this.form = null;
-        this.numpad?.dispose();
-        this.numpad = null;
+        this.numKey?.dispose();
+        this.numKey = null;
     }
 
-    private async attachNumpad(form: LegacyForm): Promise<void> {
-        this.numpad?.dispose();
+    private async attachNumKey(form: LegacyForm): Promise<void> {
+        this.numKey?.dispose();
         const callbacks = {
             close: () => this.forms.close('UIReplayCode'),
             confirm: () => { void this.submit(); },
@@ -115,11 +115,11 @@ export class ReplayCodeController {
         const display = { digitCount: 11, maxDigits: 11, value: () => this.digits.join(''), setValue: (value: string) => { this.digits = [...value].map(Number); this.render(); } };
         const title = { title: () => this.form?.find('btn_chakan')?.getComponentInChildren(Label)?.string.trim() || '回放码' };
         if (form.node.getChildByName('Panel') && form.node.getChildByName('Keypad')) {
-            this.numpad = this.numpadService.attach(form.node, callbacks, display, title);
+            this.numKey = this.numKeyService.attach(form.node, callbacks, display, title);
             return;
         }
         const legacyKeyboard = form.find('sp_shuru/sp_num');
         if (legacyKeyboard) legacyKeyboard.active = false;
-        this.numpad = await this.numpadService.open(form.node, () => this.forms.loadCommonNumpad(), callbacks, display, title);
+        this.numKey = await this.numKeyService.open(form.node, () => this.forms.loadCommonNumKey(), callbacks, display, title);
     }
 }

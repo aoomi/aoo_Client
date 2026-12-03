@@ -1,5 +1,4 @@
-export type RealNameStatus = 'UNSUBMITTED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
-export interface IdentityStatus { realNameStatus: RealNameStatus; maskedName: string; maskedIdNumber: string; phoneVerified: boolean; maskedPhone: string; updatedAt: string | null; }
+export interface IdentityStatus { phoneVerified: boolean; maskedPhone: string; updatedAt: string | null; }
 export interface PhoneChallenge { challengeId: string; expiresAt: string; retryAfterSeconds: number; }
 export interface PhoneCredential { credential: string; expiresAt: string; maskedPhone: string; }
 export interface IdentityTransport { request<T>(path: string, init: { method: 'GET'|'POST'; headers: Record<string,string>; body?: string }): Promise<{code:string;data:T}>; }
@@ -8,9 +7,6 @@ export interface IdentityTransport { request<T>(path: string, init: { method: 'G
 export class IdentityVerificationClient {
   public constructor(private readonly transport: IdentityTransport) {}
   public async status(): Promise<IdentityStatus> { return (await this.transport.request<IdentityStatus>('/api/v2/identity-verification/status',{method:'GET',headers:this.headers()})).data; }
-  public async submitRealName(legalName: string,idNumber: string,idempotencyKey=IdentityVerificationClient.key()): Promise<IdentityStatus> {
-    try{return (await this.transport.request<IdentityStatus>('/api/v2/identity-verification/real-name/submissions',{method:'POST',headers:this.headers(idempotencyKey),body:JSON.stringify({legalName,idNumber})})).data;}finally{legalName='';idNumber='';}
-  }
   public async sendPhone(phone: string,idempotencyKey=IdentityVerificationClient.key()): Promise<PhoneChallenge> {
     try{return (await this.transport.request<PhoneChallenge>('/api/v2/identity-verification/phone/challenges',{method:'POST',headers:this.headers(idempotencyKey),body:JSON.stringify({phone})})).data;}finally{phone='';}
   }

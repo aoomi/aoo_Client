@@ -228,9 +228,133 @@ test('V04 auto-login failure, logout, and repeat login cannot reuse a revoked se
     service.logout();
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(logoutCalls, 1);
+    assert.equal(service.allowsAutomaticGuestLogin(), false);
     assert.equal(await service.restoreSession(), null);
     refreshValid = true;
     assert.equal((await service.login('player', 'secret')).account, 'player');
+    assert.equal(service.allowsAutomaticGuestLogin(), true);
+});
+
+test('manual logout blocks preview guest fallback and cancels a late explicit login result', async () => {
+    const storage = new MemoryStorage();
+    const sessions = new guestSession.GuestSessionStore(storage);
+    let releaseLogin;
+    let guestRegistrations = 0;
+    const service = new auth.AuthSession({
+        loginWithPassword: async ({ account: name }) => await new Promise((resolve) => {
+            releaseLogin = () => resolve(account(name));
+        }),
+        registerGuest: async () => { guestRegistrations += 1; return account('guest:new'); },
+        loginWithToken: async (name) => account(name),
+    }, new lastAccount.LastAccountStore(storage), sessions);
+    service.start();
+
+    const pendingLogin = service.login('player', 'secret');
+    service.logout(true);
+    assert.equal(service.allowsAutomaticGuestLogin(), false);
+    service.beginBootWithoutLocalDataClear();
+    assert.equal(service.allowsAutomaticGuestLogin(), false,
+        'scene/bootstrap restart in the same process must retain manual logout intent');
+    assert.equal(await service.restoreSession(), null);
+    releaseLogin();
+    await assert.rejects(pendingLogin, (error) => error.code === 'AUTH_CANCELLED');
+    assert.equal(sessions.load(), null);
+    assert.equal(guestRegistrations, 0);
+
+    assert.equal((await service.loginAsGuest()).account, 'guest:new');
+    assert.equal(service.allowsAutomaticGuestLogin(), true);
+    assert.equal(sessions.load().account, 'guest:new');
+});
+
+test('manual logout persists across a fresh process until an explicit login succeeds', async () => {
+    const storage = new MemoryStorage();
+    const sessions = new guestSession.GuestSessionStore(storage);
+    sessions.save({ account: 'old', token: 'old-token' });
+    let tokenLogins = 0;
+    const gateway = {
+        loginWithPassword: async ({ account: name }) => account(name),
+        registerGuest: async () => account('guest:new'),
+        loginWithToken: async (name) => { tokenLogins += 1; return account(name); },
+    };
+    const service = new auth.AuthSession(gateway, new lastAccount.LastAccountStore(storage), sessions);
+    service.start();
+    await service.restoreSession();
+    service.logout(true);
+    assert.equal(service.allowsAutomaticGuestLogin(), false);
+    assert.equal(sessions.load(), null);
+
+    assert.equal(storage.get('aoo.auth.manual-logout.v1'), '1');
+    storage.set('aoo.auth.session.v2', JSON.stringify({
+        account: 'guest:residual-device', token: 'residual-token',
+    }));
+    const restarted = new auth.AuthSession(gateway, new lastAccount.LastAccountStore(storage), sessions);
+    restarted.start();
+    assert.equal(restarted.allowsAutomaticGuestLogin(), false);
+    assert.equal(await restarted.restoreSession(), null);
+    assert.equal(tokenLogins, 1, 'restart must not consume the residual guest credential automatically');
+
+    assert.equal((await restarted.loginAsGuest()).account, 'guest:residual-device');
+    assert.equal(storage.get('aoo.auth.manual-logout.v1'), null);
+    const afterExplicitLogin = new auth.AuthSession(gateway, new lastAccount.LastAccountStore(storage), sessions);
+    afterExplicitLogin.start();
+    assert.equal(afterExplicitLogin.allowsAutomaticGuestLogin(), true);
+    assert.equal((await afterExplicitLogin.restoreSession()).account, 'guest:residual-device');
+});
+
+test('first install keeps automatic guest policy while manual-logout storage read failure fails safe', async () => {
+    const credentials = new MemoryStorage();
+    const sessions = new guestSession.GuestSessionStore(credentials);
+    const gateway = {
+        loginWithPassword: async ({ account: name }) => account(name),
+        registerGuest: async () => account('guest:interactive'),
+        loginWithToken: async (name) => account(name),
+    };
+    const firstInstall = new auth.AuthSession(gateway, new lastAccount.LastAccountStore(credentials), sessions);
+    firstInstall.start();
+    assert.equal(firstInstall.allowsAutomaticGuestLogin(), true);
+
+    const accountHints = new MemoryStorage();
+    const failingStorage = {
+        get(key) {
+            if (key === 'aoo.auth.manual-logout.v1') throw new Error('storage unavailable');
+            return accountHints.get(key);
+        },
+        set(key, value) { accountHints.set(key, value); },
+        remove(key) {
+            if (key === 'aoo.auth.manual-logout.v1') throw new Error('storage unavailable');
+            accountHints.remove(key);
+        },
+    };
+    const failedRead = new auth.AuthSession(gateway, new lastAccount.LastAccountStore(failingStorage), sessions);
+    failedRead.start();
+    assert.equal(failedRead.allowsAutomaticGuestLogin(), false);
+    assert.equal(await failedRead.restoreSession(), null);
+    assert.equal((await failedRead.loginAsGuest()).account, 'guest:interactive');
+    assert.equal(failedRead.allowsAutomaticGuestLogin(), true);
+});
+
+test('logout records its durable intent before credential cleanup and keeps the in-memory gate on storage failure', () => {
+    const events = [];
+    const storage = {
+        get() { return null; },
+        set(key) {
+            events.push(`set:${key}`);
+            if (key === 'aoo.auth.manual-logout.v1') throw new Error('quota exceeded');
+        },
+        remove(key) { events.push(`remove:${key}`); },
+    };
+    const service = new auth.AuthSession({
+        loginWithPassword: async ({ account: name }) => account(name),
+        registerGuest: async () => account('guest'),
+        loginWithToken: async (name) => account(name),
+    }, new lastAccount.LastAccountStore(storage), new guestSession.GuestSessionStore(storage));
+    service.start();
+    service.logout();
+    assert.deepEqual(events.slice(0, 2), [
+        'set:aoo.auth.manual-logout.v1',
+        'remove:aoo.auth.session.v2',
+    ]);
+    assert.equal(service.allowsAutomaticGuestLogin(), false);
 });
 
 test('guest cache is preserved on transient failure and never creates a duplicate identity', async () => {

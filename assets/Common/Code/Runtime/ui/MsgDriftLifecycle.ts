@@ -37,9 +37,9 @@ export function createMsgDriftLifecycle(close: () => void): LegacyFormLifecycle 
         visual.active = true;
         parent.addChild(visual);
         activeVisuals.add(visual);
-        const messageNode = visual.getChildByName('LabelMessage');
+        const messageNode = visual.getChildByName('Label');
         const message = messageNode?.getComponent(Label) ?? messageNode?.getComponent(RichText);
-        if (!message) throw new Error('MsgDrift/LabelMessage contract is missing');
+        if (!message) throw new Error('MsgDrift/Label contract is missing');
 
         const opacity = visual.getComponent(UIOpacity) ?? visual.addComponent(UIOpacity);
         opacity.opacity = 255;

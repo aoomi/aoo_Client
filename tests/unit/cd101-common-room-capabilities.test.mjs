@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-const roomView = readFileSync(new URL('../../assets/Games/Mahjong/Chengdu1001/Chengdu1001RoomView.ts', import.meta.url), 'utf8');
-const runtime = readFileSync(new URL('../../assets/Games/Mahjong/Chengdu1001/Chengdu1001RuntimeEntry.ts', import.meta.url), 'utf8');
-const settlement = readFileSync(new URL('../../assets/Games/Mahjong/Chengdu1001/Chengdu1001SmallSettlementAdapter.ts', import.meta.url), 'utf8');
+const roomView = readFileSync(new URL('../../assets/Games/Mahjong/Chengdu1001/Code/Chengdu1001RoomView.ts', import.meta.url), 'utf8');
+const runtime = readFileSync(new URL('../../assets/Games/Mahjong/Chengdu1001/Code/Chengdu1001RuntimeEntry.ts', import.meta.url), 'utf8');
+const settlement = readFileSync(new URL('../../assets/Games/Mahjong/Chengdu1001/Code/Chengdu1001SmallSettlementAdapter.ts', import.meta.url), 'utf8');
 
 test('CD101 exposes one CommonRoom binding and leaves install destroy to the shared bootstrap', () => {
     assert.match(runtime, /public commonRoomPorts\(\): CommonRoomFeaturePorts/);

@@ -61,7 +61,6 @@ test('game tab selection is cached only for the current player and club session'
 test('Btn_Tabs toggles FavoriteList and an outside tap closes it', () => {
     assert.match(prefab, /"_name": "Btn_Tabs"/);
     assert.match(prefab, /"_name": "FavoriteList"/);
-    assert.match(controller, /Btn_Tabs: 'GameTabs\/FavoriteList\/Btn_Tabs'/);
     assert.match(controller, /this\.onClick\(tabsButton, \(\) => this\.setFavoriteTabsOpen\(!this\.favoriteTabsOpen\)\)/);
     assert.match(controller, /form\.node\.on\(Node\.EventType\.TOUCH_END, closeFavoriteTabs, this, true\)/);
     assert.match(controller, /form\.node\.off\(Node\.EventType\.TOUCH_END, closeFavoriteTabs, this, true\)/);

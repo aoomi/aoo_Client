@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "status": "RELEASED",
+  "owner": "/root/aoo_runtime_lead",
+  "task": "DIRECT-20261126T163151Z-dd61fac5",
+  "attempt": "bootstrap-scene-merge-conflict-r1",
+  "acquiredAt": "2026-11-26T16:31:51Z",
+  "expiresAt": "2026-11-27T04:31:51Z",
+  "writePaths": [
+    "/Users/aoo/Code/Game/aoo/Client/docs/05-当前状态/DIRECT-20261126T163151Z-dd61fac5-bootstrap-scene-merge-conflict.md"
+  ],
+  "sourceWrite": true,
+  "productionData": false,
+  "releasedAt": "2026-11-26T16:33:00Z"
+}

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 
 const read = (path) => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
-const settings = read('../../assets/Common/Code/UI/CommonSettingsController.ts');
+const settings = read('../../assets/Modules/SettingsPanel/Code/SettingsPanelController.ts');
 const audio = read('../../assets/Common/Code/Runtime/core/LegacyAudioService.ts');
 const roomAudio = read('../../assets/Games/Poker/PDK/Common/Code/Runtime/Room/PdkRoomAudioPresenter.ts');
 const gameAudio = read('../../assets/Games/Poker/PDK/Common/Code/Runtime/Room/PdkGameAudioPresenter.ts');

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import vm from 'node:vm';
 import test from 'node:test';
-import ts from '../../node_modules/typescript/lib/typescript.js';
+import ts from '../../../Admin/node_modules/typescript/lib/typescript.js';
 
 const source = fs.readFileSync(new URL('../../assets/Lobby/Code/LobbyScreenController.ts', import.meta.url), 'utf8');
 const prefabURL = new URL('../../assets/Lobby/Prefab/LobbyMain.prefab', import.meta.url);
@@ -127,6 +127,23 @@ test('real button binding is idempotent and existing Gift/Support dispatch is no
     assert.equal(gifts, 1); assert.equal(support, 1);
     for (const dispose of controller.nodeDisposers) dispose();
     assert.equal(at('Left/GiftRoomCard').listeners.get('click').length, 0);
+});
+
+test('real Lobby Notice and Share buttons open their dedicated module controllers once', async () => {
+    const { controller, root, at } = fixture();
+    let announcements = 0, shares = 0;
+    controller.announcement = { open() { announcements++; return Promise.resolve(); } };
+    controller.sharePanel = { open() { shares++; return Promise.resolve(); } };
+    controller.bindMainLegacyButtons(root);
+    for (const path of ['Bottom/Navigation/Notice', 'Bottom/Navigation/Share']) {
+        for (const type of ['click', 'touch-end', 'mouse-up']) at(path).emit(type);
+    }
+    await Promise.resolve();
+    assert.equal(announcements, 1);
+    assert.equal(shares, 1);
+    for (const dispose of controller.nodeDisposers) dispose();
+    assert.equal(at('Bottom/Navigation/Notice').listeners.get('click').length, 0);
+    assert.equal(at('Bottom/Navigation/Share').listeners.get('click').length, 0);
 });
 
 test('component validation never changes the saved user prefab bytes', () => {

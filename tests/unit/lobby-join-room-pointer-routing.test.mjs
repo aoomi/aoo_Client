@@ -15,7 +15,7 @@ test('lobby room entries stay on the standard Cocos capture chain', () => {
     assert.doesNotMatch(source, /captureDomPointer|window\.addEventListener\('mouseup'/);
 });
 
-test('join-room entry emits bounded lifecycle diagnostics and opens the public Numpad', () => {
-    assert.match(source, /case 'JoinRoom':[\s\S]*\[LobbyJoinRoomEntry\][\s\S]*forms\?\.show\('common\/Numpad'\)/);
-    assert.match(source, /action: form\?\.isShown\(\) \? 'NUMPAD_SHOWN' : 'NUMPAD_UNAVAILABLE'/);
+test('join-room entry emits bounded lifecycle diagnostics and opens the public NumKey', () => {
+    assert.match(source, /case 'JoinRoom':[\s\S]*\[LobbyJoinRoomEntry\][\s\S]*forms\?\.show\('common\/NumKey'\)/);
+    assert.match(source, /action: form\?\.isShown\(\) \? 'NUM_KEY_SHOWN' : 'NUM_KEY_UNAVAILABLE'/);
 });

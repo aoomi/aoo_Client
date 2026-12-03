@@ -4,6 +4,36 @@
     <dict>
         <key>frames</key>
         <dict>
+            <key>bt_zczh.png</key>
+            <dict>
+                <key>aliases</key>
+                <array/>
+                <key>spriteOffset</key>
+                <string>{0,0}</string>
+                <key>spriteSize</key>
+                <string>{160,48}</string>
+                <key>spriteSourceSize</key>
+                <string>{160,48}</string>
+                <key>textureRect</key>
+                <string>{{560,692},{160,48}}</string>
+                <key>textureRotated</key>
+                <true/>
+            </dict>
+            <key>bt_zhdl.png</key>
+            <dict>
+                <key>aliases</key>
+                <array/>
+                <key>spriteOffset</key>
+                <string>{0,0}</string>
+                <key>spriteSize</key>
+                <string>{160,46}</string>
+                <key>spriteSourceSize</key>
+                <string>{160,46}</string>
+                <key>textureRect</key>
+                <string>{{476,858},{160,46}}</string>
+                <key>textureRotated</key>
+                <true/>
+            </dict>
             <key>btn_cxlj.png</key>
             <dict>
                 <key>aliases</key>
@@ -15,9 +45,24 @@
                 <key>spriteSourceSize</key>
                 <string>{305,107}</string>
                 <key>textureRect</key>
-                <string>{{440,116},{305,107}}</string>
+                <string>{{167,858},{305,107}}</string>
                 <key>textureRotated</key>
                 <false/>
+            </dict>
+            <key>btn_fsyzm.png</key>
+            <dict>
+                <key>aliases</key>
+                <array/>
+                <key>spriteOffset</key>
+                <string>{0,0}</string>
+                <key>spriteSize</key>
+                <string>{248,77}</string>
+                <key>spriteSourceSize</key>
+                <string>{248,77}</string>
+                <key>textureRect</key>
+                <string>{{560,440},{248,77}}</string>
+                <key>textureRotated</key>
+                <true/>
             </dict>
             <key>btn_gb.png</key>
             <dict>
@@ -26,13 +71,43 @@
                 <key>spriteOffset</key>
                 <string>{0,0}</string>
                 <key>spriteSize</key>
-                <string>{50,50}</string>
+                <string>{76,76}</string>
                 <key>spriteSourceSize</key>
-                <string>{50,50}</string>
+                <string>{76,76}</string>
                 <key>textureRect</key>
-                <string>{{1512,62},{50,50}}</string>
+                <string>{{560,856},{76,76}}</string>
                 <key>textureRotated</key>
                 <false/>
+            </dict>
+            <key>btn_qddl.png</key>
+            <dict>
+                <key>aliases</key>
+                <array/>
+                <key>spriteOffset</key>
+                <string>{0,0}</string>
+                <key>spriteSize</key>
+                <string>{299,92}</string>
+                <key>spriteSourceSize</key>
+                <string>{299,92}</string>
+                <key>textureRect</key>
+                <string>{{2,1303},{299,92}}</string>
+                <key>textureRotated</key>
+                <false/>
+            </dict>
+            <key>btn_qdzc.png</key>
+            <dict>
+                <key>aliases</key>
+                <array/>
+                <key>spriteOffset</key>
+                <string>{0,0}</string>
+                <key>spriteSize</key>
+                <string>{529,102}</string>
+                <key>spriteSourceSize</key>
+                <string>{529,102}</string>
+                <key>textureRect</key>
+                <string>{{2,766},{529,102}}</string>
+                <key>textureRotated</key>
+                <true/>
             </dict>
             <key>btn_wxdl.png</key>
             <dict>
@@ -45,7 +120,7 @@
                 <key>spriteSourceSize</key>
                 <string>{305,107}</string>
                 <key>textureRect</key>
-                <string>{{749,116},{305,107}}</string>
+                <string>{{167,969},{305,107}}</string>
                 <key>textureRotated</key>
                 <false/>
             </dict>
@@ -60,9 +135,9 @@
                 <key>spriteSourceSize</key>
                 <string>{434,55}</string>
                 <key>textureRect</key>
-                <string>{{2,116},{434,55}}</string>
+                <string>{{560,2},{434,55}}</string>
                 <key>textureRotated</key>
-                <false/>
+                <true/>
             </dict>
             <key>btn_xy_1.png</key>
             <dict>
@@ -75,9 +150,9 @@
                 <key>spriteSourceSize</key>
                 <string>{434,55}</string>
                 <key>textureRect</key>
-                <string>{{2,175},{434,55}}</string>
+                <string>{{108,858},{434,55}}</string>
                 <key>textureRotated</key>
-                <false/>
+                <true/>
             </dict>
             <key>btn_ykdl.png</key>
             <dict>
@@ -90,7 +165,22 @@
                 <key>spriteSourceSize</key>
                 <string>{305,107}</string>
                 <key>textureRect</key>
-                <string>{{1166,2},{305,107}}</string>
+                <string>{{167,1080},{305,107}}</string>
+                <key>textureRotated</key>
+                <false/>
+            </dict>
+            <key>btn_zczh.png</key>
+            <dict>
+                <key>aliases</key>
+                <array/>
+                <key>spriteOffset</key>
+                <string>{0,0}</string>
+                <key>spriteSize</key>
+                <string>{294,92}</string>
+                <key>spriteSourceSize</key>
+                <string>{294,92}</string>
+                <key>textureRect</key>
+                <string>{{305,1303},{294,92}}</string>
                 <key>textureRotated</key>
                 <false/>
             </dict>
@@ -105,7 +195,22 @@
                 <key>spriteSourceSize</key>
                 <string>{304,108}</string>
                 <key>textureRect</key>
-                <string>{{1066,113},{304,108}}</string>
+                <string>{{167,1191},{304,108}}</string>
+                <key>textureRotated</key>
+                <false/>
+            </dict>
+            <key>fgx.png</key>
+            <dict>
+                <key>aliases</key>
+                <array/>
+                <key>spriteOffset</key>
+                <string>{0,0}</string>
+                <key>spriteSize</key>
+                <string>{6,174}</string>
+                <key>spriteSourceSize</key>
+                <string>{6,174}</string>
+                <key>textureRect</key>
+                <string>{{619,2},{6,174}}</string>
                 <key>textureRotated</key>
                 <false/>
             </dict>
@@ -120,9 +225,9 @@
                 <key>spriteSourceSize</key>
                 <string>{1160,15}</string>
                 <key>textureRect</key>
-                <string>{{2,2},{1160,15}}</string>
+                <string>{{526,2},{1160,15}}</string>
                 <key>textureRotated</key>
-                <false/>
+                <true/>
             </dict>
             <key>jdt_1.png</key>
             <dict>
@@ -135,24 +240,9 @@
                 <key>spriteSourceSize</key>
                 <string>{1156,11}</string>
                 <key>textureRect</key>
-                <string>{{2,21},{1156,11}}</string>
+                <string>{{545,2},{1156,11}}</string>
                 <key>textureRotated</key>
-                <false/>
-            </dict>
-            <key>mask.png</key>
-            <dict>
-                <key>aliases</key>
-                <array/>
-                <key>spriteOffset</key>
-                <string>{0,0}</string>
-                <key>spriteSize</key>
-                <string>{100,100}</string>
-                <key>spriteSourceSize</key>
-                <string>{100,100}</string>
-                <key>textureRect</key>
-                <string>{{1374,113},{100,100}}</string>
-                <key>textureRotated</key>
-                <false/>
+                <true/>
             </dict>
             <key>srk.png</key>
             <dict>
@@ -161,11 +251,11 @@
                 <key>spriteOffset</key>
                 <string>{0,0}</string>
                 <key>spriteSize</key>
-                <string>{62,62}</string>
+                <string>{402,88}</string>
                 <key>spriteSourceSize</key>
-                <string>{62,62}</string>
+                <string>{402,88}</string>
                 <key>textureRect</key>
-                <string>{{1066,36},{62,62}}</string>
+                <string>{{108,766},{402,88}}</string>
                 <key>textureRotated</key>
                 <false/>
             </dict>
@@ -176,28 +266,13 @@
                 <key>spriteOffset</key>
                 <string>{0,0}</string>
                 <key>spriteSize</key>
-                <string>{56,56}</string>
+                <string>{760,520}</string>
                 <key>spriteSourceSize</key>
-                <string>{56,56}</string>
+                <string>{760,520}</string>
                 <key>textureRect</key>
-                <string>{{1475,2},{56,56}}</string>
+                <string>{{2,2},{760,520}}</string>
                 <key>textureRotated</key>
-                <false/>
-            </dict>
-            <key>tcbt.png</key>
-            <dict>
-                <key>aliases</key>
-                <array/>
-                <key>spriteOffset</key>
-                <string>{0,0}</string>
-                <key>spriteSize</key>
-                <string>{1060,76}</string>
-                <key>spriteSourceSize</key>
-                <string>{1060,76}</string>
-                <key>textureRect</key>
-                <string>{{2,36},{1060,76}}</string>
-                <key>textureRotated</key>
-                <false/>
+                <true/>
             </dict>
             <key>tsbg.png</key>
             <dict>
@@ -210,7 +285,7 @@
                 <key>spriteSourceSize</key>
                 <string>{147,30}</string>
                 <key>textureRect</key>
-                <string>{{1478,62},{147,30}}</string>
+                <string>{{476,1022},{147,30}}</string>
                 <key>textureRotated</key>
                 <true/>
             </dict>
@@ -226,9 +301,9 @@
             <key>realTextureFileName</key>
             <string>Login.png</string>
             <key>size</key>
-            <string>{1564,232}</string>
+            <string>{639,1397}</string>
             <key>smartupdate</key>
-            <string>$TexturePacker:SmartUpdate:cbf539a72dd6ffe83cfba40c0c0a832a:eea9744c2eae133f4b622221000d9140:e602202bcadb9fc25505c0a0c12df872$</string>
+            <string>$TexturePacker:SmartUpdate:22967bf51125364c86b1b230098cec13:6523087cf031ca7fdf3810bdefc85b99:e602202bcadb9fc25505c0a0c12df872$</string>
             <key>textureFileName</key>
             <string>Login.png</string>
         </dict>

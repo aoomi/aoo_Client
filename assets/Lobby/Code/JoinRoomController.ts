@@ -1,7 +1,7 @@
 import { Button } from 'cc';
 import { LegacyForm, LegacyFormManager } from '../../Common/Code/Runtime/ui/LegacyFormManager';
 import { HallRoomGateway, HallRoomHandoff } from './HallRoomGateway';
-import { NumpadHandle, NumpadService } from '../../Common/Code/Runtime/ui/NumpadService';
+import { NumKeyHandle, NumKeyService } from '../../Common/Code/Runtime/ui/NumKeyService';
 import { ProductionApiError } from '../../Common/Code/Runtime/Activity/ProductionApiClient';
 import {
     CANONICAL_RUNTIME_METADATA_BINDINGS,
@@ -10,7 +10,7 @@ import {
 } from '../../Games/Common/Code/Catalog/CanonicalRuntimeMetadataBindings';
 import { requireCanonicalIdentityProjection } from '../../Games/Common/Code/Catalog/CanonicalIdentityRuntimeGate';
 
-const FORM_PATH = 'common/Numpad';
+const FORM_PATH = 'common/NumKey';
 const ROOM_KEY_DIGITS = 6;
 
 function requireCanonicalHandoffProjection(handoff: HallRoomHandoff) {
@@ -29,12 +29,12 @@ function requireCanonicalHandoffProjection(handoff: HallRoomHandoff) {
     );
 }
 
-/** 公共 Numpad 是加入房间唯一界面；本控制器只维护房号和权威 Hall join 生命周期。 */
+/** 公共 NumKey 是加入房间唯一界面；本控制器只维护房号和权威 Hall join 生命周期。 */
 export class JoinRoomController {
     private readonly digits: number[] = [];
-    private readonly numpadService = new NumpadService();
+    private readonly numKeyService = new NumKeyService();
     private form: LegacyForm | null = null;
-    private numpad: NumpadHandle | null = null;
+    private numKey: NumKeyHandle | null = null;
     private confirmButton: Button | null = null;
     private resolving = false;
     private epoch = 0;
@@ -52,11 +52,11 @@ export class JoinRoomController {
             lifecycle: {
                 onCreate: form => this.bind(form),
                 onShow: form => {
-                    // The form manager caches Common/Numpad across game-room
+                    // The form manager caches Common/NumKey across game-room
                     // round trips. Rebind when this lobby controller did not
                     // create that cached instance, otherwise every key keeps
                     // the disposed controller's removed listener.
-                    if (this.form !== form || !this.numpad) this.bind(form);
+                    if (this.form !== form || !this.numKey) this.bind(form);
                     this.epoch += 1;
                     this.resolving = false;
                     this.reset();
@@ -65,7 +65,7 @@ export class JoinRoomController {
                 onDestroy: () => this.dispose(),
             },
         });
-        // Common/Numpad may already be cached by the persistent form manager
+        // Common/NumKey may already be cached by the persistent form manager
         // when the lobby is recreated after leaving a game room. Its original
         // onCreate callback will not run a second time, so transfer the existing
         // node to this controller immediately.
@@ -84,13 +84,13 @@ export class JoinRoomController {
     }
 
     private bind(form: LegacyForm): void {
-        // Cached Common/Numpad can be rebound after a lobby lifecycle handoff.
+        // Cached Common/NumKey can be rebound after a lobby lifecycle handoff.
         // Dispose this controller's prior listeners before attaching again so a
         // single physical confirm can never fan out to stale join callbacks.
-        this.numpad?.dispose();
+        this.numKey?.dispose();
         this.form = form;
         this.confirmButton = form.find('Keypad/Btn_Confirm')?.getComponent(Button) ?? null;
-        this.numpad = this.numpadService.attach(form.node, {
+        this.numKey = this.numKeyService.attach(form.node, {
             close: () => this.forms.close(FORM_PATH),
             confirm: () => {
                 console.info('[JoinRoomConfirm] confirm', {
@@ -111,7 +111,7 @@ export class JoinRoomController {
 
     private reset(): void {
         this.digits.length = 0;
-        this.numpad?.refreshDigits();
+        this.numKey?.refreshDigits();
         if (this.confirmButton?.isValid) this.confirmButton.interactable = true;
     }
 
@@ -190,7 +190,7 @@ export class JoinRoomController {
         this.resolving = false;
         this.confirmButton = null;
         this.form = null;
-        this.numpad?.dispose();
-        this.numpad = null;
+        this.numKey?.dispose();
+        this.numKey = null;
     }
 }

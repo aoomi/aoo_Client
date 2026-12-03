@@ -1,4 +1,4 @@
-import { Button, Color, instantiate, isValid, Label, Layout, Node, UITransform, Vec3 } from 'cc';
+import { Button, Color, instantiate, isValid, Label, Layout, Node, Toggle, ToggleContainer, UITransform, Vec3 } from 'cc';
 import type { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
 import { ReplayGateway } from '../../../Common/Code/Runtime/Replay/ReplayGateway';
 import { PdkReplayController, type PdkReplayTarget } from './PdkReplayController';
@@ -42,6 +42,9 @@ export class ReplayController {
     private historyClubId = 0;
     private historyUnionId = 0;
     private readonly historyCards = new PdkCardPresenter();
+    private recordsOpeningInputGated = false;
+    private recordsOpeningInputToken = 0;
+    private recordsOpeningInputTimer: ReturnType<typeof setTimeout> | null = null;
 
     public constructor(private readonly forms: LegacyFormManager, private readonly node: Node,
         private readonly api: ReplayGateway, private readonly playerId: string,
@@ -52,7 +55,10 @@ export class ReplayController {
     public install(): void {
         this.replayPlayer.install();
         this.forms.register('UILobbyRecords', { zOrder: 10, lifecycle: {
-            onCreate: form => this.bindRecords(form), onShow: form => { this.form = form; },
+            onCreate: form => this.bindRecords(form), onShow: form => {
+                this.form = form; this.armRecordsOpeningInputGate();
+            },
+            onLegacyEvent: (form, _payload, sourceNode, event) => this.onRecordsLegacyEvent(form, sourceNode, event),
             onClose: form => this.resetRecords(form), onDestroy: form => this.resetRecords(form),
         }});
         this.forms.register('UIGameStats', { zOrder: 11, lifecycle: {
@@ -84,23 +90,127 @@ export class ReplayController {
     }
 
     public destroy(): void {
-        this.generation += 1; this.loading = false; this.form = null;
+        this.generation += 1; this.loading = false; this.form = null; this.cancelRecordsOpeningInputGate();
         if (isValid(this.node, true) && (this.node as unknown as { _eventProcessor?: unknown })._eventProcessor) {
             for (const dispose of this.disposers.splice(0)) dispose();
         } else this.disposers.length = 0;
     }
 
     private bindRecords(form: LegacyForm): void {
-        this.clickAt(form.node, 'Popup/Btn_Close', () => this.forms.close('UILobbyRecords'));
-        this.clickAt(form.node, 'Right/Btn_Replay', () => { void this.forms.show('UIMatchReplay'); });
-        this.clickAt(form.node, 'Right/Btn_Stats', () => { void this.forms.show('UIGameStats'); });
+        const releaseOpeningInput = (): void => { this.releaseRecordsOpeningInputGate(); };
+        form.node.on(Node.EventType.TOUCH_START, releaseOpeningInput, this, true);
+        form.node.on(Node.EventType.MOUSE_DOWN, releaseOpeningInput, this, true);
+        this.disposers.push(() => {
+            if (!form.node.isValid) return;
+            form.node.off(Node.EventType.TOUCH_START, releaseOpeningInput, this, true);
+            form.node.off(Node.EventType.MOUSE_DOWN, releaseOpeningInput, this, true);
+        });
+        this.ensureRecordFilterSelection(form);
         const dateNavigation = 'Top/Page/Date';
         this.ensureButtonAt(form.node, `${dateNavigation}/Btn_Previous`);
         this.ensureButtonAt(form.node, `${dateNavigation}/Btn_Next`);
-        this.clickAt(form.node, `${dateNavigation}/Btn_Previous`, () => { void this.shiftDate(form, 1); });
-        this.clickAt(form.node, `${dateNavigation}/Btn_Next`, () => { void this.shiftDate(form, -1); });
         this.updateDatePagination(form);
         this.active(form.node, 'Right/Btn_Stats', true);
+    }
+
+    private ensureRecordFilterSelection(form: LegacyForm): void {
+        const left = this.at(form.node, 'Left');
+        const content = this.at(form.node, 'Left/View/Content');
+        const all = this.at(form.node, 'Left/Dome')?.getComponent(Toggle);
+        if (!left || !content || !all) return;
+        const leftContainer = left.getComponent(ToggleContainer) ?? left.addComponent(ToggleContainer);
+        const contentContainer = content.getComponent(ToggleContainer) ?? content.addComponent(ToggleContainer);
+        leftContainer.allowSwitchOff = false; contentContainer.allowSwitchOff = false;
+        const dynamic = (): Toggle[] => content.children.map(child => child.getComponent(Toggle)).filter(Boolean) as Toggle[];
+        const bindings = new Map<Toggle, () => void>();
+        let current: Toggle = all;
+        let applying = false;
+        let disposed = false;
+        const apply = (selected: Toggle): void => {
+            applying = true;
+            leftContainer.allowSwitchOff = true; contentContainer.allowSwitchOff = true;
+            try {
+                all.isChecked = selected === all;
+                for (const toggle of dynamic()) toggle.isChecked = toggle === selected;
+                current = selected;
+            } finally {
+                leftContainer.allowSwitchOff = false;
+                contentContainer.allowSwitchOff = false;
+                applying = false;
+            }
+        };
+        const bindDynamic = (node: Node): void => {
+            const toggle = node.getComponent(Toggle); if (!toggle || bindings.has(toggle)) return;
+            const changed = (): void => {
+                if (applying || disposed) return;
+                queueMicrotask(() => {
+                    if (applying || disposed || !bindings.has(toggle)) return;
+                    try {
+                        if (toggle.isChecked) apply(toggle);
+                        else apply(current === toggle ? toggle : current);
+                    } catch (error: unknown) {
+                        console.error('[RecordsFilter] selection reconciliation failed', error);
+                    }
+                });
+            };
+            toggle.node.on(Toggle.EventType.TOGGLE, changed, this); bindings.set(toggle, changed);
+            apply(current);
+        };
+        const unbindDynamic = (node: Node): void => {
+            const toggle = node.getComponent(Toggle); if (!toggle) return;
+            const changed = bindings.get(toggle);
+            if (changed && toggle.node.isValid) toggle.node.off(Toggle.EventType.TOGGLE, changed, this);
+            bindings.delete(toggle);
+            if (current === toggle) apply(all); else apply(current);
+        };
+        const allChanged = (): void => {
+            if (applying) return;
+            if (all.isChecked) apply(all); else apply(current === all ? all : current);
+        };
+        all.node.on(Toggle.EventType.TOGGLE, allChanged, this);
+        content.on(Node.EventType.CHILD_ADDED, bindDynamic, this);
+        content.on(Node.EventType.CHILD_REMOVED, unbindDynamic, this);
+        for (const child of content.children) bindDynamic(child);
+        apply(all);
+        this.disposers.push(() => {
+            disposed = true;
+            if (all.node.isValid) all.node.off(Toggle.EventType.TOGGLE, allChanged, this);
+            if (content.isValid) {
+                content.off(Node.EventType.CHILD_ADDED, bindDynamic, this);
+                content.off(Node.EventType.CHILD_REMOVED, unbindDynamic, this);
+            }
+            for (const [toggle, changed] of bindings) if (toggle.node.isValid) toggle.node.off(Toggle.EventType.TOGGLE, changed, this);
+            bindings.clear();
+        });
+    }
+
+    private onRecordsLegacyEvent(form: LegacyForm, sourceNode: Node, _event: unknown): void {
+        if (this.recordsOpeningInputGated) return;
+        if (sourceNode === this.at(form.node, 'Popup/Btn_Close')) this.forms.closeAfterPointer('UILobbyRecords');
+        else if (sourceNode === this.at(form.node, 'Right/Btn_Replay')) void this.forms.show('UIReplayCode');
+        else if (sourceNode === this.at(form.node, 'Right/Btn_Stats')) void this.forms.show('UIGameStats');
+        else if (sourceNode === this.at(form.node, 'Top/Page/Date/Btn_Previous')) void this.shiftDate(form, 1);
+        else if (sourceNode === this.at(form.node, 'Top/Page/Date/Btn_Next')) void this.shiftDate(form, -1);
+    }
+
+    private armRecordsOpeningInputGate(): void {
+        const token = ++this.recordsOpeningInputToken;
+        if (this.recordsOpeningInputTimer !== null) clearTimeout(this.recordsOpeningInputTimer);
+        this.recordsOpeningInputGated = true;
+        this.recordsOpeningInputTimer = setTimeout(() => {
+            if (token !== this.recordsOpeningInputToken) return;
+            this.recordsOpeningInputTimer = null;
+            this.recordsOpeningInputGated = false;
+        }, 0);
+    }
+    private releaseRecordsOpeningInputGate(): void {
+        if (this.recordsOpeningInputTimer !== null) clearTimeout(this.recordsOpeningInputTimer);
+        this.recordsOpeningInputTimer = null;
+        this.recordsOpeningInputGated = false;
+    }
+    private cancelRecordsOpeningInputGate(): void {
+        this.recordsOpeningInputToken += 1;
+        this.releaseRecordsOpeningInputGate();
     }
 
     private ensureButtonAt(root: Node, path: string): void {
@@ -123,6 +233,7 @@ export class ReplayController {
         this.generation += 1; this.loading = false; this.form = null; this.pageIndex = 0;
         this.cursors = [0]; this.currentPage = {}; this.selectedReplay = null; this.replayLoading = false;
         this.dateOffset = 0;
+        this.cancelRecordsOpeningInputGate();
         this.historyClubId = 0; this.historyUnionId = 0;
         this.clearGenerated(form.node); this.replayButtonLabel(form, '查看他人回放');
     }
@@ -171,8 +282,8 @@ export class ReplayController {
         const bigWinnerCount = Math.max(0, Number(page.bigWinnerCount ?? 0));
         this.textAt(form.node, 'Top/Lb_Players', `大赢家次数:${bigWinnerCount}`);
         if (!rows.length) { this.renderState(form, '暂无战绩', new Color(225, 235, 242, 255)); return; }
-        const template = form.find('Right/Dome');
-        if (!template) throw new Error('Records/Right/Dome contract is missing');
+        const template = form.find('Right/View/Dome');
+        if (!template) throw new Error('Records/Right/View/Dome contract is missing');
         rows.forEach((row, offset) => {
             const item = instantiate(template), roomId = Number(row.roomId ?? 0);
             item.name = `runtime-record-${roomId || offset}`;
@@ -481,7 +592,9 @@ export class ReplayController {
     private accept(generation: number, form: LegacyForm): boolean { return generation === this.generation && this.form === form && form.isShown(); }
     private async shiftDate(form: LegacyForm, delta: number): Promise<void> {
         if (this.loading) return;
-        this.dateOffset = Math.max(0, Math.min(2, this.dateOffset + delta));
+        const nextOffset = Math.max(0, Math.min(2, this.dateOffset + delta));
+        if (nextOffset === this.dateOffset) return;
+        this.dateOffset = nextOffset;
         this.updateDatePagination(form);
         this.pageIndex = 0;
         this.cursors = [0];
@@ -510,8 +623,24 @@ export class ReplayController {
     private textAt(root: Node, path: string, value: string): void { const label = this.at(root, path)?.getComponent(Label); if (label) label.string = value; }
     private click(root: Node, name: string, action: () => void, persistent = true): void { const target = this.desc(root, name); if (!target) return;
         target.on(Button.EventType.CLICK, action); if (persistent) this.disposers.push(() => { if (isValid(target, true)) target.off(Button.EventType.CLICK, action); }); }
-    private clickAt(root: Node, path: string, action: () => void): void { const target = this.at(root, path); if (!target) return;
-        target.on(Button.EventType.CLICK, action); this.disposers.push(() => { if (isValid(target, true)) target.off(Button.EventType.CLICK, action); }); }
+    private clickAt(root: Node, path: string, action: () => void): void {
+        const target = this.at(root, path); if (!target) return;
+        let lastPointerAt = 0;
+        const invokeOnce = (): void => {
+            const now = Date.now();
+            if (now - lastPointerAt < 250) return;
+            lastPointerAt = now; action();
+        };
+        target.on(Button.EventType.CLICK, invokeOnce);
+        target.on(Node.EventType.TOUCH_END, invokeOnce);
+        target.on(Node.EventType.MOUSE_UP, invokeOnce);
+        this.disposers.push(() => {
+            if (!isValid(target, true)) return;
+            target.off(Button.EventType.CLICK, invokeOnce);
+            target.off(Node.EventType.TOUCH_END, invokeOnce);
+            target.off(Node.EventType.MOUSE_UP, invokeOnce);
+        });
+    }
     private on(name: string, action: (value: unknown) => void): void { this.node.on(name, action); this.disposers.push(() => this.node.off(name, action)); }
     private desc(root: Node, name: string): Node | null { if (root.name === name) return root; for (const child of root.children) { const found = this.desc(child, name); if (found) return found; } return null; }
     private at(root: Node, path: string): Node | null { let node: Node | null = root; for (const name of path.split('/')) node = node?.getChildByName(name) ?? null; return node; }

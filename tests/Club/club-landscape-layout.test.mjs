@@ -65,7 +65,7 @@ for (const prefabPath of [
         `${prefabPath} content must be widget-aligned`);
 }
 
-assert.ok(main.includes("node('ClubSwitcher')?.getComponent(Button)"),
-    'semantic club switcher container button must be disabled before child input is bound');
+assert.ok(main.includes("node('GameTabs')"),
+    'current semantic game tabs container must be bound from the authored ClubMain hierarchy');
 
 console.log('club main prefab-owned landscape layout checks passed');

@@ -783,6 +783,10 @@ export class LoginScreenBootstrap extends Component {
                 if (!manualDailyPreview && (globalThis.__aoo_RUNTIME_CONFIG__?.environment === 'test' || localQuadPreview)) {
                     let attempts = 0;
                     const attemptGuestLogin = () => {
+                        // Explicit logout must leave the player on LoginScene.
+                        // Do not let a previously scheduled preview helper
+                        // silently create a replacement guest session.
+                        if (!this.services?.auth.allowsAutomaticGuestLogin()) return;
                         attempts += 1;
                         void view.onGuestLoginClicked();
                         if (attempts < 8 && view.node?.isValid) view.scheduleOnce(attemptGuestLogin, 2);
@@ -842,6 +846,7 @@ export class LoginScreenBootstrap extends Component {
         forms.register('UIMessage_Drift', {
             zOrder: 8,
             modal: false,
+            layoutPolicy: 'AUTHORED',
             lifecycle: createMsgDriftLifecycle(() => forms.close('UIMessage_Drift')),
         });
         forms.register('UIMessage', {

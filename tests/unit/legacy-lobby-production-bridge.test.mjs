@@ -91,9 +91,11 @@ test('R63 identity and WeChat production UI chains are instantiated without old 
   const binding=read('Modules/Profile/Code/WeChatBindingController.ts');
   const login=read('Login/Code/Auth/AooWeChatLoginController.ts');
   const bootstrap=read('Login/Code/Bootstrap/LoginScreenBootstrap.ts');
-  assert.match(screen,/identity\.openRealName\(\)/);assert.match(screen,/identity\.openPhone\(\)/);
+  assert.doesNotMatch(screen,/identity\.openRealName\(\)|UILobbyRealName|case 'VerifyIdentity'/);assert.match(screen,/identity\.openPhone\(\)/);
+  assert.match(screen,/MoreMenu', 'VerifyIdentity'\)\.active = false/);
   assert.match(bridge,/new IdentityController/);assert.match(bridge,/new WeChatBindingController/);
-  for(const route of ['/api/v2/identity-verification/status','/real-name/submissions','/phone/challenges'])assert.ok(identityClient.includes(route));
+  for(const route of ['/api/v2/identity-verification/status','/phone/challenges'])assert.ok(identityClient.includes(route));
+  assert.doesNotMatch(identityClient,/real-name\/submissions|submitRealName/);
   assert.match(binding,/\/api\/v2\/wechat\/bind/);assert.match(login,/\/api\/v2\/wechat\/login/);
   assert.match(login,/\/api\/v2\/gateway\/ws_ticket/);assert.match(bootstrap,/installWeChatLogin/);
   assert.doesNotMatch(identity+binding+login,/ProtocolClient|ClientPack|CLuck|LegacySocialService|OnWeChatLogin/);

@@ -66,13 +66,14 @@ expectAll(entry, [
     "forms.register('UILobbyClubList'",
     "form.find('CreatecCub')",
     "CreatecCub/Create/Found/EditBox",
-    "Popup/Tag/Close",
+    "Popup/Close",
     "createPanel.getChildByPath('Create/Confirm')",
     'new LegacyJoinClubController(',
     "client.request<ClubDetail>('club.CClubCreate'",
     'this.top.setRoomCard(balance)',
     "forms.show('UIMessage_Drift'",
 ], 'create/join/entry feedback');
+assert.doesNotMatch(entry, /Popup\/Tag\/Close/, 'retired create-popup close hierarchy must not return');
 assert.doesNotMatch(entry, /forms\.register\('ui\/club\/UIClubCreate'/,
     'create-club popup must use LobbyClubList/CreatecCub instead of the retired standalone form');
 const lobbyList = read('Lobby/Code/ClubList/LobbyClubListController.ts');

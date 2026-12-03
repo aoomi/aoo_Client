@@ -43,6 +43,8 @@ import type { LegacyUiInteractionPayload } from '../../Common/Code/Runtime/ui/Le
 import { legacyPlatformBridge } from '../../Common/Code/Runtime/platform/LegacyPlatformBridge';
 import { LobbyModuleCoordinator } from './LobbyModuleCoordinator';
 import { ProductionApiClient } from '../../Common/Code/Runtime/Activity/ProductionApiClient';
+import { ProfileGateway } from '../../Common/Code/Runtime/Profile/ProfileGateway';
+import { legacySocialService } from '../../Common/Code/Runtime/platform/LegacySocialService';
 import { ProtocolHttpClient } from '../../Common/Code/Runtime/network/ProtocolHttpClient';
 import { SocialGateway } from '../../Common/Code/Runtime/Social/SocialGateway';
 import { SocialController } from '../../Modules/Activity/Social/Code/SocialController';
@@ -60,9 +62,12 @@ import {
     BrowserVoiceRecorder, type VoiceClientContext, type VoiceRecorder,
 } from '../../Common/Code/Runtime/Voice/VoiceMediaClient';
 import { RoomRecoveryStore } from '../../Common/Code/Runtime/room/RoomRecoveryStore';
-import { CommonSettingsController } from '../../Common/Code/UI/CommonSettingsController';
-import { NoticeController } from '../../Modules/Activity/Social/Code/NoticeController';
+import { SettingsPanelController, type SettingsCategory } from '../../Modules/SettingsPanel/Code/SettingsPanelController';
+import { AnnouncementController } from '../../Modules/Announcement/Code/AnnouncementController';
+import { SharePanelController } from '../../Modules/Share/Code/SharePanelController';
+import { performLobbyShare } from '../../Modules/Share/Code/LobbyShareRuntime';
 import { classifyRefreshFailure, type SessionInvalidationReason } from '../../Login/Code/Network/SessionInvalidation';
+import { roomEntryFailureMessage } from './RoomEntryFailureMessage';
 
 export interface AooLobbyStartupOptions {
     readonly restoreLastClubBeforeShow?: boolean;
@@ -143,8 +148,9 @@ export class LobbyScreenController {
     private spectatorController: SpectatorController | null = null;
     private giftingController: GiftRoomCardController | null = null;
     private roomNetworkControllers: RoomNetworkControllerMount | null = null;
-    private lobbySettings: CommonSettingsController | null = null;
-    private lobbyNotice: NoticeController | null = null;
+    private lobbySettings: SettingsPanelController | null = null;
+    private announcement: AnnouncementController | null = null;
+    private sharePanel: SharePanelController | null = null;
     private lobbyTop: LobbyTopBarController | null = null;
     private lifecycleEpoch = 0;
     private disposed = false;
@@ -220,6 +226,7 @@ export class LobbyScreenController {
         this.forms.register('UIMessage_Drift', {
             zOrder: 40,
             modal: false,
+            layoutPolicy: 'AUTHORED',
             lifecycle: createMsgDriftLifecycle(() => this.forms?.close('UIMessage_Drift')),
         });
         const accessToken = () => this.account.accessToken || this.account.token;
@@ -238,7 +245,7 @@ export class LobbyScreenController {
         );
         this.hallRoomGateway = hallRoomGateway;
         this.joinRoomController = new JoinRoomController(this.forms, hallRoomGateway, handoff => {
-            this.forms?.close('common/Numpad');
+            this.forms?.close('common/NumKey');
             // The room's clubId describes ownership, not how this player reached it.
             // A room-number join from the game lobby must return to the game lobby even
             // when the selected room belongs to a club. Never infer navigation origin
@@ -263,9 +270,15 @@ export class LobbyScreenController {
             (error) => this.showProductionError(error),
             refreshAccessToken,
             shouldRefreshAccessToken,
+            {
+                publicDisplayId: () => String(this.role.playerId),
+                avatarUrl: () => this.role.headImageUrl,
+            },
         );
-        this.lobbySettings = new CommonSettingsController(() => this.forms?.closeAfterPointer('UILobbySettings'));
-        this.lobbyNotice = new NoticeController(this.forms, main.node);
+        this.lobbySettings = new SettingsPanelController(() => this.forms?.closeAfterPointer('UISettingsPanel'));
+        this.announcement = new AnnouncementController(this.forms, main.node);
+        this.sharePanel = new SharePanelController(this.forms,
+            target => this.shareLobby(target), error => this.showProductionError(error));
         this.onNode(main.node, 'aoo-competition-room-ready', (payload) => {
             const room = payload as { roomId?: unknown; gameId?: unknown; route?: unknown };
             const roomId = Number(room.roomId ?? 0), gameId = Number(room.gameId ?? 0);
@@ -418,6 +431,7 @@ export class LobbyScreenController {
         this.clubEntry = new LobbyClubEntryController(
             this.forms, this.client, hallRoomGateway, main.node, top, this.role.playerId,
             this.role.displayName || this.account.displayName, String(this.account.accountId),
+            assetId => new ProfileGateway(this.socialApi!).avatar(assetId),
         );
         this.clubEntry.install();
         let startupMessage = this.startupOptions.startupMessage ?? '';
@@ -803,13 +817,9 @@ export class LobbyScreenController {
             'UILingJiang',
             'UILobbyInviteTask',
             'UILobbyShareImage',
-            'UILobbyShare',
             'UIWaitForm',
             'UILuckyDrawShare',
-            'UILobbyProfile',
             'UIDaiLiXieYi',
-            'UILobbyRealName',
-            'UILobbyRemark',
             'UILogin',
             'UILogin01',
             'UILogin02',
@@ -819,18 +829,17 @@ export class LobbyScreenController {
             'UILobbyPractice',
             'UILobbyUserRecord',
             'UIWenJuan',
-            'UILobbyGift',
-            'UILobbyNotice',
             'UILobbyDraw',
         ]) {
             registerMessageForm(path);
         }
 
-        this.forms?.register('UILobbySettings', {
+        this.forms?.register('UISettingsPanel', {
             zOrder: 20,
+            layoutPolicy: 'AUTHORED',
             lifecycle: {
                 onCreate: form => this.lobbySettings?.onCreate(form.node),
-                onShow: () => this.lobbySettings?.onShow('general'),
+                onShow: (_form, category) => this.lobbySettings?.onShow(this.settingsCategory(category)),
                 onDestroy: () => this.lobbySettings?.destroy(),
             },
         });
@@ -1175,8 +1184,10 @@ export class LobbyScreenController {
         this.roomNetworkControllers = null;
         this.giftingController = null;
         this.spectatorController = null;
-        this.lobbyNotice?.destroy();
-        this.lobbyNotice = null;
+        this.announcement?.destroy();
+        this.announcement = null;
+        this.sharePanel?.destroy();
+        this.sharePanel = null;
         this.lobbyTop = null;
         this.lobbySettings?.destroy();
         this.lobbySettings = null;
@@ -1257,7 +1268,7 @@ export class LobbyScreenController {
         // the authoritative hall enter-room request before the one-time handoff.
         if (!isRegionalPdk && !hasRegisteredRuntime && gameType !== 629 && gameType !== 628 && gameType !== 516 && gameType !== 399 && gameType !== 376 && gameType !== 308 && gameType !== 272 && gameType !== 174 && gameType !== 254 && gameType !== 232 && gameType !== 407 && gameType !== 0) {
             if (!this.isActiveEpoch(epoch)) return;
-            this.forms?.close('common/Numpad');
+            this.forms?.close('common/NumKey');
             this.subgame && this.mainNodeExternalBoundary(gameType, gameName, roomKey);
             return;
         }
@@ -1371,18 +1382,7 @@ export class LobbyScreenController {
     }
 
     private roomEntryMessage(reason: unknown): string {
-        const message = String(reason instanceof Error ? reason.message : reason ?? '').trim();
-        if (/password/i.test(message)) return '房间密码错误';
-        if (/full|人数已满/i.test(message)) return '房间人数已满';
-        if (/started|playing|已开局/i.test(message)) return '房间已经开局';
-        if (/disabled|stopped|停用/i.test(message)) return '该模板桌已停用';
-        if (/NotEnough_(?:RoomCard|Currency)|owner room-card balance is insufficient/i.test(message)) {
-            return '房主房卡不足，暂时无法进入';
-        }
-        if (/NotFind_Room|room not found/i.test(message)) return '房间暂不可用，请刷新后重试';
-        if (/club manager role required to create rooms/i.test(message)) return '模板桌进入链异常，请刷新后重试';
-        if (message && /[\u3400-\u9fff]/.test(message)) return message;
-        return '进入房间失败，请稍后重试';
+        return roomEntryFailureMessage(reason);
     }
 
     private normalizeGameIds(gameIds: readonly string[]): string[] {
@@ -1446,15 +1446,15 @@ export class LobbyScreenController {
                 return;
             case 'JoinRoom':
                 console.info('[LobbyJoinRoomEntry]', {
-                    action: 'OPEN_NUMPAD',
+                    action: 'OPEN_NUM_KEY',
                     controllerReady: Boolean(this.joinRoomController),
                     disposed: this.disposed,
                     lifecycleEpoch: this.lifecycleEpoch,
                     scene: director.getScene()?.name ?? '',
                 });
-                void this.forms?.show('common/Numpad').then(form => {
+                void this.forms?.show('common/NumKey').then(form => {
                     console.info('[LobbyJoinRoomEntry]', {
-                        action: form?.isShown() ? 'NUMPAD_SHOWN' : 'NUMPAD_UNAVAILABLE',
+                        action: form?.isShown() ? 'NUM_KEY_SHOWN' : 'NUM_KEY_UNAVAILABLE',
                         lifecycleEpoch: this.lifecycleEpoch,
                     });
                 });
@@ -1490,20 +1490,17 @@ export class LobbyScreenController {
                 this.openFeedback();
                 return;
             case 'Share':
-                this.safeShowForm('UILobbyShare');
+                this.runMainAction(normalized, () => this.sharePanel?.open());
                 return;
             case 'CheckIn':
                 this.runMainAction(normalized, () => this.productionBridge?.task.open('UILobbyCheckIn'));
                 return;
             case 'Settings':
             case 'btn_shezhi':
-                this.runMainAction(normalized, async () => {
-                    const settings = await this.forms?.show('UILobbySettings');
-                    if (settings) this.lobbySettings?.onShow('general');
-                });
+                this.runMainAction(normalized, () => this.openSharedSettings());
                 return;
             case 'Notice':
-                this.runMainAction(normalized, () => this.lobbyNotice?.open());
+                this.runMainAction(normalized, () => this.announcement?.open());
                 return;
             case 'Agent':
                 this.safeShowForm('UIDaiLiCopy');
@@ -1519,9 +1516,6 @@ export class LobbyScreenController {
                 return;
             case 'Report':
                 this.runMainAction(normalized, async () => { this.productionBridge?.roomSafety.open(); });
-                return;
-            case 'VerifyIdentity':
-                this.runMainAction(normalized, () => this.productionBridge?.identity.openRealName());
                 return;
             case 'BindPhone':
             case 'Bind':
@@ -1569,6 +1563,23 @@ export class LobbyScreenController {
         // through the compatibility event path; routing those names here opens
         // the room selector on top of the intended form. Serialized game entry
         // `btn_pdk` is handled explicitly above.
+    }
+
+    private async openSharedSettings(): Promise<void> {
+        await this.forms?.show('UISettingsPanel', 'general');
+    }
+
+    private async shareLobby(target: 'friend' | 'timeline'): Promise<void> {
+        await performLobbyShare(target,
+            () => this.forms?.show('UILobbyShareImage') ?? Promise.resolve(null),
+            globalThis.__aoo_RUNTIME_CONFIG__?.publicShareUrl,
+            (url, nativeTarget) => legacySocialService.share('wechat', {
+                title: 'Aoo', description: '邀请好友一起游戏', url, target: nativeTarget,
+            }));
+    }
+
+    private settingsCategory(value: unknown): SettingsCategory {
+        return value === 'mahjong' || value === 'poker' || value === 'longcard' ? value : 'general';
     }
 
     private runMainAction(key: string, action: () => Promise<unknown> | undefined): void {
@@ -1935,13 +1946,15 @@ export class LobbyScreenController {
             ['Bottom', 'Navigation', 'Notice'],
             ['Left', 'GiftRoomCard'],
             ['Bottom', 'MoreMenu', 'BindPromotion'],
-            ['Bottom', 'MoreMenu', 'VerifyIdentity'],
             ['Left', 'Support'], ['Bottom', 'MoreMenu', 'CheckIn'],
             ['Bottom', 'Navigation', 'Records'], ['Bottom', 'Navigation', 'Share'],
             ['Bottom', 'Shop'], ['Top', 'Logout'],
             ['Top', 'Player', 'AvatarMask', 'Avatar'],
         ];
         for (const [region, ...path] of visibleNodePaths) this.lobbyNode(root, region, ...path).active = true;
+        // The serialized legacy button remains in LobbyMain for layout stability,
+        // but its retired identity form must never expose a dead entry.
+        this.lobbyNode(root, 'Bottom', 'MoreMenu', 'VerifyIdentity').active = false;
         // Production-only controls are added after the serialized 2.2 lobby is
         // instantiated. Do not let the temporary matchmaking entry cover the
         // user's authoritative Records placement; its event API remains mounted

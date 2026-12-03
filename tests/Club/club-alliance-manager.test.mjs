@@ -34,7 +34,7 @@ function fixture() {
 }
 test('saved ClubMain buttons bind by name and Button after arbitrary nesting; duplicates list every path', () => {
     const { node, controller: c } = fixture(); const form = { node };
-    for (const name of ['Btn_Event', 'Btn_Invite', 'Btn_More', 'Btn_ShowPlayFilter', 'Btn_ClubList', 'Btn_Record', 'Btn_FindRoom', 'Btn_Member']) {
+    for (const name of ['Btn_Event', 'Btn_Invite', 'Btn_More', 'Btn_Tabs', 'Btn_ClubList', 'Btn_Record', 'Btn_FindRoom', 'Btn_Member']) {
         const control = c.findMainNode(form, name); assert.ok(control, name);
         node.add(new Node(`moved_${name}`)).add(new Node('nested')).add(control);
         assert.equal(c.findMainNode(form, name), control);

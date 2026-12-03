@@ -13,12 +13,12 @@ test('replay code input uses explicit server resolution and preserves legacy ada
     assert.match(controller, /resolution\.type !== 'LEGACY_11'/);
     assert.match(controller, /addEventListener\?\.\('paste'/);
     assert.match(controller, /submitting = true/);
-    assert.match(controller, /numpadService\.attach\(form\.node/);
+    assert.match(controller, /numKeyService\.attach\(form\.node/);
 });
 
-test('replay code form resolves to the authoritative shared numpad prefab', () => {
+test('replay code form resolves to the authoritative shared numKey prefab', () => {
     const registry = read('Common/Code/Runtime/ui/ModulePrefabRegistry.ts');
-    assert.match(registry, /UIReplayCode:\s*\{\s*bundle:\s*'common',\s*asset:\s*'Prefab\/Numpad'\s*\}/);
+    assert.match(registry, /UIReplayCode:\s*\{\s*bundle:\s*'common',\s*asset:\s*'Prefab\/NumKey'\s*\}/);
 });
 
 test('short replay target opens the authoritative single-round player', () => {

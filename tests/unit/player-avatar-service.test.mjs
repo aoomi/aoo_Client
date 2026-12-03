@@ -17,7 +17,7 @@ test('local avatar fallback is opt-in and stale loopback URLs do not create fail
 });
 
 import vm from 'node:vm';
-import ts from '../../node_modules/typescript/lib/typescript.js';
+import ts from '/Applications/Cocos/Creator/3.8.8/CocosCreator.app/Contents/Resources/resources/3d/engine/node_modules/typescript/lib/typescript.js';
 function realController() {
  const text=readFileSync(join(clientRoot,'assets/Lobby/Code/LobbyScreenController.ts'),'utf8');
  const output=ts.transpileModule(text,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
@@ -57,4 +57,21 @@ test('remote avatar failure reports one fixed diagnostic, preserves rejection an
  delete context.__aoo_RUNTIME_CONFIG__;
  await assert.rejects(service.frame(99));
  assert.equal(warnings.length,1,'unconfigured default must not add a warning');
+});
+
+test('authenticated avatar asset failure falls back to configured player avatar without leaking headers', async () => {
+ const requests=[];
+ const output=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const module={exports:{}};
+ class Texture2D { set image(value){this.value=value;} }
+ class SpriteFrame {}
+ const cc={assetManager:{loadRemote(url,options,callback){requests.push({url,options});if(url.includes('/media/'))callback(new Error('asset unavailable'),null);else callback(null,{url});}},ImageAsset:class{},Sprite:class{},SpriteFrame,Texture2D};
+ const context={module,require:()=>cc,URL,console:{warn(){}},__aoo_RUNTIME_CONFIG__:{avatarBaseUrl:'https://fallback.invalid/'}};
+ vm.runInNewContext(`(function(require,module,exports){${output}\n})(require,module,module.exports);`,context);
+ const frame=await module.exports.PlayerAvatarService.frame(2634,'https://api.invalid/media/7',{Authorization:'Bearer secret'});
+ assert.ok(frame instanceof SpriteFrame);
+ assert.equal(requests.length,2);
+ assert.equal(requests[0].options.header.Authorization,'Bearer secret');
+ assert.equal(requests[1].url,'https://fallback.invalid/tx2634.png');
+ assert.equal(requests[1].options.header,undefined,'private media credentials are not sent to the public fallback host');
 });

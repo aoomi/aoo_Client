@@ -16,7 +16,7 @@ import { InventoryGateway } from '../../Common/Code/Runtime/Inventory/InventoryG
 import { ReplayGateway } from '../../Common/Code/Runtime/Replay/ReplayGateway';
 import { TaskController } from '../../Modules/Activity/Code/TaskController';
 import { RankingController } from '../../Modules/Ranking/Code/RankingController';
-import { ProfileController } from '../../Modules/Profile/Code/ProfileController';
+import { ProfileController, type ProfilePresentationContext } from '../../Modules/Profile/Code/ProfileController';
 import { LocationController } from './LocationController';
 import { StoreController } from '../../Modules/Store/Code/StoreController';
 import { ReplayController } from '../../Modules/Records/Code/ReplayController';
@@ -36,6 +36,7 @@ import { RoomSafetyGateway } from '../../Modules/Support/Code/RoomSafety/RoomSaf
 import { RoomSafetyController } from '../../Modules/Support/Code/RoomSafety/RoomSafetyController';
 import { FeedbackController } from '../../Modules/Support/Code/FeedbackController';
 import { GameHelpController } from '../../Modules/Help/Code/GameHelpController';
+import { BroadcastController } from '../../Common/Code/Runtime/ui/BroadcastController';
 
 interface LobbySupportCapability {
     open(): Promise<void>;
@@ -71,6 +72,7 @@ export class LobbyModuleCoordinator {
     public readonly roomSafety: RoomSafetyController;
     public readonly feedback: FeedbackController;
     public readonly help: GameHelpController;
+    public readonly broadcast: BroadcastController;
     private readonly api: ProductionApiClient;
     private readonly luckDrawApi: ProductionApiClient;
     private readonly supportApi: ProductionApiClient | null;
@@ -79,7 +81,8 @@ export class LobbyModuleCoordinator {
     public constructor(forms: LegacyFormManager, node: Node, token: AccessTokenSource, playerId: string,
         protocolClient: ProtocolClient,
         error: (e: unknown) => void, refreshSession?: SessionRefresher,
-        shouldRefreshSession?: SessionRefreshPolicy) {
+        shouldRefreshSession?: SessionRefreshPolicy,
+        profilePresentation: ProfilePresentationContext = {}) {
         const config = (globalThis as typeof globalThis & {
             __aoo_RUNTIME_CONFIG__?: ProductionApiConfig & { competitionHttpUrl?: string };
         }).__aoo_RUNTIME_CONFIG__ ?? {};
@@ -92,7 +95,8 @@ export class LobbyModuleCoordinator {
         this.competitionApi = new ProductionApiClient(token, playerId, 8000, config.competitionHttpUrl, refreshSession, shouldRefreshSession);
         this.task = new TaskController(forms, node, new ActivityGateway(this.api), error);
         this.rank = new RankingController(forms, node, new RankingGateway(this.api), error);
-        this.profile = new ProfileController(forms, node, new ProfileGateway(this.api), new ProfileMediaGateway(token, playerId), error);
+        this.profile = new ProfileController(forms, node, new ProfileGateway(this.api), new ProfileMediaGateway(token, playerId), error,
+            profilePresentation);
         this.location = new LocationController(node, new LocationGateway(this.api), error);
         this.store = new StoreController(forms, node, new InventoryGateway(this.api), error);
         this.replay = new ReplayController(forms, node, new ReplayGateway(this.api), playerId, error);
@@ -108,13 +112,16 @@ export class LobbyModuleCoordinator {
         this.roomSafety = new RoomSafetyController(node, new RoomSafetyGateway(this.api), error);
         this.feedback = new FeedbackController(forms, new SupportCaseClient(this.api), error);
         this.help = new GameHelpController();
-        for (const controller of [this.task, this.rank, this.profile, this.store, this.replay, this.clubStats, this.competition, this.roomSafety]) {
+        this.broadcast = new BroadcastController(forms, node);
+        for (const controller of [this.task, this.rank, this.profile, this.store, this.replay, this.clubStats,
+            this.competition, this.roomSafety, this.broadcast]) {
             controller.install();
         }
     }
 
     public destroy(): void {
         this.roomSafety.destroy();
+        this.broadcast.destroy();
         this.feedback.destroy();
         this.competition.destroy();
         this.task.destroy();

@@ -26,10 +26,11 @@ test('bootstrap request omits empty token and carries device id',async()=>{
   const api=run(compile('../../assets/Common/Code/Runtime/bootstrap/BootstrapGateway.ts'),id=>{
     if(id==='cc')return{sys:{os:'web',OS:{ANDROID:'android',IOS:'ios'}}};
     if(id.includes('GatewayEntryPolicy'))return{API_VERSION:'1',API_VERSION_HEADER:'X-Aoo-Api-Version',httpGatewayUrl:(p,b)=>new URL(p,b).toString()};
-    if(id.includes('ProtocolHttpClient'))return{ProtocolHttpClient:{fetch:async(_url,value)=>{init=value;return{ok:true,json:async()=>({code:'OK',data:{directory:{},featureFlags:[]}})}}}};
+    if(id.includes('ProtocolHttpClient'))return{ProtocolHttpClient:{fetch:async(_url,value)=>{init=value;return{ok:true,status:200,json:async()=>({code:'OK',data:{status:'CURRENT',forceUpdate:false,directory:{},featureFlags:[]}})}}}};
     return{};
   },{globalThis:{setTimeout,clearTimeout}});
   await new api.BootstrapGateway({apiBaseUrl:'https://test.example',bootstrapToken:'',deviceId:'device-9',clientChannel:'stable',clientVersion:'1',resourceVersion:'1'}).resolve(null);
+  assert.deepEqual({...JSON.parse(init.body)},{platform:'web',channel:'stable',currentVersion:'1',resourceVersion:'1',deviceId:'device-9',preferredServerId:null});
   assert.equal(init.headers['X-Device-Id'],'device-9');
   assert.equal(Object.hasOwn(init.headers,'Authorization'),false);
 });
