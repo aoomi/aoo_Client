@@ -56,7 +56,7 @@ export class LegacyClubForbidController {
     public dispose(): void { this.clearMain(); this.clearRows(); for (const dispose of this.disposers.splice(0)) dispose(); }
 
     private mainControls(form: LegacyForm): { popup: Node; list: Node; demo: Node; content: Node } {
-        const embedded = [this.unique(form.node, 'AddUser'), this.unique(form.node, 'ManageMember')];
+        const embedded = [this.unique(form.node, 'AddNoDesk'), this.unique(form.node, 'UserMag')];
         const popup = this.unique(form.node, 'Popup', undefined, embedded);
         const list = this.unique(form.node, 'ForbidGroup', ScrollView);
         const demo = this.unique(list, 'Demo');
@@ -68,11 +68,10 @@ export class LegacyClubForbidController {
         for (const name of ['EditBox_0', 'EditBox_1']) this.unique(popup, name, EditBox);
         this.unique(this.unique(demo, 'PeopleCount'), 'lb', Label);
         for (const name of ['Btn_SetGroup', 'Btn_Add', 'Btn_DelGroup']) this.unique(demo, name, Button);
-        for (let i = 0; i < 2; i += 1) {
-            const slot = this.unique(demo, `User_${i}`);
-            for (const name of ['Name', 'ID']) this.unique(slot, name, Label);
-            this.unique(slot, 'Btn_Del', Button);
-        }
+        const userTemplate = this.unique(this.unique(demo, 'Content'), 'User');
+        userTemplate.active = false;
+        for (const name of ['Name', 'ID']) this.unique(userTemplate, name, Label);
+        this.unique(userTemplate, 'Btn_Del', Button);
         const manage = embedded[1];
         const memberList = this.unique(manage, 'UserInfo', ScrollView);
         const memberDemo = this.unique(memberList, 'Demo');
@@ -84,7 +83,7 @@ export class LegacyClubForbidController {
         for (const name of ['Name', 'ID']) this.unique(memberDemo, name, Label);
         this.unique(manage, 'Btn_Add', Button, memberList);
         this.unique(manage, 'Btn_Close', Button);
-        for (const name of ['Btn_Close', 'Btn_Search', 'Btn_Add']) this.unique(embedded[0], name, Button);
+        for (const name of ['Btn_Close', 'Btn_Find', 'Btn_Add']) this.unique(embedded[0], name, Button);
         this.unique(embedded[0], 'EditBox', EditBox);
         const user = this.unique(embedded[0], 'User');
         for (const name of ['Name', 'ID']) this.unique(user, name, Label);
@@ -95,7 +94,7 @@ export class LegacyClubForbidController {
         this.mainClick(popup, 'Btn_Close', () => this.forms.close('ui/club/ClubBanDeskMate'));
         this.mainClick(popup, 'Btn_AddForbid', () => { void this.addGroup(); });
         this.mainClick(popup, 'Btn_Search', () => { void this.loadGroups(); });
-        const manage = this.unique(form.node, 'ManageMember');
+        const manage = this.unique(form.node, 'UserMag');
         const members = this.unique(manage, 'UserInfo', ScrollView);
         this.unique(members, 'Demo').active = false;
         const add = this.unique(manage, 'Btn_Add', Button, members);
@@ -103,12 +102,12 @@ export class LegacyClubForbidController {
         this.mainClick(manage, 'Btn_Close', () => {
             this.memberRevision += 1; this.addRevision += 1;
             manage.active = false;
-            this.unique(form.node, 'AddUser').active = false;
+            this.unique(form.node, 'AddNoDesk').active = false;
             this.clearEmbeddedRows();
         });
-        const addUser = this.unique(form.node, 'AddUser');
+        const addUser = this.unique(form.node, 'AddNoDesk');
         this.mainClick(addUser, 'Btn_Close', () => { this.addRevision += 1; addUser.active = false; });
-        this.mainClick(addUser, 'Btn_Search', () => { void this.findEmbeddedUser(); });
+        this.mainClick(addUser, 'Btn_Find', () => { void this.findEmbeddedUser(); });
         this.mainClick(addUser, 'Btn_Add', () => { void this.saveEmbeddedMember(this.selectedPid, true); });
     }
     private showMain(form: LegacyForm, value: unknown): void {
@@ -118,8 +117,8 @@ export class LegacyClubForbidController {
         this.unique(popup, 'Btn_AddForbid', Button).active = this.canManage();
         for (const name of ['EditBox_0', 'EditBox_1']) this.unique(popup, name, EditBox).getComponent(EditBox)!.string = '';
         demo.active = false;
-        this.unique(form.node, 'AddUser').active = false;
-        this.unique(form.node, 'ManageMember').active = false;
+        this.unique(form.node, 'AddNoDesk').active = false;
+        this.unique(form.node, 'UserMag').active = false;
         void this.loadGroups();
     }
     private async loadGroups(): Promise<void> {
@@ -144,27 +143,30 @@ export class LegacyClubForbidController {
             const node = instantiate(demo); node.name = `forbid_${group.groupingId ?? 0}`; node.active = true;
             this.embeddedLabel(this.unique(node, 'PeopleCount'), 'lb', `${index + 1}.限制人数：${group.groupingSize ?? group.playerList?.length ?? 0}/15`);
             const players = group.playerList ?? [];
-            for (let i = 0; i < 2; i += 1) {
-                const slot = this.unique(node, `User_${i}`); const player = players[i]; slot.active = Boolean(player);
-                if (player) { this.embeddedLabel(slot, 'Name', String(player.name ?? '')); this.embeddedLabel(slot, 'ID', `ID:${player.pid ?? ''}`); }
+            const userList = this.unique(node, 'Content');
+            const userTemplate = this.unique(userList, 'User');
+            userTemplate.active = false;
+            for (const [userIndex, player] of players.entries()) {
+                const slot = instantiate(userTemplate); slot.name = `User_${player.pid ?? userIndex}`; slot.active = true;
+                this.embeddedLabel(slot, 'Name', String(player.name ?? ''));
+                this.embeddedLabel(slot, 'ID', `ID:${player.pid ?? ''}`);
+                this.unique(slot, 'Btn_Del', Button).active = this.canManage();
+                this.mainRowClick(slot, 'Btn_Del', () => { void this.removePid(Number(group.groupingId ?? 0), Number(player.pid ?? 0)); });
+                userList.addChild(slot);
             }
+            userList.getComponent(Layout)?.updateLayout();
             const openMembers = () => { void this.openEmbeddedMembers(Number(group.groupingId ?? 0)); };
             for (const name of ['Btn_SetGroup', 'Btn_Add', 'Btn_DelGroup']) this.unique(node, name, Button).active = this.canManage();
             this.mainRowClick(node, 'Btn_SetGroup', openMembers);
             this.mainRowClick(node, 'Btn_Add', () => this.openAddUser(Number(group.groupingId ?? 0)));
             this.mainRowClick(node, 'Btn_DelGroup', () => { void this.removeGroup(Number(group.groupingId ?? 0), node); });
-            for (let i = 0; i < 2; i += 1) {
-                const slot = this.unique(node, `User_${i}`); const player = players[i];
-                this.unique(slot, 'Btn_Del', Button).active = this.canManage();
-                if (player) this.mainRowClick(slot, 'Btn_Del', () => { void this.removePid(Number(group.groupingId ?? 0), Number(player.pid ?? 0)); });
-            }
             content.addChild(node); this.generated.add(node);
         });
         content.getComponent(Layout)?.updateLayout();
     }
     private openAddUser(groupingId: number): void {
         if (!this.mainForm || !this.canManage()) return;
-        const panel = this.unique(this.mainForm.node, 'AddUser');
+        const panel = this.unique(this.mainForm.node, 'AddNoDesk');
         this.addRevision += 1; this.groupingId = groupingId; this.selectedPid = 0;
         this.unique(panel, 'EditBox', EditBox).getComponent(EditBox)!.string = '';
         this.unique(panel, 'User').active = false;
@@ -188,9 +190,9 @@ export class LegacyClubForbidController {
     private async openEmbeddedMembers(groupingId: number): Promise<void> {
         const form = this.mainForm; if (!form || !this.canManage()) return;
         this.addRevision += 1; this.selectedPid = 0;
-        this.unique(form.node, 'AddUser').active = false;
+        this.unique(form.node, 'AddNoDesk').active = false;
         this.groupingId = groupingId;
-        const panel = this.unique(form.node, 'ManageMember'); panel.active = true;
+        const panel = this.unique(form.node, 'UserMag'); panel.active = true;
         const revision = ++this.memberRevision; const session = this.session;
         const list = this.unique(panel, 'UserInfo', ScrollView);
         const demo = this.unique(list, 'Demo'); const content = list.getComponent(ScrollView)!.content!;
@@ -217,7 +219,7 @@ export class LegacyClubForbidController {
     }
     private async findEmbeddedUser(): Promise<void> {
         const form = this.mainForm; if (!form || !this.canManage()) return;
-        const panel = this.unique(form.node, 'AddUser');
+        const panel = this.unique(form.node, 'AddNoDesk');
         const text = this.unique(panel, 'EditBox', EditBox).getComponent(EditBox)!.string.trim();
         const revision = ++this.addRevision; const session = this.session;
         this.selectedPid = 0; this.unique(panel, 'User').active = false; this.unique(panel, 'Btn_Add', Button).active = false;
@@ -244,9 +246,9 @@ export class LegacyClubForbidController {
         this.saving = false;
         if (groupingId === this.groupingId) {
             if (addRevision === this.addRevision) {
-                this.addRevision += 1; this.selectedPid = 0; this.unique(form.node, 'AddUser').active = false;
+                this.addRevision += 1; this.selectedPid = 0; this.unique(form.node, 'AddNoDesk').active = false;
             }
-            if (this.unique(form.node, 'ManageMember').active) await this.openEmbeddedMembers(groupingId);
+            if (this.unique(form.node, 'UserMag').active) await this.openEmbeddedMembers(groupingId);
         }
         if (this.mainForm !== form || session !== this.session) return;
         await this.loadGroups();
@@ -272,8 +274,8 @@ export class LegacyClubForbidController {
         for (const node of this.generated) if (isValid(node, true)) node.destroy();
         this.generated.clear();
         if (this.mainForm && isValid(this.mainForm.node, true)) {
-            this.unique(this.mainForm.node, 'AddUser').active = false;
-            this.unique(this.mainForm.node, 'ManageMember').active = false;
+            this.unique(this.mainForm.node, 'AddNoDesk').active = false;
+            this.unique(this.mainForm.node, 'UserMag').active = false;
         }
         this.mainForm = null; this.clearMainRows();
         for (const dispose of this.mainDisposers.splice(0)) dispose();

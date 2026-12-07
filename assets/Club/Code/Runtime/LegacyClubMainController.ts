@@ -80,9 +80,8 @@ const CLUB_DESK_COLOR_FRAMES = {
 } as const;
 const COMMON_HEAD_PREFAB = { bundle: COMMON_ASSET_BUNDLE, path: COMMON_HEAD_ASSET } as const;
 
-// This cache intentionally lives only for the current JavaScript process. Reopening
-// ClubMain restores the player's last explicit game tab, while a page refresh or
-// process restart naturally returns to “全部” without leaving persistent storage.
+// Keep a memory fallback for Creator contexts without browser storage; the selected
+// ClubMain page is also persisted per player and club for refresh recovery.
 const CLUB_GAME_TAB_SESSION_CACHE = new Map<string, string>();
 
 interface ClubSkinSpriteSpec {
@@ -251,6 +250,8 @@ interface QuickJoinSelection {
     gameCode?: string;
 }
 
+const CLUB_QUICK_JOIN_PATH = 'ui/club/ClubQuickJoinRoom';
+
 export interface ClubDeskVariantSelection {
     readonly shapeName: 'Square' | 'Round' | 'Long';
     readonly playersName: string;
@@ -291,6 +292,7 @@ export class LegacyClubMainController {
     private rooms: ClubRoom[] = [];
     private selectedGameFilter = '';
     private selectedRoomFilter: ClubRoom | null = null;
+    private selectedRoomFilterKey = '';
     private favoriteTabsOpen = false;
     private favoriteTabsAnimationEpoch = 0;
     private readonly favoriteTabsClosedPositions = new WeakMap<Node, { favoriteX: number }>();
@@ -405,22 +407,8 @@ export class LegacyClubMainController {
             }, this.mainNode);
         this.clubSwitchController.install();
         populateAuthoritativeGameNames(this.gameNames);
-        this.forms.register('ui/club/UIQuickJoinRoom', {
-            zOrder: 9,
-            lifecycle: {
-                onCreate: (form) => {
-                    adaptClubModalLandscape(form.node);
-                    this.blockInput(form.node);
-                    this.onClick(form.find('bg/bg_create/btn_close') ?? form.find('btn_close'),
-                        () => this.forms.close('ui/club/UIQuickJoinRoom'));
-                },
-                onShow: (form, context) => {
-                    adaptClubModalLandscape(form.node);
-                    void this.showQuickJoin(form, context as QuickJoinSelection | undefined);
-                },
-                onClose: () => { this.quickJoinEpoch += 1; this.clearQuickRoomListeners(); },
-            },
-        });
+        this.registerQuickJoinForm('ui/club/UIQuickJoinRoom');
+        this.registerQuickJoinForm(CLUB_QUICK_JOIN_PATH, true);
         this.forms.register('ui/club/ClubSafeBox', {
             zOrder: 9,
             lifecycle: {
@@ -592,7 +580,7 @@ export class LegacyClubMainController {
             const path = Number(this.club?.skinType ?? 0) === 2 ? 'ui/club_2/UIPromoterAllManager_2' : 'ui/club/UnionCaptain';
             void this.forms.show(path, { ...(this.club ?? {}), pid: this.playerId });
         });
-        this.onClick(node('Btn_Room'), () => { void this.forms.show('ui/club/UnionRoom', { ...this.currentClubContext(), mode: Number(this.club?.unionId ?? 0) > 0 ? 'union' : 'club', roomFeeMode: Number(this.club?.unionId ?? 0) > 0 ? 'union' : 'club', sourceRoute: path }); });
+        this.onClick(node('Btn_Room'), () => { void this.forms.show('ui/club/ClubRoom', { ...this.currentClubContext(), mode: Number(this.club?.unionId ?? 0) > 0 ? 'union' : 'club', roomFeeMode: Number(this.club?.unionId ?? 0) > 0 ? 'union' : 'club', sourceRoute: path }); });
         this.onClick(node('Btn_Event'), () => {
             if (!this.canOpenUnionEntry()) return;
             void this.openUnionEntry();
@@ -620,7 +608,11 @@ export class LegacyClubMainController {
         });
         show('Btn_PromoterManage', 'ui/club/UIPromoterManager');
         this.onClick(node('Btn_Join'), () => { void this.startQuickJoin(); });
-        this.onClick(node('Btn_Modify'), () => { void this.openQuickJoinRoomNameEditor(); });
+        this.onClick(node('Btn_Modify'), () => {
+            const context = this.currentClubContext();
+            const mode = context.unionId > 0 ? 'union' : 'club';
+            void this.forms.show(CLUB_QUICK_JOIN_PATH, { ...context, mode, roomFeeMode: mode, sourceRoute: path });
+        });
         this.onClick(node('Btn_Record'), () => this.openClubRecord());
         this.onClick(node('Btn_EventRecord'), () => this.openClubRecord());
         show('btn_shop', 'ui/club/UIClubStore');
@@ -1042,12 +1034,34 @@ export class LegacyClubMainController {
         sys.localStorage.setItem(`legacy_last_club_${this.playerId}`, JSON.stringify(this.club));
     }
 
-    private async showQuickJoin(form: LegacyForm, preferred?: QuickJoinSelection): Promise<void> {
+    private registerQuickJoinForm(path: string, receivesClubContext = false): void {
+        this.forms.register(path, { zOrder: 9, lifecycle: {
+            onCreate: (form) => {
+                adaptClubModalLandscape(form.node);
+                this.blockInput(form.node);
+                this.onClick(form.find('bg/bg_create/btn_close') ?? form.find('btn_close'), () => this.forms.close(path));
+            },
+            onShow: (form, value) => {
+                adaptClubModalLandscape(form.node);
+                const context = receivesClubContext ? value as { id?: number; clubId?: number; unionId?: number } : undefined;
+                const preferred = receivesClubContext ? undefined : value as QuickJoinSelection | undefined;
+                void this.showQuickJoin(form, preferred, path, context);
+            },
+            onClose: () => { this.quickJoinEpoch += 1; this.clearQuickRoomListeners(); },
+        }});
+    }
+
+    private async showQuickJoin(
+        form: LegacyForm,
+        preferred?: QuickJoinSelection,
+        formPath = 'ui/club/UIQuickJoinRoom',
+        context?: { id?: number; clubId?: number; unionId?: number },
+    ): Promise<void> {
         this.clearQuickRoomListeners();
         const epoch = ++this.quickJoinEpoch;
         this.setCollectionState(form.node, 'loading');
-        const clubId = this.clubId();
-        const unionId = Number(this.club?.unionId ?? 0);
+        const clubId = Number(context?.clubId ?? context?.id ?? this.clubId());
+        const unionId = Number(context?.unionId ?? this.club?.unionId ?? 0);
         try {
             const packet = unionId > 0 ? 'union.CUnionRoomConfigItemList' : 'club.CClubRoomConfigItemList';
             const response = await this.client.request<unknown>(packet, {
@@ -1095,7 +1109,7 @@ export class LegacyClubMainController {
                         return;
                     }
                     this.emitQuickJoin(config, clubId, unionId);
-                    this.forms.close('ui/club/UIQuickJoinRoom');
+                    this.forms.close(formPath);
                 };
                 if (button) {
                     button.on(Button.EventType.CLICK, listener);
@@ -1838,6 +1852,7 @@ export class LegacyClubMainController {
         this.refreshQuickJoinLabel();
         this.selectedGameFilter = this.cachedGameTabSelection();
         this.selectedRoomFilter = null;
+        this.selectedRoomFilterKey = this.cachedRoomTabSelection();
         console.info('[ClubRoomTabs] restore-game-selection', {
             clubId: this.clubId(), playerId: this.playerId,
             selectedGame: this.selectedGameFilter || 'all',
@@ -1968,13 +1983,44 @@ export class LegacyClubMainController {
         return `${this.playerId}:${this.clubId()}`;
     }
 
+    private gameTabStorageKey(): string {
+        return `legacy_club_game_tab_${this.playerId}_${this.clubId()}`;
+    }
+
+    private roomTabStorageKey(): string {
+        return `legacy_club_room_tab_${this.playerId}_${this.clubId()}`;
+    }
+
     private cachedGameTabSelection(): string {
+        try {
+            const stored = sys.localStorage.getItem(this.gameTabStorageKey());
+            if (stored !== null) return stored;
+        } catch { /* Keep in-memory restoration available when storage is unavailable. */ }
         return CLUB_GAME_TAB_SESSION_CACHE.get(this.gameTabSessionKey()) ?? '';
     }
 
+    private cachedRoomTabSelection(): string {
+        try { return sys.localStorage.getItem(this.roomTabStorageKey()) ?? ''; }
+        catch { return ''; }
+    }
+
+    private saveRoomTabSelection(roomKey: string): void {
+        this.selectedRoomFilterKey = roomKey;
+        try {
+            if (roomKey) sys.localStorage.setItem(this.roomTabStorageKey(), roomKey);
+            else sys.localStorage.removeItem(this.roomTabStorageKey());
+        } catch { /* The visible selection remains valid for this session. */ }
+    }
+
     private saveGameTabSelection(gameCode: string): void {
+        if (this.selectedGameFilter !== gameCode) {
+            this.selectedRoomFilter = null;
+            this.saveRoomTabSelection('');
+        }
         this.selectedGameFilter = gameCode;
         CLUB_GAME_TAB_SESSION_CACHE.set(this.gameTabSessionKey(), gameCode);
+        try { sys.localStorage.setItem(this.gameTabStorageKey(), gameCode); }
+        catch { /* The visible selection remains valid for this session. */ }
         console.info('[ClubRoomTabs] cache-game-selection', {
             clubId: this.clubId(), playerId: this.playerId,
             selectedGame: gameCode || 'all',
@@ -2420,6 +2466,7 @@ export class LegacyClubMainController {
             this.showRoomTabs();
             this.saveGameTabSelection('');
             this.selectedRoomFilter = null;
+            this.saveRoomTabSelection('');
             this.renderRoomTabs();
             this.renderRooms();
         };
@@ -2439,6 +2486,7 @@ export class LegacyClubMainController {
                 this.showRoomTabs();
                 this.saveGameTabSelection(key);
                 this.selectedRoomFilter = null;
+                this.saveRoomTabSelection('');
                 this.renderRoomTabs();
                 this.renderRooms();
             };
@@ -2455,8 +2503,10 @@ export class LegacyClubMainController {
                 unique.set(this.roomFilterKey(room), room);
             }
         }
-        const selectedKey = this.selectedRoomFilter ? this.roomFilterKey(this.selectedRoomFilter) : '';
+        const selectedKey = this.selectedRoomFilter ? this.roomFilterKey(this.selectedRoomFilter) : this.selectedRoomFilterKey;
         this.selectedRoomFilter = selectedKey ? unique.get(selectedKey) ?? null : null;
+        this.selectedRoomFilterKey = this.selectedRoomFilter || templates.length === 0 ? selectedKey : '';
+        if (selectedKey && templates.length > 0 && !this.selectedRoomFilter) this.saveRoomTabSelection('');
         for (const [key, room] of unique) {
             const item = instantiate(roomTemplate);
             item.name = `Btn_Play_${key.replace(/[^A-Za-z0-9]/g, '')}`;
@@ -2465,6 +2515,7 @@ export class LegacyClubMainController {
             const listener = () => {
                 this.showRoomTabs();
                 this.selectedRoomFilter = room;
+                this.saveRoomTabSelection(key);
                 this.renderRoomTabs();
                 this.renderRooms();
             };
@@ -2524,6 +2575,7 @@ export class LegacyClubMainController {
     private showAllRoomsForSelectedGame(): void {
         this.showRoomTabs();
         this.selectedRoomFilter = null;
+        this.saveRoomTabSelection('');
         const roomCount = this.selectedGameFilter
             ? this.rooms.filter((room) => this.gameFilterKey(room) === this.selectedGameFilter).length
             : this.rooms.length;

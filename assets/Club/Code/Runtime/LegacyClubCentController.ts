@@ -13,6 +13,7 @@ export interface ClubCentContext {
 interface UpdateResult { type?: number; value?: number; changedValue?: number; operatorChangedValue?: number }
 
 export class LegacyClubCentController {
+    private static readonly UNION_EDIT_PATH = 'ui/club/UnionEditCent';
     private readonly disposers: Array<() => void> = [];
     private data: ClubCentContext = {};
     private activeSetPath = 'ui/club/UIUserSetPL';
@@ -22,6 +23,9 @@ export class LegacyClubCentController {
     public install(): void {
         for (const path of ['ui/club/UIUserSetPL', 'ui/club_2/UIUserSetPL_2']) this.forms.register(path, { zOrder: 11, lifecycle: {
             onCreate: (form) => this.bindSet(form, path), onShow: (form, value) => this.showSet(form, path, value),
+        }});
+        this.forms.register(LegacyClubCentController.UNION_EDIT_PATH, { zOrder: 11, lifecycle: {
+            onCreate: (form) => this.bindUnionEdit(form), onShow: (form, value) => this.showUnionEdit(form, value),
         }});
         this.forms.register('ui/club/UIUserOutRace', { zOrder: 12, lifecycle: {
             onCreate: (form) => this.bindOut(form), onShow: (form, value) => this.showOut(form, value),
@@ -36,6 +40,38 @@ export class LegacyClubCentController {
         this.click(form.node, 'btn_Add', () => { void this.addPoint(form); });
         this.click(form.node, 'btn_Del', () => { void this.openOut(form); });
         this.click(form.node, 'btn_tuisai', () => { void this.clearAndExit(); });
+    }
+
+    private bindUnionEdit(form: LegacyForm): void {
+        this.click(form.node, 'Btn_Close', () => this.forms.close(LegacyClubCentController.UNION_EDIT_PATH));
+        this.click(form.node, 'Btn_Help', () => { const help = this.desc(form.node, 'HelpNode'); if (help) help.active = !help.active; });
+        this.click(form.node, 'Btn_Add', () => { void this.addUnionPoints(form); });
+        this.click(form.node, 'Btn_Del', () => { void this.subtractUnionPoints(form); });
+        this.click(form.node, 'Btn_DelAll', () => { void this.clearAndExit(form); });
+    }
+
+    private showUnionEdit(form: LegacyForm, value: unknown): void {
+        this.data = this.context(value);
+        this.label(form.node, 'Name', String(this.data.name ?? ''));
+        this.label(form.node, 'ID', `ID:${this.data.pid ?? ''}`);
+        this.label(form.node, 'CurrentClubCent', `该玩家当前拥有俱乐部积分：${this.data.targetPL ?? 0}`);
+        this.label(form.node, 'CurrentCent', `您当前可操作俱乐部积分：${this.data.owerPL ?? 0}`);
+        const edit = this.desc(form.node, 'EditBox')?.getComponent(EditBox); if (edit) edit.string = '';
+        const help = this.desc(form.node, 'HelpNode'); if (help) help.active = false;
+    }
+
+    private async addUnionPoints(form: LegacyForm): Promise<void> {
+        const value = this.number(form, 'EditBox');
+        if (value <= 0 || value > Number(this.data.owerPL ?? 0)) { await this.tip('请输入不大于可操作俱乐部积分的纯数字'); return; }
+        await this.update(0, value, form);
+    }
+
+    private async subtractUnionPoints(form: LegacyForm): Promise<void> {
+        const value = this.number(form, 'EditBox');
+        const target = Number(this.data.targetPL ?? 0);
+        const limit = target < 0 ? Number(this.data.owerPL ?? 0) : target;
+        if (value <= 0 || value > Math.abs(limit)) { await this.tip('请输入不大于该玩家俱乐部积分的纯数字'); return; }
+        await this.update(1, value, form);
     }
 
     private showSet(form: LegacyForm, path: string, value: unknown): void {
@@ -62,9 +98,9 @@ export class LegacyClubCentController {
         if (edit) edit.string = '';
     }
 
-    private async clearAndExit(): Promise<void> {
+    private async clearAndExit(form?: LegacyForm): Promise<void> {
         const target = Number(this.data.targetPL ?? 0); if (target === 0) { await this.tip('该成员俱乐部积分已为 0'); return; }
-        await this.update(target > 0 ? 1 : 0, Math.abs(target));
+        await this.update(target > 0 ? 1 : 0, Math.abs(target), form);
     }
 
     private bindOut(form: LegacyForm): void {
@@ -94,15 +130,21 @@ export class LegacyClubCentController {
             const result = await this.client.request<UpdateResult>(protocol, packet); const changed = Number(result.changedValue ?? 0);
             const operatorChanged = Number(result.operatorChangedValue ?? this.data.owerPL ?? 0);
             this.data.targetPL = changed; this.data.owerPL = operatorChanged;
-            if (form) this.label(form.node, 'CurrentClubCent', `该成员当前拥有俱乐部积分：${changed}`);
-            if (form) this.label(form.node, 'OwnerClubCent', `您当前可操作俱乐部积分：${operatorChanged}`);
+            if (form) {
+                this.label(form.node, 'CurrentClubCent', `该成员当前拥有俱乐部积分：${changed}`);
+                this.label(form.node, form.path === LegacyClubCentController.UNION_EDIT_PATH ? 'CurrentCent' : 'OwnerClubCent', `您当前可操作俱乐部积分：${operatorChanged}`);
+            }
             this.data.onChanged?.(changed, operatorChanged);
-            await this.tip(Number(result.type ?? type) === 0 ? '成功设置俱乐部积分' : `成员退赛成功，已处理 ${result.value ?? value} 俱乐部积分`);
+            const resultType = Number(result.type ?? type);
+            const message = form?.path === LegacyClubCentController.UNION_EDIT_PATH
+                ? resultType === 0 ? '成功增加俱乐部积分' : '成功扣除俱乐部积分'
+                : resultType === 0 ? '成功设置俱乐部积分' : `成员退赛成功，已处理 ${result.value ?? value} 俱乐部积分`;
+            await this.tip(message);
             return result;
         } catch (error: unknown) { await this.tip(error instanceof Error ? error.message : '设置俱乐部积分失败'); return null; }
     }
 
-    private number(form: LegacyForm): number { const text = this.desc(form.node, 'ClubCentEdit')?.getComponent(EditBox)?.string.trim() ?? ''; return /^\d+(?:\.\d+)?$/.test(text) ? Number(text) : -1; }
+    private number(form: LegacyForm, fieldName = 'ClubCentEdit'): number { const text = this.desc(form.node, fieldName)?.getComponent(EditBox)?.string.trim() ?? ''; return /^\d+(?:\.\d+)?$/.test(text) ? Number(text) : -1; }
     private context(value: unknown): ClubCentContext { return value && typeof value === 'object' ? value as ClubCentContext : {}; }
     private label(root: Node, name: string, value: string): void { setClubDynamicLabel(this.desc(root, name)?.getComponent(Label) ?? null, name, value); }
     private rich(root: Node, name: string, value: string): void { const rich = this.desc(root, name)?.getComponent(RichText); if (rich) rich.string = value; else this.label(root, name, value); }

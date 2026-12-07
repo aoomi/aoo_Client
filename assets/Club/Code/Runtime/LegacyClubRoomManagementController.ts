@@ -87,7 +87,7 @@ export class LegacyClubRoomManagementController {
         const cfg = room?.bRoomConfigure;
         const unionId = Number(this.context.unionId ?? 0);
         if (!room) {
-            void this.forms.show('ui/club/UnionRoom', {
+            void this.forms.show('ui/club/ClubRoom', {
                 ...this.context,
                 mode: unionId > 0 ? 'union' : 'club',
                 roomFeeMode: unionId > 0 ? 'union' : 'club',

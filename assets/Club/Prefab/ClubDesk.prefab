@@ -7760,7 +7760,7 @@
         "__id__": 536
       }
     ],
-    "_active": true,
+    "_active": false,
     "_components": [
       {
         "__id__": 558
@@ -7771,8 +7771,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 102.058,
-      "y": -644.129,
+      "x": 0,
+      "y": 0,
       "z": 0
     },
     "_lrot": {
@@ -13163,7 +13163,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 135.123046875,
+      "width": 135.08800014602804,
       "height": 34.239999999999995
     },
     "_anchorPoint": {
@@ -13202,7 +13202,7 @@
     "_string": "跑得快3人一米",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
-    "_actualFontSize": 20.75,
+    "_actualFontSize": 23.40625,
     "_fontSize": 20,
     "_fontFamily": "Arial",
     "_lineHeight": 24,
@@ -13322,7 +13322,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 29.015751482492465,
+      "width": 29.01575016688918,
       "height": 31.72
     },
     "_anchorPoint": {
@@ -13361,7 +13361,7 @@
     "_string": "5/8",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
-    "_actualFontSize": 18.675,
+    "_actualFontSize": 21.065625,
     "_fontSize": 18,
     "_fontFamily": "Arial",
     "_lineHeight": 22,
@@ -13671,8 +13671,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 20.68187888271837,
-      "height": 46.84
+      "width": 20.68010472296395,
+      "height": 46.839999999999996
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -13710,7 +13710,7 @@
     "_string": "6",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
-    "_actualFontSize": 31.125000000000004,
+    "_actualFontSize": 35.109375,
     "_fontSize": 30,
     "_fontFamily": "Arial",
     "_lineHeight": 34,
@@ -28406,7 +28406,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 135.123046875,
+      "width": 135.08800014602804,
       "height": 34.239999999999995
     },
     "_anchorPoint": {
@@ -28445,7 +28445,7 @@
     "_string": "跑得快3人一米",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
-    "_actualFontSize": 20.75,
+    "_actualFontSize": 23.40625,
     "_fontSize": 20,
     "_fontFamily": "Arial",
     "_lineHeight": 24,
@@ -28565,7 +28565,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 29.015751482492465,
+      "width": 29.01575016688918,
       "height": 31.72
     },
     "_anchorPoint": {
@@ -28604,7 +28604,7 @@
     "_string": "5/8",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
-    "_actualFontSize": 18.675,
+    "_actualFontSize": 21.065625,
     "_fontSize": 18,
     "_fontFamily": "Arial",
     "_lineHeight": 22,
@@ -28914,8 +28914,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 20.68187888271837,
-      "height": 46.84
+      "width": 20.68010472296395,
+      "height": 46.839999999999996
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -28953,7 +28953,7 @@
     "_string": "6",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
-    "_actualFontSize": 31.125000000000004,
+    "_actualFontSize": 35.109375,
     "_fontSize": 30,
     "_fontFamily": "Arial",
     "_lineHeight": 34,
