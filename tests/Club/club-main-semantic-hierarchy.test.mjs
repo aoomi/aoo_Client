@@ -10,17 +10,20 @@ test('ClubMain uses lobby-style positional folders and stable semantic node name
     const controller = await read('assets/Club/Code/Runtime/LegacyClubMainController.ts');
     const rootNode = prefab[prefab[0].data.__id__];
     const childNames = rootNode._children.map(({ __id__ }) => prefab[__id__]?._name);
-    assert.deepEqual(childNames, ['Bg', 'Middle', 'Top', 'Bottom', 'Left', 'Right']);
+    assert.deepEqual(childNames, ['Bg', 'Middle', 'Top', 'Bottom', 'Left', 'Right', 'ClubWaitRoom']);
 
     const nodes = prefab.filter((item) => item?.__type__ === 'cc.Node');
     const names = new Set(nodes.map((node) => node._name));
     for (const name of [
-        'RoomList', 'RoomFilter', 'PlayFilter', 'GameTabs', 'RoomTabs', 'LockTip',
+        'RoomList', 'RoomFilter', 'UserFilter', 'Btn_AllUser', 'UserNum', 'GameTabs', 'RoomTabs', 'LockTip',
         'Btn_Tabs', 'Btn_ClubList',
         'Btn_Back', 'Btn_QuickJoin', 'Btn_Join', 'Btn_Modify', 'Lb_RoomName',
-        'Lb_ClubName', 'HideRoomToggle',
+        'Lab_ClubName', 'Lab_ClubId', 'HideRoomToggle',
     ]) assert.ok(names.has(name), `missing semantic node: ${name}`);
-    for (const removedName of ['ClubSwitcher', 'Btn_ShowPlayFilter', 'Btn_HideClubList']) {
+    assert.match(controller, /this\.setDescendantLabel\(form\.node, 'Lab_ClubName', String\(this\.club\.name \?\? ''\)\)/);
+    assert.match(controller, /this\.setDescendantLabel\(form\.node, 'Lab_ClubId', `ID:\$\{this\.club\.clubsign \?\? ''\}`\)/);
+    assert.doesNotMatch(controller, /Lb_ClubName|Lb_ClubId|\? 'Lab_ClubName'|\? 'Lab_ClubId'/);
+    for (const removedName of ['ClubSwitcher', 'Btn_HideClubList']) {
         assert.ok(!names.has(removedName), `removed ClubMain control remains: ${removedName}`);
         assert.ok(!controller.includes(`'${removedName}'`), `controller still binds removed control: ${removedName}`);
     }
@@ -53,13 +56,15 @@ test('ClubMain uses lobby-style positional folders and stable semantic node name
     );
 
     assert.match(controller, /findAllDescendants\(form\.node, name\)/);
-    assert.match(controller, /onClick\(node\('Btn_Join'\), \(\) => this\.startQuickJoin\(\)\)/);
+    assert.match(controller, /onClick\(node\('Btn_Join'\), \(\) => \{ void this\.startQuickJoin\(\); \}\)/);
     assert.doesNotMatch(controller, /show\('Btn_Join', 'ui\/club\/UIJoinClub'\)/);
     assert.doesNotMatch(controller, /findOutsideContainer|clubSwitcher/);
-    assert.match(controller, /onClick\(node\('Btn_Modify'\), \(\) => \{ void this\.forms\.show\('ui\/club\/UIQuickJoinRoom'\); \}\)/);
+    assert.match(controller, /onClick\(node\('Btn_Modify'\), \(\) => \{ void this\.openQuickJoinRoomNameEditor\(\); \}\)/);
+    assert.doesNotMatch(controller, /onClick\(node\('Btn_Modify'\)[\s\S]{0,100}UIQuickJoinRoom/,
+        'Btn_Modify must not route to the picker-only legacy form');
     assert.match(controller, /this\.emitQuickJoin\(config, clubId, unionId\)/);
     assert.match(controller, /this\.occupiedRoomSeats\(right\) - this\.occupiedRoomSeats\(left\)/);
-    assert.match(controller, /entity \?\? template/);
+    assert.match(controller, /if \(!entity\)[\s\S]{0,160}UIQuickJoinRoom/);
     assert.match(controller, /roomsForCurrentFilter\(\)/);
     assert.match(controller, /this\.active\(form, 'RoomFilter', false\)/);
     assert.doesNotMatch(controller, /'PlaySelect'/);

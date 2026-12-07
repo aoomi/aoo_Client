@@ -454,13 +454,13 @@
     "Content": "房间已经解散",
     "Pos": 4
   },
-  "PlayersRefusedToDisband": {
-    "MsgID": "PlayersRefusedToDisband",
+  "UsersRefusedToDisband": {
+    "MsgID": "UsersRefusedToDisband",
     "Content": "玩家({S1})拒绝解散房间",
     "Pos": 4
   },
-  "PlayersRefusedToChangePlayer": {
-    "MsgID": "PlayersRefusedToChangePlayer",
+  "UsersRefusedToChangePlayer": {
+    "MsgID": "UsersRefusedToChangePlayer",
     "Content": "玩家({S1})拒绝修改房间人数",
     "Pos": 4
   },

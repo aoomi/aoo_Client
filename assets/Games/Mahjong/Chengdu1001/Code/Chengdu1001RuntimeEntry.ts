@@ -578,7 +578,7 @@ export class Chengdu1001RuntimeEntry implements GameRuntimeEntry {
             roomId: String(snapshot.roomId), stateVersion: snapshot.stateVersion,
             currentRound: snapshot.completedRounds, totalRounds: snapshot.totalRounds,
             endedAtText: '--', roomFinished: snapshot.roomFinished,
-            bestWinnerPlayerId: winner?.playerId,
+            bestWinnerUserId: winner?.playerId,
             players,
         };
     }

@@ -16,7 +16,7 @@ export interface ZjhRoomView {
 /** 横竖屏共享权威状态 Presenter；Prefab 只实现布局与动效，不拥有玩法状态。 */
 export class ZjhRoomPresenter {
     private snapshot: ZjhSnapshot | null = null;
-    constructor(private readonly view: ZjhRoomView, private readonly localPlayerId: number) {}
+    constructor(private readonly view: ZjhRoomView, private readonly localUserId: number) {}
     applySnapshot(incoming: ZjhSnapshot): boolean {
         const accepted = acceptZjhSnapshot(this.snapshot, incoming);
         if (accepted === this.snapshot) return false;
@@ -30,7 +30,7 @@ export class ZjhRoomPresenter {
         this.view.showSettlement(roundNo, settlement);
     }
     private render(snapshot: ZjhSnapshot): void {
-        const localSeat = Number(Object.entries(snapshot.seats).find(([, seat]) => seat.playerId === this.localPlayerId)?.[0] ?? -1);
+        const localSeat = Number(Object.entries(snapshot.seats).find(([, seat]) => seat.playerId === this.localUserId)?.[0] ?? -1);
         this.view.configureLayout(snapshot.seatLimit, localSeat);
         const ownTurn = snapshot.state === 'PLAYING' && snapshot.operatorSeat === localSeat;
         const local = snapshot.seats[localSeat];
@@ -48,8 +48,8 @@ export class ZjhRoomPresenter {
         if (snapshot.winnerSeat >= 0) this.view.showWinner(snapshot.winnerSeat);
         this.view.setActions(Object.freeze({
             canStart: snapshot.state === 'WAITING' && snapshot.viewerRole === 'SEATED'
-                && this.localPlayerId === snapshot.ownerPlayerId
-                && Object.keys(snapshot.seats).length >= snapshot.minimumPlayers,
+                && this.localUserId === snapshot.ownerPlayerId
+                && Object.keys(snapshot.seats).length >= snapshot.minimumUsers,
             canLook: ownTurn && !!local?.active && !local.looked
                 && snapshot.bettingRound > snapshot.mustBlindRounds,
             canBet: ownTurn && !!local?.active,
@@ -58,7 +58,7 @@ export class ZjhRoomPresenter {
             canCompare: ownTurn && !!local?.active && activeOpponentCount > 0
                 && snapshot.bettingRound >= snapshot.compareStartRound,
             canContinue: snapshot.state === 'ROUND_FINISHED' && snapshot.viewerRole === 'SEATED'
-                && this.localPlayerId === snapshot.ownerPlayerId,
+                && this.localUserId === snapshot.ownerPlayerId,
         }));
     }
 }

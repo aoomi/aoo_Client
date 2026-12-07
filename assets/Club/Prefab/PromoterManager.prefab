@@ -6795,7 +6795,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "lb_playerNum",
+    "_name": "lb_userNum",
     "_objFlags": 0,
     "_parent": {
       "__id__": 61

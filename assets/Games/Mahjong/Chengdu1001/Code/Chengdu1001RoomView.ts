@@ -76,7 +76,7 @@ export class Chengdu1001RoomView {
     private readonly selectedTiles = new Set<number>();
     private snapshot: Chengdu1001RoomSnapshot | null = null;
     private localSeat = -1;
-    private localPlayerId = 0;
+    private localUserId = 0;
     private tableView: Node | null = null;
 
     public constructor(private readonly actions: Chengdu1001RoomActions,
@@ -92,11 +92,11 @@ export class Chengdu1001RoomView {
         this.validateNativeTree();
     }
 
-    public render(snapshot: Chengdu1001RoomSnapshot, localPlayerId: number): void {
+    public render(snapshot: Chengdu1001RoomSnapshot, localUserId: number): void {
         this.selectedTiles.clear();
         this.snapshot = snapshot;
-        this.localPlayerId = localPlayerId;
-        this.localSeat = this.findLocalSeat(snapshot, localPlayerId);
+        this.localUserId = localUserId;
+        this.localSeat = this.findLocalSeat(snapshot, localUserId);
         this.renderSeats(snapshot);
         this.renderHand(snapshot);
         this.renderActions(snapshot);
@@ -241,7 +241,7 @@ export class Chengdu1001RoomView {
         this.tableView = table;
         this.root.addChild(table);
         table.setSiblingIndex(0);
-        if (this.snapshot) this.render(this.snapshot, this.localPlayerId);
+        if (this.snapshot) this.render(this.snapshot, this.localUserId);
     }
 
     private findButtonTemplate(node: Node | null): Node | null {
@@ -294,7 +294,7 @@ export class Chengdu1001RoomView {
     }
 
     private seatPath(seat: number, child?: string): string {
-        const base = `Players/Seat_${seat}`;
+        const base = `Users/Seat_${seat}`;
         return child ? `${base}/${child}` : base;
     }
 

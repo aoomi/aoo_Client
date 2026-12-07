@@ -9,9 +9,9 @@ const read = (relative) => fs.readFileSync(path.join(clientRoot, relative), 'utf
 
 const mainControllerPath = 'assets/Club/Code/Runtime/LegacyClubMainController.ts';
 const main = read(mainControllerPath);
-const member = read('assets/Club/Code/Runtime/LegacyClubMemberController.ts');
+const member = read('assets/Club/Code/Runtime/ClubUsersController.ts');
 const roomManagement = read('assets/Club/Code/Runtime/LegacyClubRoomManagementController.ts');
-const unionManagement = read('assets/Club/Code/Runtime/LegacyUnionManagerController.ts');
+const unionManagement = read('assets/Club/Code/Runtime/UnionMgrController.ts');
 
 const legacyMeta = JSON.parse(read('assets/Common/Atlas/Legacy.meta'));
 assert.equal(legacyMeta.userData?.isBundle, true, 'legacy atlas must be runtime-loadable as a bundle');
@@ -116,25 +116,31 @@ for (const [source, label] of [[main, 'club main'], [roomManagement, 'room manag
     assert.ok(!source.includes("forms.show('UIUnifiedPlaySelector'"), `${label} must not target the removed legacy form path`);
 }
 
-const memberListNodes = prefabNodes('assets/Club/Prefab/ClubMembers.prefab');
+const memberListNodes = prefabNodes('assets/Club/Prefab/ClubUsers.prefab');
 assert.ok(memberListNodes.some((node) => node.button && node.relativePath === 'btn_close'),
     'ClubUserList close button must exist at root btn_close');
 assert.ok(!memberListNodes.some((node) => node.button && node.relativePath === 'bottom/btn_close'),
     'ClubUserList must not be tested against the stale bottom/btn_close path');
 assert.ok(member.includes("form.find('btn_close')"),
     'ClubUserList close button must bind the actual root btn_close path');
-assert.ok(member.includes("forms.close('ui/club/ClubMembers')"),
-    'ClubMembers close button must close ClubMembers');
+assert.ok(member.includes("forms.close('ui/club/ClubUsers')"),
+    'ClubUsers close button must close ClubUsers');
 assert.ok(member.includes('control.active = this.pageType !== 0'),
     'join/exit audit rows must expose their agree/refuse controls');
 
 const unionNoneNodes = prefabNodes('assets/Club/Prefab/UnionNone.prefab');
-for (const buttonName of ['btn_create', 'btn_join']) {
+for (const buttonName of ['Btn_Close', 'Btn_Create', 'Btn_Join']) {
     assert.ok(unionNoneNodes.some((node) => node.button && node.relativePath === buttonName),
         `UIUnionNone ${buttonName} button must exist at root`);
 }
 assert.ok(main.includes("if (path === 'ui/club/UIUnionNone') this.bindUnionNone(form);"),
     'UIUnionNone must install create/join entry bindings during form creation');
+for (const staleName of ['btn_close', 'btn_create', 'btn_join']) {
+    assert.ok(!main.includes(`findDescendant(form.node, '${staleName}')`),
+        `UIUnionNone must not retain stale ${staleName} paths`);
+}
+assert.ok(main.includes("onPointerClose(this.findDescendant(form.node, 'Btn_Close'), 'ui/club/UIUnionNone')"),
+    'UIUnionNone close must use the pointer-continuation-safe form close');
 assert.ok(main.includes("forms.show('ui/club/UIUnionCreate', {"),
     'UIUnionNone create button must open the official UnionCreate form with current club context');
 assert.ok(main.includes("forms.show('ui/club/UIJoinUnion', this.clubId())"),
@@ -151,7 +157,7 @@ const validToggleSprites = [
 for (const prefab of [
     'assets/Club/Prefab/ClubHuanPi.prefab',
     'assets/Club/Prefab/UnionManager.prefab',
-    'assets/Club/Prefab/ClubAllianceManager.prefab',
+    'assets/Club/Prefab/UnionMgr.prefab',
 ]) {
     const content = read(prefab);
     for (const uuid of invalidToggleSprites) {

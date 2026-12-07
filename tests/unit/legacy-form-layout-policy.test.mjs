@@ -137,15 +137,15 @@ test('authored Profile preserves the complete serialized layout tree', () => {
     manager.destroy();
 });
 
-test('real LegacyFormManager owns the exact UIYaoQing NumKey context key and unregisters it', () => {
+test('real LegacyFormManager owns the current UIUnionYaoQing NumKey context key and unregisters it', () => {
     const types = loadManager();
     const ui = new types.Node('UI'); ui.addComponent(types.UITransform).setContentSize(1280, 720);
     const manager = new types.LegacyFormManager(ui);
     const expected = { mode: 'invite-player' };
-    const dispose = manager.registerNumericNumKeyContext('UIYaoQing', 'EditBox', () => expected);
-    assert.equal(manager.numericContexts.get('UIYaoQing/EditBox')(), expected);
+    const dispose = manager.registerNumericNumKeyContext('UIUnionYaoQing', 'EditBox', () => expected);
+    assert.equal(manager.numericContexts.get('UIUnionYaoQing/EditBox')(), expected);
     dispose();
-    assert.equal(manager.numericContexts.has('UIYaoQing/EditBox'), false);
+    assert.equal(manager.numericContexts.has('UIUnionYaoQing/EditBox'), false);
 });
 
 test('authored Remark preserves the complete serialized layout tree', () => {

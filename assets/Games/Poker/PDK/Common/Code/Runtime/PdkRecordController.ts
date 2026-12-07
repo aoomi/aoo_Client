@@ -79,7 +79,7 @@ export class PdkRecordController {
         const payload = Object.keys(this.terminalPayload).length > 0 ? this.terminalPayload : cachedRoomEnd;
         const nestedRecord = this.record(payload.record);
         const record = Object.keys(nestedRecord).length > 0 ? nestedRecord : payload;
-        const playersByPos = this.runtime.getRoomPosManager().GetRoomAllPlayerInfo() ?? {};
+        const playersByPos = this.runtime.getRoomPosManager().GetRoomAllUserInfo() ?? {};
         const players = Object.keys(playersByPos).map((key) => playersByPos[key]).sort((a, b) => Number(a.pos) - Number(b.pos));
         const infos = Array.isArray(record.recordPosInfosList) ? record.recordPosInfosList : [];
         const maxPoint = infos.reduce((max: number, item: any) => Math.max(max, Number(item?.point ?? 0)), Number.NEGATIVE_INFINITY);
@@ -89,22 +89,22 @@ export class PdkRecordController {
         this.active('BottomBar/NormalActions', true);
         this.active('BottomBar/FinishedActions', false);
         const bestIndex = infos.findIndex((item: any) => Number(item?.point ?? 0) === maxPoint);
-        const bestPlayer = bestIndex >= 0 ? players[bestIndex] : undefined;
+        const bestUser = bestIndex >= 0 ? players[bestIndex] : undefined;
         const bestHead = this.node('BestWinnerPanel/BestWinnerHead');
-        if (bestHead) bestHead.active = Boolean(bestPlayer);
-        if (bestHead && bestPlayer) void this.renderPlayerHead(bestHead, bestPlayer, '大赢家');
+        if (bestHead) bestHead.active = Boolean(bestUser);
+        if (bestHead && bestUser) void this.renderUserHead(bestHead, bestUser, '大赢家');
         this.text('BestWinnerPanel/BestWinnerScoreLabel', Number.isFinite(maxPoint)
             ? (maxPoint > 0 ? `+${maxPoint}` : String(maxPoint)) : '');
         // FinalSettlement is only opened after the authority marks the match finished.
         // Every seated player may vote for an in-place rematch, regardless of room origin.
         this.active('BottomBar/NormalActions/Btn_Continue', true);
         this.text('BottomBar/NormalActions/Btn_Continue/ContinueLabel', '继续游戏');
-        const content = this.node('PlayerList/PlayerListView/PlayerListContent');
-        const template = this.node('PlayerList/PlayerListView/PlayerListContent/PlayerItemTemplate');
+        const content = this.node('UserList/UserListView/UserListContent');
+        const template = this.node('UserList/UserListView/UserListContent/UserItemTemplate');
         const itemAt = (index: number): Node | null => {
             if (!content || !template) return null;
             if (index === 0) return template;
-            const name = `PlayerItem${index + 1}`;
+            const name = `UserItem${index + 1}`;
             let item = content.getChildByName(name);
             if (!item) {
                 item = instantiate(template);
@@ -123,7 +123,7 @@ export class PdkRecordController {
             const point = Number(info.point ?? 0);
             const headMount = item?.getChildByName('Head');
             if (!headMount) throw new Error(`BigSettlement 玩家条目缺少 Head 挂点: ${index}`);
-            void this.renderPlayerHead(headMount, player, `玩家列表${index}`);
+            void this.renderUserHead(headMount, player, `玩家列表${index}`);
             this.text(`${root}/Statistics/WinCount/WinCountLabel`, String(info.winCount ?? 0));
             this.text(`${root}/Statistics/LoseCount/LoseCountLabel`, String(info.loseCount ?? 0));
             this.active(`${root}/TotalScore/TotalWinScoreLabel`, point > 0);
@@ -134,7 +134,7 @@ export class PdkRecordController {
     }
 
     /** 大结算与小结算共用 CommonHead/List，禁止再维护独立头像遮罩和地址加载链路。 */
-    private async renderPlayerHead(mount: Node, player: Record<string, unknown>, source: string): Promise<void> {
+    private async renderUserHead(mount: Node, player: Record<string, unknown>, source: string): Promise<void> {
         const headPort = this.commonHeadPort;
         if (!headPort) throw new Error('COMMON_ROOM_HEAD_PORT_REQUIRED');
         if (!mount.isValid) return;
@@ -149,9 +149,9 @@ export class PdkRecordController {
             : 1;
         head.setScale(new Vec3(scale, scale, 1));
         head.setPosition(-listVariant.position.x * scale, -listVariant.position.y * scale, 0);
-        this.textAt(head, 'List/Lb_PlayerName', String(player.name ?? player.nickName ?? ''));
+        this.textAt(head, 'List/Lb_UserName', String(player.name ?? player.nickName ?? ''));
         this.activeAt(head, 'List/Icon_Banker', Number(player.pid) === Number(this.runtime.getRoom().GetRoomProperty('ownerID')));
-        await mounted.controller.showPlayerAvatar(Number(player.pid ?? 0), String(player.headImageUrl ?? ''));
+        await mounted.controller.showUserAvatar(Number(player.pid ?? 0), String(player.headImageUrl ?? ''));
         console.info('[PDK BigSettlement head]', {
             roomId: Number(this.runtime.getRoomManager().GetEnterRoomID()),
             playerId: Number(player.pid ?? 0), source,
@@ -168,7 +168,7 @@ export class PdkRecordController {
             if (!this.rematchOperationId) this.rematchOperationId = new GameRequestIdentity('pdk-rematch', roomId).next();
             console.info('[PDK BigSettlement rematch]', {
                 roomId,
-                playerId: this.runtime.getPlayerId(),
+                playerId: this.runtime.getUserId(),
                 operationId: this.rematchOperationId,
             });
             await this.runtime.action('rematch', 'common.room.rematch_req', {

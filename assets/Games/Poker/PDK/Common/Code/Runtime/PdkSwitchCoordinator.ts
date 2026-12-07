@@ -92,7 +92,7 @@ export class PdkSwitchCoordinator {
         const runtime = this.runtime;
         console.info('[DealQuality] action confirmed', {
             roomId: Number(runtime?.getRoomManager().GetEnterRoomID() ?? 0),
-            playerId: runtime?.getPlayerId() ?? 0,
+            playerId: runtime?.getUserId() ?? 0,
         });
         void this.showMessage('OK了');
         this.forms.closeAfterPointer(DEAL_QUALITY_FORM);
@@ -188,7 +188,7 @@ export class PdkSwitchCoordinator {
         return slots.map(slot => {
             const index = indexes[slot];
             if (!Number.isInteger(index)) throw new Error(`PDK_COMMON_SEAT_LAYOUT_UNSUPPORTED:${slot}`);
-            const head = root.getChildByName('Players')
+            const head = root.getChildByName('Users')
                 ?.getChildByName(`Seat_${index}`)?.getChildByName('Head');
             if (!head?.isValid) throw new Error(`PDK_COMMON_SEAT_LAYOUT_HEAD_MISSING:${index}`);
             const position = rootTransform.convertToNodeSpaceAR(head.worldPosition);
@@ -593,7 +593,7 @@ export class PdkSwitchCoordinator {
             console.info('[PdkRoomEntry] authority-connected', {
                 roomId, playerId: Number(this.account.accountId ?? this.playerId), gameCode,
             });
-            const authorityPlayerId = Number(this.account.accountId ?? this.playerId);
+            const authorityUserId = Number(this.account.accountId ?? this.playerId);
             let roomLayersPending: Promise<void> | null = null;
             let controllersReady = false;
             const runtime = new PdkRuntime(gameClient, {
@@ -602,7 +602,7 @@ export class PdkSwitchCoordinator {
                 // identity; the adapter gate above is the only path that can
                 // reach this cast.
                 gameCode: gameCode as PdkBusinessCode,
-                playerId: Number.isSafeInteger(authorityPlayerId) && authorityPlayerId > 0 ? authorityPlayerId : this.playerId,
+                playerId: Number.isSafeInteger(authorityUserId) && authorityUserId > 0 ? authorityUserId : this.playerId,
                 isActualGameScene: () => this.inGame,
                 // The migrated runtime can announce room readiness from its
                 // constructor path. Do not show cached forms until their new
@@ -1300,9 +1300,9 @@ export class PdkSwitchCoordinator {
     private async openCardSelection(targetSeat: number): Promise<void> {
         const runtime = this.runtime;
         if (!runtime || !this.inGame) return;
-        const player = runtime.getRoomPosManager().GetPlayerInfoByPos(targetSeat) as Record<string, unknown> | undefined;
-        const targetPlayerId = Number(player?.pid ?? 0);
-        if (!Number.isSafeInteger(targetPlayerId) || targetPlayerId <= 0) {
+        const player = runtime.getRoomPosManager().GetUserInfoByPos(targetSeat) as Record<string, unknown> | undefined;
+        const targetUserId = Number(player?.pid ?? 0);
+        if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0) {
             await this.showMessage('该座位当前没有玩家');
             return;
         }
@@ -1327,7 +1327,7 @@ export class PdkSwitchCoordinator {
             .filter(([seat]) => seat !== targetSeat)
             .flatMap(([, cards]) => cards);
         await this.forms.show(POKER_CARD_SELECTION_FORM, {
-            gameCode: runtime.getGameCode(), targetPlayerId, targetSeat,
+            gameCode: runtime.getGameCode(), targetUserId, targetSeat,
             // PDK 属于整局一次发完类，因此不显示 CurrentRound / NextRound。
             dealFlow: 'DEAL_ONCE', deckCards: deckCards.map(Number), handLimit,
             selectedCards, unavailableCards,
@@ -1337,23 +1337,23 @@ export class PdkSwitchCoordinator {
     private async openDealQuality(targetSeat: number): Promise<void> {
         const runtime = this.runtime;
         if (!runtime || !this.inGame) return;
-        const player = runtime.getRoomPosManager().GetPlayerInfoByPos(targetSeat) as Record<string, unknown> | undefined;
-        const targetPlayerId = Number(player?.pid ?? 0);
-        if (!Number.isSafeInteger(targetPlayerId) || targetPlayerId <= 0) {
+        const player = runtime.getRoomPosManager().GetUserInfoByPos(targetSeat) as Record<string, unknown> | undefined;
+        const targetUserId = Number(player?.pid ?? 0);
+        if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0) {
             await this.showMessage('该座位当前没有玩家');
             return;
         }
         console.info('[DealQuality] opening', {
             roomId: Number(runtime.getRoomManager().GetEnterRoomID()),
-            playerId: targetPlayerId,
+            playerId: targetUserId,
             targetSeat,
         });
         try {
-            await this.forms.show(DEAL_QUALITY_FORM, { targetPlayerId, targetSeat });
+            await this.forms.show(DEAL_QUALITY_FORM, { targetUserId, targetSeat });
         } catch (error: unknown) {
             console.error('[DealQuality] open failed', {
                 roomId: Number(runtime.getRoomManager().GetEnterRoomID()),
-                playerId: targetPlayerId,
+                playerId: targetUserId,
                 targetSeat,
                 error,
             });
@@ -1420,14 +1420,14 @@ export class PdkSwitchCoordinator {
         this.cardSelectionSubmitPending = true;
         const roomId = Number(runtime.getRoomManager().GetEnterRoomID());
         console.info('[PokerCardSelection] submit', {
-            roomId, gameCode: detail.gameCode, targetPlayerId: detail.targetPlayerId,
+            roomId, gameCode: detail.gameCode, targetUserId: detail.targetUserId,
             targetSeat: detail.targetSeat, dealStage: detail.dealStage, cardCount: detail.cards.length,
         });
         try {
             await runtime.action(`cardSelection:${detail.targetSeat}`, `poker.${runtime.getGameCode()}.dispatch`, {
                 action: 'selectCards',
                 payload: {
-                    roomId, targetPlayerId: detail.targetPlayerId, targetSeat: detail.targetSeat,
+                    roomId, targetUserId: detail.targetUserId, targetSeat: detail.targetSeat,
                     dealStage: detail.dealStage,
                     // Confirm submits the complete local selection once. REPLACE
                     // keeps repeated confirmations idempotent and supports clearing.
@@ -1439,7 +1439,7 @@ export class PdkSwitchCoordinator {
             await this.showMessage('OK了');
         } catch (error: unknown) {
             console.error('[PokerCardSelection] submit failed', {
-                roomId, targetPlayerId: detail.targetPlayerId, targetSeat: detail.targetSeat, error,
+                roomId, targetUserId: detail.targetUserId, targetSeat: detail.targetSeat, error,
             });
             await this.showMessage(error instanceof Error ? error.message : '选牌设置失败');
         } finally {

@@ -939,7 +939,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerList",
+    "_name": "UserList",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -1017,7 +1017,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerItem_1",
+    "_name": "UserItem_1",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -1546,7 +1546,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerItem_2",
+    "_name": "UserItem_2",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -2075,7 +2075,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerItem_3",
+    "_name": "UserItem_3",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -2604,7 +2604,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerItem_4",
+    "_name": "UserItem_4",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -3133,7 +3133,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerItem_5",
+    "_name": "UserItem_5",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -3662,7 +3662,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerItem_6",
+    "_name": "UserItem_6",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -4191,7 +4191,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerItem_7",
+    "_name": "UserItem_7",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -4720,7 +4720,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerItem_8",
+    "_name": "UserItem_8",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -5249,7 +5249,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerItem_9",
+    "_name": "UserItem_9",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -5778,7 +5778,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerItem_10",
+    "_name": "UserItem_10",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {

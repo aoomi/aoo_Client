@@ -5,7 +5,7 @@ import { LegacyPrefabRenderer } from '../../../Common/Code/Runtime/ui/LegacyPref
 import { settlementBundlePreloader } from '../../../Games/Common/Code/Settlement/SettlementBundlePreloader';
 import type { ClubTopBarPort } from './ClubTopBarPort';
 
-interface RecordPlayer { pid?: number; name?: string; }
+interface RecordUser { pid?: number; name?: string; }
 interface SetRoomRecord { setID?: number; endTime?: number; playbackCode?: number; dataJsonRes?: string | Record<string, unknown>; }
 interface SetRoomRecordResponse { pSetRoomRecords?: SetRoomRecord[]; }
 
@@ -15,7 +15,7 @@ export class LegacyRecordAllResultController {
     private form: LegacyForm | null = null;
     private roomId = 0;
     private roomKey = '';
-    private players: RecordPlayer[] = [];
+    private players: RecordUser[] = [];
     private records: SetRoomRecord[] = [];
     private page = 1;
     private epoch = 0;
@@ -37,7 +37,7 @@ export class LegacyRecordAllResultController {
             lifecycle: {
                 onCreate: (form) => this.bind(form),
                 onShow: (form, roomId, players, _gameType, _unionId, roomKey, defaultPage) => {
-                    void this.show(form, Number(roomId ?? 0), Array.isArray(players) ? players as RecordPlayer[] : [],
+                    void this.show(form, Number(roomId ?? 0), Array.isArray(players) ? players as RecordUser[] : [],
                         String(roomKey ?? ''), Number(defaultPage ?? 1));
                 },
                 onClose: () => {
@@ -58,7 +58,7 @@ export class LegacyRecordAllResultController {
         this.click(form.find('btn_share'), () => this.shareReplay());
     }
 
-    private async show(form: LegacyForm, roomId: number, players: RecordPlayer[], roomKey: string, page: number): Promise<void> {
+    private async show(form: LegacyForm, roomId: number, players: RecordUser[], roomKey: string, page: number): Promise<void> {
         this.form = form;
         this.roomId = roomId;
         this.roomKey = roomKey;
@@ -66,7 +66,7 @@ export class LegacyRecordAllResultController {
         this.records = [];
         this.page = Math.max(1, page);
         const requestEpoch = ++this.epoch;
-        this.clearPlayers(form);
+        this.clearUsers(form);
         this.header(form, null);
         await this.top.push('UILobbyRecordResult');
         try {
@@ -88,9 +88,9 @@ export class LegacyRecordAllResultController {
         const renderEpoch = ++this.renderEpoch;
         const data = this.json(record.dataJsonRes);
         const results = Array.isArray(data.posResultList) ? data.posResultList as Array<Record<string, unknown>> : [];
-        this.clearPlayers(form);
+        this.clearUsers(form);
         if (this.form !== form || renderEpoch !== this.renderEpoch) return;
-        const container = form.find('PokerScrollView/view/PokerPlayers');
+        const container = form.find('PokerScrollView/view/PokerUsers');
         if (!container) return;
         for (const [index, result] of results.entries()) {
             if (this.form !== form || renderEpoch !== this.renderEpoch) return;
@@ -102,21 +102,21 @@ export class LegacyRecordAllResultController {
                 container,
             );
             if (this.form !== form || renderEpoch !== this.renderEpoch) { child.destroy(); return; }
-            this.renderPlayer(child, result, index);
+            this.renderUser(child, result, index);
         }
         if (Layout) container.getComponent(Layout)?.updateLayout();
         this.header(form, record);
     }
 
-    private renderPlayer(node: Node, result: Record<string, unknown>, index: number): void {
+    private renderUser(node: Node, result: Record<string, unknown>, index: number): void {
         const revision = this.renderEpoch;
-        this.applyPlayer(node, result, index);
+        this.applyUser(node, result, index);
         director.once(Director.EVENT_AFTER_UPDATE, () => {
-            if (node.isValid && revision === this.renderEpoch) this.applyPlayer(node, result, index);
+            if (node.isValid && revision === this.renderEpoch) this.applyUser(node, result, index);
         });
     }
 
-    private applyPlayer(node: Node, result: Record<string, unknown>, index: number): void {
+    private applyUser(node: Node, result: Record<string, unknown>, index: number): void {
         const pid = Number(result.pid ?? 0);
         const player = this.players.find((item) => Number(item.pid ?? 0) === pid);
         const point = Number(result.point ?? 0);
@@ -217,13 +217,13 @@ export class LegacyRecordAllResultController {
         });
     }
 
-    private clearPlayers(form: LegacyForm): void {
-        for (const path of ['PokerScrollView/view/PokerPlayers', 'MJPlayers', 'VerticalScrollView/view/players']) {
+    private clearUsers(form: LegacyForm): void {
+        for (const path of ['PokerScrollView/view/PokerUsers', 'MJUsers', 'VerticalScrollView/view/players']) {
             const node = form.find(path);
             if (node) for (const child of [...node.children]) child.destroy();
         }
         this.active(form.node, 'PokerScrollView', true);
-        this.active(form.node, 'MJPlayers', false);
+        this.active(form.node, 'MJUsers', false);
         this.active(form.node, 'VerticalScrollView', false);
     }
 

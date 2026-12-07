@@ -2578,7 +2578,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "lb_upPlayerName",
+    "_name": "lb_upUserName",
     "_objFlags": 0,
     "_parent": {
       "__id__": 49

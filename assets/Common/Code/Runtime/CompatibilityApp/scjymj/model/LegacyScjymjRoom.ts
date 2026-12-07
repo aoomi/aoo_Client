@@ -277,31 +277,31 @@ export class LegacyScjymjRoom {
 
 
 	//获取玩家setPos对象
-  public GetClientPlayerSetPos() {
+  public GetClientUserSetPos() {
 
 		let pos = this.SCJYMJRoomPosMgr.GetClientPos();
 		if (pos < 0) {
-			this.ErrLog("GetClientPlayerSetPos not enter room");
+			this.ErrLog("GetClientUserSetPos not enter room");
 			return
 		}
 		let setPos = this.SCJYMJRoomSet.GetSetPosByPos(pos);
 		if (!setPos) {
-			this.ErrLog("GetClientPlayerSetPos(%s) not find setPos", pos);
+			this.ErrLog("GetClientUserSetPos(%s) not find setPos", pos);
 			return
 		}
 		return setPos
   }
 
 	//获取客户端玩家信息
-  public GetClientPlayerInfo() {
+  public GetClientUserInfo() {
 		let pos = this.SCJYMJRoomPosMgr.GetClientPos();
 		if (pos < 0) {
-			this.ErrLog("GetClientPlayerInfo not enter room");
+			this.ErrLog("GetClientUserInfo not enter room");
 			return
 		}
-		let playerInfo = this.SCJYMJRoomPosMgr.GetPlayerInfoByPos(pos);
+		let playerInfo = this.SCJYMJRoomPosMgr.GetUserInfoByPos(pos);
 		if (!playerInfo) {
-			this.ErrLog("GetClientPlayerInfo(%s) not find playerInfo", pos);
+			this.ErrLog("GetClientUserInfo(%s) not find playerInfo", pos);
 			return
 		}
 		return playerInfo

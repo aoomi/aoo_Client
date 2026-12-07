@@ -2,10 +2,10 @@ import { Button, EditBox, Label, Layout, Node, ScrollView, Toggle, instantiate }
 import { ProtocolClient } from '../../../Common/Code/Runtime/network/ProtocolClient';
 import { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
 import { setClubDynamicLabel } from './ClubDynamicLabel';
-import { ScrollEvents } from '../../../Common/Code/UI/UnifiedScroll';
+import { InfiniteScrollTrigger } from '../../../Common/Code/UI/InfiniteScrollTrigger';
 import type { RoomHistoryPage, RoomLifecycleGateway } from '../../../Common/Code/Runtime/room/RoomLifecycleGateway';
 
-interface ClubRecordPlayer {
+interface ClubRecordUser {
     pid?: number;
     name?: string;
     point?: number;
@@ -26,7 +26,7 @@ interface ClubRecordInfo {
     unionId?: number;
     roomSportsConsume?: number;
     isViewed?: boolean;
-    playerList?: string | ClubRecordPlayer[];
+    playerList?: string | ClubRecordUser[];
 }
 
 interface RecordResponse {
@@ -87,7 +87,7 @@ export class LegacyClubRecordListController {
         this.active(form, 'page', false);
         this.active(form, 'pageGo', false);
         const scroll = form.find('mark')?.getComponent(ScrollView);
-        if (scroll) ScrollEvents.onBottom(scroll, () => {
+        if (scroll) InfiniteScrollTrigger.bind(scroll, () => {
             if (!this.loading && this.page < this.pageTotal) { this.page += 1; void this.load(false, undefined, true); }
         });
         this.click(form.find('top/btn_list/btn_all'), () => void this.selectType(6));
@@ -165,12 +165,15 @@ export class LegacyClubRecordListController {
             } : null;
             if (!this.form || this.form !== form || requestEpoch !== this.epoch) return;
             if (summary) this.renderSummary(form, summary);
-            this.pageTotal = query ? 1 : Math.max(1, Number(summary?.pageNumTotal ?? this.pageTotal));
+            this.pageTotal = query ? 1 : history.hasMore
+                ? Math.max(this.pageTotal, this.page + 1)
+                : this.page;
             if (!query && history.hasMore) this.historyCursors.set(this.page + 1, Number(history.nextBeforeRoomId ?? 0));
             if (!append) this.clearRows();
             for (const record of records) this.addRecord(form, record);
         } catch (error: unknown) {
             if (requestEpoch === this.epoch) {
+                if (append && this.page > 1) this.page -= 1;
                 await this.forms.show('UIMessage_Drift', null, null,
                     error instanceof Error ? error.message : '战绩加载失败，请稍后重试');
             }
@@ -228,12 +231,12 @@ export class LegacyClubRecordListController {
         if (viewed) this.setToggleChecked(viewed, Boolean(record.isViewed));
         this.toggle(this.find(row, 'isCheckToggle'), () => void this.updateViewed(row));
         this.click(this.find(row, 'btn_record_info'), () => this.openDetail(row));
-        this.renderPlayers(row, this.players(record.playerList));
+        this.renderUsers(row, this.players(record.playerList));
         layout.addChild(row);
         if (Layout) layout.getComponent(Layout)?.updateLayout();
     }
 
-    private renderPlayers(row: Node, players: ClubRecordPlayer[]): void {
+    private renderUsers(row: Node, players: ClubRecordUser[]): void {
         const layout = this.find(row, 'user_layout');
         const demo = this.find(row, 'userDemo');
         if (!layout || !demo) return;
@@ -356,12 +359,12 @@ export class LegacyClubRecordListController {
         this.rowRecords.clear();
     }
 
-    private players(value: ClubRecordInfo['playerList']): ClubRecordPlayer[] {
+    private players(value: ClubRecordInfo['playerList']): ClubRecordUser[] {
         if (Array.isArray(value)) return value;
         if (!value) return [];
         try {
             const parsed = JSON.parse(value) as unknown;
-            return Array.isArray(parsed) ? parsed as ClubRecordPlayer[] : [];
+            return Array.isArray(parsed) ? parsed as ClubRecordUser[] : [];
         } catch {
             return [];
         }

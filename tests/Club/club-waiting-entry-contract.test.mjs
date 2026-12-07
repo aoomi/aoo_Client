@@ -10,7 +10,7 @@ const protocol = read('assets/Common/Code/Runtime/network/ProtocolClient.ts');
 const router = read('assets/Login/Code/Navigation/SceneRouter.ts');
 
 test('only explicitly selected Liangshan PDK uses waiting entry', () => {
-    assert.match(club, /isWaitingEntry[\s\S]{0,500}gameFilterKey\(room\) === 'liangshan2006'/,
+    assert.match(club, /isWaitingEntry[\s\S]{0,500}gameFilterKey\(room\) === 'liangshan2003'/,
         '精简的当前房间包必须通过亲友圈模板恢复凉山跑得快身份');
     assert.doesNotMatch(club, /=== 'CD201'[\s\S]{0,120}waitingEntry/);
     assert.doesNotMatch(club, /=== 'NJ201'[\s\S]{0,120}waitingEntry/);
@@ -26,7 +26,7 @@ test('waiting entry stays in club until full or a second tap', () => {
     assert.match(lobby, /roomDetails\(waitingRoomId\)[\s\S]{0,300}mainNode\.emit\('legacy-club-show-current-room'/,
         '等待玩法坐下成功后必须留在亲友圈并显示当前座位提示层');
     assert.match(club, /mainNode\.on\('legacy-club-show-current-room'/,
-        'ClubMain 必须接收等待房间数据并打开内嵌 RoomDetails');
+        'ClubMain 必须接收等待房间数据并打开内嵌 ClubWaitRoom');
     assert.match(club, /mergeCurrentWaitingRoom\(room\)[\s\S]{0,100}openCurrentRoomDetails\(room\)/,
         '占座成功后必须立即把玩家座位投影到桌面，不能等下一次轮询');
     assert.match(lobby, /client\.on\('club\.waiting_room_ready'[\s\S]{0,240}queueWaitingRoomReady\(roomId\)/,
@@ -64,7 +64,7 @@ test('ordinary re-entry resumes the current account seat before attempting anoth
 });
 
 test('refresh keeps a non-full Liangshan PDK waiting room in ClubMain', () => {
-    assert.match(router, /gameName\?\.trim\(\)\.toLowerCase\(\) === 'liangshan2006'/);
+    assert.match(router, /gameName\?\.trim\(\)\.toLowerCase\(\) === 'liangshan2003'/);
     assert.match(router, /waitingFull !== true[\s\S]{0,120}state !== 'PLAYING'/);
     assert.match(router, /restoreLastClubBeforeShow: true[\s\S]{0,160}skipRoomRecovery: true[\s\S]{0,400}waiting-club-room-held/);
     const waitingBlock = router.slice(router.indexOf('if (activeRoom && waitingClubRoom)'));

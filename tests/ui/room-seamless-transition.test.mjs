@@ -61,7 +61,8 @@ test('startup and navigation progress keep moving until the target frame is read
 test('silent transitions still reveal their error cover on failure', () => {
     const coordinator = fs.readFileSync(path.join(root, 'assets/Common/Code/Runtime/ui/PresentationTransitionCoordinator.ts'), 'utf8');
     assert.match(coordinator, /if \(options\.showDuringProgress !== false && !silentHandoff && !initialPresentationVisible\) \{/);
-    assert.match(coordinator, /const silentHandoff = \[\.\.\.this\.records\.values\(\)\]/);
+    assert.match(coordinator, /const silentHandoff = Array\.from\(this\.records\.values\(\)\)/);
+    assert.match(coordinator, /Array\.from\(this\.records\.values\(\)\)\.some\(record => record\.options\.retainCurrentFrame\)/);
     const failureStart = coordinator.lastIndexOf('public fail(');
     const failure = coordinator.slice(failureStart, coordinator.indexOf('public cancel(', failureStart));
     assert.match(failure, /record\.visible = true/);

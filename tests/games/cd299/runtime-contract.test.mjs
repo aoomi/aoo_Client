@@ -288,7 +288,7 @@ test('CD299 landscape uses the same dynamic CommonHead framework as PDK', async 
     assert.match(view, /controller\.showReady\(false\)/);
     assert.match(view, /TOUCH_MOVE/);
     assert.match(view, /convertToNodeSpaceAR/);
-    assert.match(view, /Players\/Seat_\$\{index\}/);
+    assert.match(view, /Users\/Seat_\$\{index\}/);
 });
 
 test('CD299 deal and add-card animation keeps the XQP cadence and flight geometry', async () => {

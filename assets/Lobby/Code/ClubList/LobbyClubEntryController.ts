@@ -8,7 +8,6 @@ import { LobbyClubListController } from './LobbyClubListController';
 import { LobbyClubListGateway, type LobbyClubSummary } from './LobbyClubListGateway';
 import { hostRouteStore } from '../../../Common/Code/Runtime/navigation/HostRouteStore';
 import { HallRoomGateway } from '../HallRoomGateway';
-import type { NumKeyAvatarResource } from '../../../Common/Code/Runtime/ui/NumKeyService';
 
 interface ClubDetail extends LobbyClubSummary {
     roomCard?: number;
@@ -36,11 +35,16 @@ export class LobbyClubEntryController {
         private readonly playerId: number,
         private readonly playerName: string,
         private readonly accountId: string,
-        private readonly avatarResource: (assetId: number) => NumKeyAvatarResource | null,
     ) {}
 
     public install(): void {
         new LegacyJoinClubController(this.forms, this.client).install();
+        // ClubMain is the first large, domain-owned surface reached from the
+        // lobby. Warm its default skin as soon as the entry controller exists,
+        // before the broad idle catalog warmup can occupy the mobile decoder.
+        // LegacyFormManager deduplicates this request with a foreground show(),
+        // so an early tap joins the same load instead of starting a second one.
+        void this.forms.preload('ui/club/ClubMain').catch(() => undefined);
         this.disposers.push(this.client.on('SClub_Join', body => { void this.handleJoinNotification(body); }));
         const openCreate = (): void => { void this.openCreate(); };
         this.mainNode.on('legacy-open-club-create', openCreate);
@@ -50,7 +54,7 @@ export class LobbyClubEntryController {
         this.mainController = new LegacyClubMainController(
             this.forms, this.client, this.hallRoomGateway, this.mainNode, this.top, this.playerId, this.playerName,
             () => hostRouteStore.save(this.accountId, { name: 'lobby' }),
-            this.avatarResource,
+            Number(this.accountId),
         );
         this.mainController.install();
         this.forms.register('UILobbyClubList', {

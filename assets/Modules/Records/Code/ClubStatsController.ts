@@ -2,9 +2,9 @@ import { Button, EditBox, Label, Layout, Node, instantiate } from 'cc';
 import type { ProtocolClient } from '../../../Common/Code/Runtime/network/ProtocolClient';
 import type { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
 
-interface StatsPlayer { pid?: number; name?: string }
+interface StatsUser { pid?: number; name?: string }
 interface StatsRow {
-    player?: StatsPlayer; size?: number; winner?: number; point?: number; clubCent?: number;
+    player?: StatsUser; size?: number; winner?: number; point?: number; clubCent?: number;
     roomCard?: number; roomCardSize?: number;
 }
 interface StatsPage { totalPageNum?: number; clubPlayerRoomAloneLogBOS?: StatsRow[] }

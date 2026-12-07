@@ -9,7 +9,7 @@ const commonRoot = join(clientRoot, 'assets/Games/Common/Prefab');
 const pdkCommonRoom = join(clientRoot, 'assets/Games/Poker/PDK/Common/Prefab/PDK_CommonRoom.prefab');
 
 const publicPrefabs = [
-  'AutoPlay', 'ChatPanel', 'DissolveRoom', 'InviteOnlinePlayers',
+  'AutoPlay', 'ChatPanel', 'DissolveRoom', 'InviteOnlineUsers',
   'MagicPanel', 'VoiceRecordingPanel', 'gps',
 ];
 

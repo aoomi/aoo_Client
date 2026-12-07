@@ -250,7 +250,7 @@ export class ZjhGameRuntimeEntry implements GameRuntimeEntry {
         if (!root?.isValid) return;
         this.setLabel(root, 'Score/Top/RoomID', `房号 ${this.roomId}`);
         this.setLabel(root, 'Score/Top/Time', `第 ${roundNo} 局`);
-        const content = this.require(root, 'Score/Players/View/Content');
+        const content = this.require(root, 'Score/Users/View/Content');
         const template = this.require(content, 'Clone');
         this.resetClones(content, template);
         [...this.cumulativeScores.entries()].forEach(([playerId, score], index) => {
@@ -265,7 +265,7 @@ export class ZjhGameRuntimeEntry implements GameRuntimeEntry {
     private renderSmallSettlement(root: Node, roundNo: number, settlement: Readonly<ZjhSettlementResult>): void {
         this.setLabel(root, 'Small/Top/RoomID', `房号 ${this.roomId}`);
         this.setLabel(root, 'Small/Top/Time', `第 ${roundNo} 局`);
-        const content = this.require(root, 'Small/Players/View/Content');
+        const content = this.require(root, 'Small/Users/View/Content');
         const template = this.require(content, 'Clone');
         this.resetClones(content, template);
         settlement.entries.forEach((entry, index) => {
@@ -297,14 +297,14 @@ export class ZjhGameRuntimeEntry implements GameRuntimeEntry {
         this.setLabel(root, 'FinalSettlementPanel/TopBar/RoomIdLabel', `房号 ${this.roomId}`);
         this.setLabel(root, 'FinalSettlementPanel/TopBar/RoundCountLabel', `共 ${roundNo} 局`);
         const entries = settlement.cumulativeEntries ?? settlement.entries;
-        const content = this.require(root, 'FinalSettlementPanel/PlayerList/PlayerListView/PlayerListContent');
-        const template = this.require(content, 'PlayerItemTemplate');
+        const content = this.require(root, 'FinalSettlementPanel/UserList/UserListView/UserListContent');
+        const template = this.require(content, 'UserItemTemplate');
         this.resetClones(content, template);
         entries.forEach((entry, index) => {
             const row = index === 0 ? template : instantiate(template);
             if (index > 0) content.addChild(row);
             row.active = true;
-            this.setLabel(row, 'Head/NickNameBackground/PlayerNameLabel', `玩家 ${entry.playerId}`);
+            this.setLabel(row, 'Head/NickNameBackground/UserNameLabel', `玩家 ${entry.playerId}`);
             this.setScore(row, 'TotalScore/TotalWinScoreLabel', 'TotalScore/TotalLoseScoreLabel', entry.scoreDelta);
         });
         for (const path of ['FinalSettlementPanel/BottomBar/NormalActions/Btn_ReturnLobby',

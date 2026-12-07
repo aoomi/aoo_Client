@@ -38,7 +38,7 @@ test('2 3 and 4 player layouts keep standard slots while 5 through 10 use indexe
 
 test('vacancy clears public identity and transient state before occupied render', () => {
     assert.match(head, /renderPublicSeat/);
-    assert.match(head, /this\.showGamePlayer\(player\.occupied\)/);
+    assert.match(head, /this\.showGameUser\(player\.occupied\)/);
     assert.match(head, /if \(!player\.occupied\) return/);
     assert.match(head, /label\.string = ''/);
     assert.match(head, /this\.hideTransientEffects\(\)/);
@@ -104,7 +104,7 @@ test('family ports resolve only after gameplay commit so live room state reaches
 
 test('PDK seat layout reads live instantiated Head nodes instead of duplicating coordinates', () => {
     assert.match(pdkCoordinator, /this\.gameplayRoomRoot = node/);
-    assert.match(pdkCoordinator, /getChildByName\('Players'\)/);
+    assert.match(pdkCoordinator, /getChildByName\('Users'\)/);
     assert.match(pdkCoordinator, /getChildByName\(`Seat_\$\{index\}`\)\?\.getChildByName\('Head'\)/);
     assert.match(pdkCoordinator, /convertToNodeSpaceAR\(head\.worldPosition\)/);
     assert.doesNotMatch(pdkCoordinator, /self:\s*\{\s*x:\s*-530/);
@@ -113,8 +113,8 @@ test('PDK seat layout reads live instantiated Head nodes instead of duplicating 
         .filter(item => item.value?.__type__ === 'cc.Node');
     const position = (seatName) => {
         const seat = nodes.find(item => item.value._name === seatName
-            && pdkPrefab[item.value._parent?.__id__]?._name === 'Players');
-        assert.ok(seat, `${seatName} must exist below Players`);
+            && pdkPrefab[item.value._parent?.__id__]?._name === 'Users');
+        assert.ok(seat, `${seatName} must exist below Users`);
         const head = nodes.find(item => item.value._name === 'Head'
             && item.value._parent?.__id__ === seat.index);
         assert.ok(head, `${seatName}/Head must exist`);

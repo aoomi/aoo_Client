@@ -1,7 +1,7 @@
-import { Button, Color, instantiate, Label, Layout, Node, Prefab, Sprite } from 'cc';
+import { BlockInputEvents, Button, Color, instantiate, Label, Layout, Node, Prefab, Sprite, UITransform } from 'cc';
 import { COMMON_ASSET_BUNDLE, NUM_KEY_ASSET } from './CommonPrefabRegistry';
 import { NumKeyDotBridge, NUM_KEY_DECIMAL_EVENT } from './NumKeyDotBridge';
-import { PlayerAvatarService } from '../../UI/PlayerAvatarService';
+import { UserAvatarService } from '../../UI/UserAvatarService';
 
 const NUM_KEY_NODE = Object.freeze({
     title: 'Popup/Title',
@@ -49,7 +49,7 @@ export interface NumKeyAvatarResource {
     readonly url: string;
     readonly headers?: Readonly<Record<string, string>>;
 }
-export interface NumKeyPlayerInfo {
+export interface NumKeyUserInfo {
     readonly displayId: string;
     readonly nickname: string;
     readonly avatar?: NumKeyAvatarResource;
@@ -64,11 +64,12 @@ export interface NumKeyGiftHistoryEntry {
 }
 export interface NumKeyContext {
     readonly mode?: NumKeyMode;
-    readonly lookupPlayer?: boolean;
+    readonly lookupUser?: boolean;
     readonly playerIdDigits?: number;
     readonly playerIdMinDigits?: number;
-    readonly resolvePlayer?: (publicDisplayId: string) => Promise<NumKeyPlayerInfo>;
+    readonly resolveUser?: (publicDisplayId: string) => Promise<NumKeyUserInfo>;
     readonly loadGiftHistory?: () => Promise<readonly NumKeyGiftHistoryEntry[]>;
+    readonly reportGiftHistoryError?: (error: unknown) => void;
     readonly debounceMs?: number;
 }
 
@@ -122,20 +123,24 @@ export class NumKeyService {
         titleLabel.color = new Color(63, 43, 28, 255);
         titleLabel.string = typeof titleConfig.title === 'function' ? titleConfig.title() : titleConfig.title;
         const disposers: Array<() => void> = [];
+        let contextInputBlocked = false;
         let activeDisplay: NumKeyDigitDisplayConfig | NumKeyAlternateDigitDisplayConfig = display;
         const refreshDigits = this.createDigitRenderer(contentRoot, display, disposers, selected => {
             activeDisplay = selected;
-        });
-        const contextController = this.attachContext(contentRoot, display, context, disposers);
+        }, () => !contextInputBlocked);
+        const contextController = this.attachContext(contentRoot, display, context, disposers,
+            blocked => { contextInputBlocked = blocked; });
         for (let value = 0; value <= 9; value += 1) this.bind(contentRoot, `${NUM_KEY_NODE.keys}/Btn_${value}`, () => {
+            if (contextInputBlocked) return;
             activeDisplay.setValue(this.appendDigit(activeDisplay.value(), value, activeDisplay)); refreshDigits(); contextController.refresh();
         }, disposers);
         this.bind(contentRoot, `${NUM_KEY_NODE.keys}/Btn_Delete`, () => {
+            if (contextInputBlocked) return;
             activeDisplay.setValue(activeDisplay.value().slice(0, -1)); refreshDigits(); contextController.refresh();
         }, disposers);
-        this.bind(contentRoot, NUM_KEY_NODE.close, callbacks.close, disposers);
+        this.bind(contentRoot, NUM_KEY_NODE.close, () => { if (!contextInputBlocked) callbacks.close(); }, disposers);
         this.bind(contentRoot, NUM_KEY_NODE.confirm, () => {
-            if (!disposed && node.isValid) callbacks.confirm();
+            if (!contextInputBlocked && !disposed && node.isValid) callbacks.confirm();
         }, disposers);
         if ((display.decimalPlaces ?? 0) > 0 || (display.alternate?.decimalPlaces ?? 0) > 0) {
             const dotPath = `${NUM_KEY_NODE.keys}/Btn_Dot`;
@@ -143,6 +148,7 @@ export class NumKeyService {
             if (!dot) throw new Error(`NumKey node contract is missing: ${dotPath}`);
             dot.getComponent(NumKeyDotBridge) ?? dot.addComponent(NumKeyDotBridge);
             const invokeDecimal = (): void => {
+                if (contextInputBlocked) return;
                 activeDisplay.setValue(this.appendDecimal(activeDisplay.value(), activeDisplay)); refreshDigits(); contextController.refresh();
             };
             contentRoot.on(NUM_KEY_DECIMAL_EVENT, invokeDecimal);
@@ -164,28 +170,41 @@ export class NumKeyService {
     }
 
     private attachContext(root: Node, display: NumKeyDigitDisplayConfig, context: NumKeyContext,
-        disposers: Array<() => void>): { refresh(): void } {
+        disposers: Array<() => void>, setInputBlocked: (blocked: boolean) => void): { refresh(): void } {
         const mode = context.mode ?? 'other';
         const gift = mode === 'gift-room-card' || mode === 'gift-points';
-        const lookupPlayer = context.lookupPlayer ?? (gift || mode === 'invite-player');
+        const lookupUser = context.lookupUser ?? (gift || mode === 'invite-player');
         const give = this.find(root, 'Give');
         const head = this.find(root, 'Head');
         const giftList = this.find(root, 'GiftList');
         if (give) give.active = gift;
         if (head) head.active = false;
         if (giftList) giftList.active = false;
+        const giftListTransform = giftList?.getComponent(UITransform) ?? null;
+        const rootTransform = root.getComponent(UITransform);
+        const originalGiftListSize = giftListTransform
+            ? { width: giftListTransform.contentSize.width, height: giftListTransform.contentSize.height }
+            : null;
+        const authoredGiftListBlocker = giftList?.getComponent(BlockInputEvents) ?? null;
+        const giftListBlocker = giftList
+            ? authoredGiftListBlocker ?? giftList.addComponent(BlockInputEvents) : null;
+        if (giftList && giftListTransform && rootTransform) {
+            giftListTransform.setContentSize(rootTransform.contentSize.width, rootTransform.contentSize.height);
+            giftList.setPosition(0, 0, giftList.position.z);
+        }
         let generation = 0;
         let listGeneration = 0;
+        let listLoading = false;
         let timer: ReturnType<typeof setTimeout> | null = null;
         let disposed = false;
         const hideHead = (): void => { if (head?.isValid) head.active = false; };
-        const renderPlayer = (player: NumKeyPlayerInfo, current: number): void => {
+        const renderUser = (player: NumKeyUserInfo, current: number): void => {
             if (!head?.isValid) return;
             this.label(head, 'Lb_Id', player.displayId);
             this.label(head, 'Lb_Name', player.nickname);
             head.active = true;
             const sprite = this.find(head, 'AvatarClip/Mask/Icon_Avatar')?.getComponent(Sprite) ?? null;
-            if (sprite && player.avatar) void PlayerAvatarService.frame(Number(player.displayId), player.avatar.url,
+            if (sprite && player.avatar) void UserAvatarService.frame(Number(player.displayId), player.avatar.url,
                 player.avatar.headers).then(frame => {
                     if (!disposed && current === generation && head.isValid) sprite.spriteFrame = frame;
                 }).catch(() => undefined);
@@ -195,7 +214,7 @@ export class NumKeyService {
             if (timer !== null) globalThis.clearTimeout(timer);
             timer = null;
             hideHead();
-            if (!lookupPlayer || !context.resolvePlayer) return;
+            if (!lookupUser || !context.resolveUser) return;
             const value = display.value();
             const complete = context.playerIdDigits === undefined
                 ? /^[1-9]\d*$/.test(value) && value.length >= (context.playerIdMinDigits ?? 6)
@@ -204,30 +223,55 @@ export class NumKeyService {
             const current = generation;
             timer = globalThis.setTimeout(() => {
                 timer = null;
-                void context.resolvePlayer!(value).then(player => {
+                void context.resolveUser!(value).then(player => {
                     if (disposed || current !== generation || display.value() !== value || player.displayId !== value) return;
-                    renderPlayer(player, current);
+                    renderUser(player, current);
                 }).catch(() => { if (!disposed && current === generation) hideHead(); });
             }, Math.max(0, context.debounceMs ?? 250));
         };
-        if (gift && give && giftList && context.loadGiftHistory && context.resolvePlayer) {
-            this.bind(root, 'Give/Btn_GiftDetail', () => {
-                const current = ++listGeneration;
-                void this.openGiftList(context, giftList, () => !disposed && current === listGeneration)
-                    .catch(() => { if (!disposed && current === listGeneration && giftList.isValid) giftList.active = false; });
-            }, disposers);
-            this.bind(root, 'GiftList/Popup/Btn_Close', () => {
-                listGeneration += 1;
-                if (giftList.isValid) giftList.active = false;
-            }, disposers);
+        if (gift && give && giftList && context.loadGiftHistory) {
+            const detail = this.find(root, 'Give/Btn_GiftDetail');
+            const close = this.find(root, 'GiftList/Popup/Btn_Close');
+            if (!detail || !close) {
+                context.reportGiftHistoryError?.(new Error('赠送明细界面节点缺失，请重新进入后重试'));
+            } else {
+                this.bindNode(detail, () => {
+                    if (listLoading) return;
+                    listLoading = true;
+                    setInputBlocked(true);
+                    const current = ++listGeneration;
+                    void this.openGiftList(context, giftList, () => !disposed && current === listGeneration)
+                        .catch((error: unknown) => {
+                            if (!disposed && current === listGeneration) {
+                                if (giftList.isValid) giftList.active = false;
+                                setInputBlocked(false);
+                                context.reportGiftHistoryError?.(error);
+                            }
+                        }).finally(() => {
+                            if (current === listGeneration) listLoading = false;
+                        });
+                }, disposers);
+                this.bindNode(close, () => {
+                    listGeneration += 1;
+                    listLoading = false;
+                    setInputBlocked(false);
+                    if (giftList.isValid) giftList.active = false;
+                }, disposers);
+            }
         }
         disposers.push(() => {
             disposed = true;
             generation += 1;
             listGeneration += 1;
+            setInputBlocked(false);
+            if (giftList?.isValid) giftList.active = false;
             if (timer !== null) globalThis.clearTimeout(timer);
             timer = null;
             hideHead();
+            if (giftList?.isValid && giftListTransform && originalGiftListSize) {
+                giftListTransform.setContentSize(originalGiftListSize.width, originalGiftListSize.height);
+            }
+            if (!authoredGiftListBlocker && giftListBlocker?.isValid) giftListBlocker.destroy();
         });
         return { refresh };
     }
@@ -235,15 +279,19 @@ export class NumKeyService {
     private async openGiftList(context: NumKeyContext, list: Node, isCurrent: () => boolean): Promise<void> {
         const content = this.find(list, 'View/Content');
         const template = this.find(list, 'View/Dome');
-        if (!content || !template || !context.loadGiftHistory || !context.resolvePlayer) return;
+        if (!content || !template || !context.loadGiftHistory) {
+            throw new Error('赠送明细界面节点缺失，请重新进入后重试');
+        }
         list.active = true;
         const rows = await context.loadGiftHistory();
         if (!list.isValid || !list.active || !isCurrent()) return;
-        const players = new Map<string, Promise<NumKeyPlayerInfo>>();
-        const player = (displayId: string): Promise<NumKeyPlayerInfo> => {
+        const players = new Map<string, Promise<NumKeyUserInfo>>();
+        const player = (displayId: string): Promise<NumKeyUserInfo> => {
             const active = players.get(displayId);
             if (active) return active;
-            const requested = context.resolvePlayer!(displayId);
+            const requested = context.resolveUser
+                ? context.resolveUser(displayId)
+                : Promise.resolve({ displayId, nickname: '' });
             players.set(displayId, requested);
             return requested;
         };
@@ -257,8 +305,8 @@ export class NumKeyService {
             if (!list.isValid || !list.active || !isCurrent()) return;
             const row = instantiate(template);
             row.name = `GiftHistory_${entry.sequence}`;
-            this.giftPlayer(row, 'History/Sender/Player', sender, isCurrent);
-            this.giftPlayer(row, 'History/Recipient/Player', recipient, isCurrent);
+            this.giftUser(row, 'History/Sender/User', sender, isCurrent);
+            this.giftUser(row, 'History/Recipient/User', recipient, isCurrent);
             this.label(row, 'History/Amount/NumAdd', entry.direction === 'IN' ? `+${entry.quantity}` : '');
             this.label(row, 'History/Amount/NumDecrease', entry.direction === 'OUT' ? `-${entry.quantity}` : '');
             this.label(row, 'History/Time', entry.createdAt);
@@ -271,11 +319,11 @@ export class NumKeyService {
         content.getComponent(Layout)?.updateLayout();
     }
 
-    private giftPlayer(root: Node, path: string, player: NumKeyPlayerInfo, isCurrent: () => boolean): void {
+    private giftUser(root: Node, path: string, player: NumKeyUserInfo, isCurrent: () => boolean): void {
         this.label(root, `${path}/Lb_Id`, player.displayId);
         this.label(root, `${path}/Lb_Name`, player.nickname);
         const sprite = this.find(root, `${path}/Head/AvatarClip/Mask/Icon_Avatar`)?.getComponent(Sprite) ?? null;
-        if (sprite && player.avatar) void PlayerAvatarService.frame(Number(player.displayId), player.avatar.url,
+        if (sprite && player.avatar) void UserAvatarService.frame(Number(player.displayId), player.avatar.url,
             player.avatar.headers).then(frame => {
                 if (root.isValid && isCurrent()) sprite.spriteFrame = frame;
             }).catch(() => undefined);
@@ -305,6 +353,10 @@ export class NumKeyService {
     private bind(root: Node, path: string, action: () => void, disposers: Array<() => void>): void {
         const node = this.find(root, path);
         if (!node) throw new Error(`NumKey node contract is missing: ${path}`);
+        this.bindNode(node, action, disposers);
+    }
+
+    private bindNode(node: Node, action: () => void, disposers: Array<() => void>): void {
         const listener = (): void => action();
         node.on(Button.EventType.CLICK, listener);
         disposers.push(() => { if (node.isValid) node.off(Button.EventType.CLICK, listener); });
@@ -333,7 +385,8 @@ export class NumKeyService {
     }
 
     private createDigitRenderer(root: Node, display: NumKeyDigitDisplayConfig, disposers: Array<() => void>,
-        select: (display: NumKeyDigitDisplayConfig | NumKeyAlternateDigitDisplayConfig) => void): () => void {
+        select: (display: NumKeyDigitDisplayConfig | NumKeyAlternateDigitDisplayConfig) => void,
+        canFocus: () => boolean): () => void {
         if (!Number.isInteger(display.digitCount) || display.digitCount <= 0 || !Number.isInteger(display.maxDigits) || display.maxDigits <= 0) {
             throw new Error('NumKey digit display configuration is invalid');
         }
@@ -356,8 +409,8 @@ export class NumKeyService {
             if (alternateSprite) alternateSprite.color = next === alternate ? Color.WHITE : new Color(210, 210, 210, 255);
         };
         if (alternate && primaryNode && alternateNode) {
-            this.pointer(primaryNode, () => focus(display), disposers);
-            this.pointer(alternateNode, () => focus(alternate), disposers);
+            this.pointer(primaryNode, () => { if (canFocus()) focus(display); }, disposers);
+            this.pointer(alternateNode, () => { if (canFocus()) focus(alternate); }, disposers);
         }
         focus(display);
         return () => {

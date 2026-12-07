@@ -2428,7 +2428,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "Players",
+    "_name": "Users",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -47879,7 +47879,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "Players-001",
+    "_name": "Users-001",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {

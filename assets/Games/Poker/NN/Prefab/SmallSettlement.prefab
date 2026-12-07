@@ -1100,7 +1100,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "Players",
+    "_name": "Users",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {

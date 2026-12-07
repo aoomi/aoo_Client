@@ -153,6 +153,12 @@ export class LegacyFormManager {
     private readonly defaults: string[] = [];
     private readonly shownStack: string[] = [];
     private readonly modalMask = new Node('LegacyModalInputMask');
+    private readonly syncModalInputShield = (): void => {
+        if (!this.modalMask.isValid || !this.uiLayer.isValid) return;
+        const host = this.uiLayer.getComponent(UITransform);
+        const shield = this.modalMask.getComponent(UITransform);
+        if (host && shield) shield.setContentSize(host.width, host.height);
+    };
     private epoch = 0;
 
     public registerNumericNumKeyContext(formName: string, fieldName: string,
@@ -196,8 +202,10 @@ export class LegacyFormManager {
         // so pointer events can reach controls behind an otherwise visible
         // modal. Keep the shield on the same UI layer as every mounted form.
         this.modalMask.layer = this.uiLayer.layer;
-        this.modalMask.addComponent(UITransform).setContentSize(1280, 720);
+        this.modalMask.addComponent(UITransform);
         this.modalMask.addComponent(BlockInputEvents);
+        this.uiLayer.on(Node.EventType.SIZE_CHANGED, this.syncModalInputShield, this);
+        this.syncModalInputShield();
         this.modalMask.active = false;
         this.uiLayer.on(Node.EventType.TOUCH_START, this.pointerStart, this, true);
         this.uiLayer.on(Node.EventType.MOUSE_DOWN, this.pointerStart, this, true);
@@ -220,7 +228,7 @@ export class LegacyFormManager {
         if (this.loaded.get(path)?.node.isValid) return;
         const transition = presentationTransition.begin({
             name: `prefab-preload:${path}`, message: '正在预加载界面资源...', progress: 0,
-            progressKind: 'STAGE', showDuringProgress: false, timeoutMs: 15_000,
+            progressKind: 'STAGE', showDuringProgress: false, timeoutMs: this.formLoadTimeout(path),
         });
         try {
             const prefab = await this.loadNativePrefab(path);
@@ -316,7 +324,7 @@ export class LegacyFormManager {
             // its prefab is being loaded for the first time.
             progressKind: 'STAGE', showAfterMs: this.transitionShowDelay(
                 path === 'UIMessage_Drift' ? 15_000 : NAVIGATION_REVEAL_DELAY_MS,
-            ), timeoutMs: 15_000,
+            ), timeoutMs: this.formLoadTimeout(path),
         });
         if (!this.externalLoadingPresentation) this.changeLoading(1);
         const request = {
@@ -767,6 +775,7 @@ export class LegacyFormManager {
             this.uiLayer.off(Node.EventType.MOUSE_UP, this.pointerContinuation, this, true);
             this.uiLayer.off(Button.EventType.CLICK, this.pointerContinuation, this, true);
         }
+        if (this.uiLayer.isValid) this.uiLayer.off(Node.EventType.SIZE_CHANGED, this.syncModalInputShield, this);
         if (this.modalMask.isValid) this.modalMask.destroy();
     }
 
@@ -864,6 +873,7 @@ export class LegacyFormManager {
 
     private refreshLayers(): void {
         if (!this.uiLayer.isValid || !this.modalMask.isValid) return;
+        this.syncModalInputShield();
         const visible = this.shownStack
             .map((path, order) => ({ path, order, form: this.loaded.get(path) }))
             .filter((entry): entry is { path: string; order: number; form: LegacyForm } => Boolean(entry.form?.isShown()))
@@ -921,6 +931,19 @@ export class LegacyFormManager {
      */
     private transitionShowDelay(defaultDelay: number): number {
         return this.externalLoadingPresentation ? 60_000 : defaultDelay;
+    }
+
+    /**
+     * ClubMain's first mobile presentation includes a sizeable authored prefab
+     * and atlas decode. It is prewarmed at lobby entry, but a user can still tap
+     * while that single deduplicated load is in flight. Keep the normal 15s
+     * inactivity guard everywhere else and give only these three equivalent
+     * ClubMain skins enough time to finish that first decode.
+     */
+    private formLoadTimeout(path: string): number {
+        return /^(club\/default\/ClubMain|club\/skin-1\/UIClubMain_1|club\/skin-2\/UIClubMain_2)$/.test(path)
+            ? 30_000
+            : 15_000;
     }
 
     private assertAlive(): void {
@@ -1031,10 +1054,9 @@ export class LegacyFormManager {
             'UIForbidAddUser/EditBox',
             'UIForbidGameAddUser/EditBox',
             'UIClubPromoterLevelAdd/EditBox',
-            'UIPromoterXIaShuAdd/EditBox',
+            'UIPromoterXiaShuAdd/EditBox',
             'UIPromoterXiaShuList/EditBox',
             'UIUnionYaoQing/EditBox',
-            'UIYaoQing/EditBox',
         ]);
         const visit = (node: Node): void => {
             const edit = node.getComponent(EditBox);

@@ -113,7 +113,7 @@ test('CN297 owner-only actions are derived from authoritative snapshots', () => 
     const state = read('assets/Games/Poker/ZJH/Common/Code/CN297RoomState.ts');
     assert.doesNotMatch(composition, /ownerPlayerId:\s*options\.playerId/);
     assert.doesNotMatch(entry, /identity\.ownerPlayerId/);
-    assert.match(presenter, /this\.localPlayerId === snapshot\.ownerPlayerId/);
+    assert.match(presenter, /this\.localUserId === snapshot\.ownerPlayerId/);
     assert.match(state, /ownerPlayerId/);
     assert.match(state, /Number\.isSafeInteger\(incoming\.ownerPlayerId\)/);
 });

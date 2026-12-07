@@ -20,7 +20,7 @@ export class AymjPlayStateController {
 
     public refreshFromRoom(): AymjPlaySnapshot {
         const room = this.runtime.getRoom() as any;
-        const setPosition = room.GetClientPlayerSetPos?.();
+        const setPosition = room.GetClientUserSetPos?.();
         const cards = this.numberList(setPosition?.GetSetPosProperty?.('shouCard'));
         const drawn = Number(setPosition?.GetSetPosProperty?.('handCard') ?? 0);
         if (drawn > 0) cards.push(drawn);

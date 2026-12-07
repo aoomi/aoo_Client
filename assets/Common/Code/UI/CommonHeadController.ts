@@ -1,5 +1,5 @@
 import { _decorator, assetManager, Animation, AssetManager, Color, Component, Graphics, Label, Mask, MaskType, Node, Sprite, SpriteFrame, sp, UITransform, view } from 'cc';
-import { PlayerAvatarService } from './PlayerAvatarService';
+import { UserAvatarService } from './UserAvatarService';
 
 const { ccclass } = _decorator;
 
@@ -33,7 +33,7 @@ export class CommonHeadController extends Component {
     private readonly defaultGameLayouts = new Map<Node, NodeLayout>();
     private skin: CommonHeadSkin = 'DEFAULT';
     private defaultRoundMaskType: MaskType | null = null;
-    private defaultPlayerInfoSpriteEnabled: boolean | null = null;
+    private defaultUserInfoSpriteEnabled: boolean | null = null;
     private readyOffsetX = 0;
     private voiceTimer: number | undefined;
 
@@ -61,7 +61,7 @@ export class CommonHeadController extends Component {
         this.skin = skin;
         if (skin === 'XQP_CIRCULAR') this.applyXqpCircularSkin();
         else this.restoreDefaultGameSkin();
-        this.syncXqpOccupancyVisuals(this.required('Game/Head/PlayerInfo').active);
+        this.syncXqpOccupancyVisuals(this.required('Game/Head/UserInfo').active);
     }
 
     public showQuickText(value: string): void {
@@ -132,11 +132,11 @@ export class CommonHeadController extends Component {
         this.hideEmoji();
     }
 
-    public async showPlayerAvatar(playerId: number, headImageUrl = ''): Promise<void> {
+    public async showUserAvatar(playerId: number, headImageUrl = ''): Promise<void> {
         this.cacheNodes();
         this.captureAuthoredAvatars();
         const generation = ++this.avatarGeneration;
-        const frame = await PlayerAvatarService.frame(playerId, headImageUrl).catch(() => null);
+        const frame = await UserAvatarService.frame(playerId, headImageUrl).catch(() => null);
         if (!frame || generation !== this.avatarGeneration || !this.node.isValid) return;
         for (const sprite of this.avatarSprites()) sprite.spriteFrame = frame;
     }
@@ -145,9 +145,9 @@ export class CommonHeadController extends Component {
      * 游戏位置始终保留 CommonHead/Game；无人时只隐藏玩家数据，不能隐藏公共头像节点。
      * 这样所有接入公共头像的玩法都使用同一套空座表现。
      */
-    public showGamePlayer(occupied: boolean): void {
+    public showGameUser(occupied: boolean): void {
         const game = this.useVariant('Game');
-        const playerInfo = this.required('Game/Head/PlayerInfo');
+        const playerInfo = this.required('Game/Head/UserInfo');
         playerInfo.active = occupied;
         this.syncXqpOccupancyVisuals(occupied);
         if (!occupied) {
@@ -156,7 +156,7 @@ export class CommonHeadController extends Component {
             for (const [sprite, frame] of this.authoredAvatarFrames) {
                 if (sprite.isValid) sprite.spriteFrame = frame;
             }
-            for (const name of ['Lb_PlayerName', 'Lb_PlayerScore']) {
+            for (const name of ['Lb_UserName', 'Lb_UserScore']) {
                 const label = playerInfo.getChildByName(name)?.getComponent(Label);
                 if (label) label.string = '';
             }
@@ -175,19 +175,19 @@ export class CommonHeadController extends Component {
         readonly avatarUrl?: string;
         readonly ready?: boolean;
     }): void {
-        this.showGamePlayer(player.occupied);
+        this.showGameUser(player.occupied);
         if (!player.occupied) return;
         // Every authoritative seat render writes both edges so a new round or
         // game start clears the waiting marker immediately instead of leaving
         // the previous READY snapshot visible.
         this.showReady(player.ready === true);
-        const info = this.required('Game/Head/PlayerInfo');
-        const name = info.getChildByName('Lb_PlayerName')?.getComponent(Label);
-        const score = info.getChildByName('Lb_PlayerScore')?.getComponent(Label);
+        const info = this.required('Game/Head/UserInfo');
+        const name = info.getChildByName('Lb_UserName')?.getComponent(Label);
+        const score = info.getChildByName('Lb_UserScore')?.getComponent(Label);
         if (name) name.string = String(player.displayName ?? '');
         if (score) score.string = String(player.score ?? '');
         const playerId = Number(player.playerId ?? 0);
-        if (playerId > 0) void this.showPlayerAvatar(playerId, String(player.avatarUrl ?? ''));
+        if (playerId > 0) void this.showUserAvatar(playerId, String(player.avatarUrl ?? ''));
     }
 
     private captureAuthoredAvatars(): void {
@@ -199,8 +199,8 @@ export class CommonHeadController extends Component {
         if (this.defaultGameLayouts.size > 0) return;
         const roundMask = this.required('Game/Head/RoundAvatar/Mask').getComponent(Mask);
         this.defaultRoundMaskType = roundMask?.type ?? null;
-        const playerInfoSprite = this.required('Game/Head/PlayerInfo').getComponent(Sprite);
-        this.defaultPlayerInfoSpriteEnabled = playerInfoSprite?.enabled ?? null;
+        const playerInfoSprite = this.required('Game/Head/UserInfo').getComponent(Sprite);
+        this.defaultUserInfoSpriteEnabled = playerInfoSprite?.enabled ?? null;
         for (const node of this.gameSkinNodes()) {
             const transform = node.getComponent(UITransform) ?? node.addComponent(UITransform);
             this.defaultGameLayouts.set(node, {
@@ -217,9 +217,9 @@ export class CommonHeadController extends Component {
         const frame = this.required('Game/Head/RoundAvatar/Img_Frame');
         const mask = this.required('Game/Head/RoundAvatar/Mask');
         const avatar = this.required('Game/Head/RoundAvatar/Mask/Img_Avatar');
-        const playerInfo = this.required('Game/Head/PlayerInfo');
-        const name = this.required('Game/Head/PlayerInfo/Lb_PlayerName');
-        const score = this.required('Game/Head/PlayerInfo/Lb_PlayerScore');
+        const playerInfo = this.required('Game/Head/UserInfo');
+        const name = this.required('Game/Head/UserInfo/Lb_UserName');
+        const score = this.required('Game/Head/UserInfo/Lb_UserScore');
         square.active = false;
         round.active = true;
         frame.active = true;
@@ -249,8 +249,8 @@ export class CommonHeadController extends Component {
         this.required('Game/Head/RoundAvatar/Img_Frame').active = false;
         const roundMask = this.required('Game/Head/RoundAvatar/Mask').getComponent(Mask);
         if (roundMask && this.defaultRoundMaskType !== null) roundMask.type = this.defaultRoundMaskType;
-        const playerInfoSprite = this.required('Game/Head/PlayerInfo').getComponent(Sprite);
-        if (playerInfoSprite && this.defaultPlayerInfoSpriteEnabled !== null) playerInfoSprite.enabled = this.defaultPlayerInfoSpriteEnabled;
+        const playerInfoSprite = this.required('Game/Head/UserInfo').getComponent(Sprite);
+        if (playerInfoSprite && this.defaultUserInfoSpriteEnabled !== null) playerInfoSprite.enabled = this.defaultUserInfoSpriteEnabled;
         for (const [node, value] of this.defaultGameLayouts) {
             node.setPosition(value.x, value.y, value.z);
             node.getComponent(UITransform)?.setContentSize(value.width, value.height);
@@ -264,9 +264,9 @@ export class CommonHeadController extends Component {
             this.required('Game/Head/RoundAvatar/Img_Frame'),
             this.required('Game/Head/RoundAvatar/Mask'),
             this.required('Game/Head/RoundAvatar/Mask/Img_Avatar'),
-            this.required('Game/Head/PlayerInfo'),
-            this.required('Game/Head/PlayerInfo/Lb_PlayerName'),
-            this.required('Game/Head/PlayerInfo/Lb_PlayerScore'),
+            this.required('Game/Head/UserInfo'),
+            this.required('Game/Head/UserInfo/Lb_UserName'),
+            this.required('Game/Head/UserInfo/Lb_UserScore'),
         ];
     }
 
@@ -330,7 +330,7 @@ export class CommonHeadController extends Component {
         const empty = head.getChildByName('XqpVacancy');
         if (empty) empty.active = this.skin === 'XQP_CIRCULAR' && !occupied;
         for (const name of ['NcBg', 'CentBg']) {
-            const plate = this.required('Game/Head/PlayerInfo').getChildByName(name);
+            const plate = this.required('Game/Head/UserInfo').getChildByName(name);
             if (plate) plate.active = visible;
         }
     }

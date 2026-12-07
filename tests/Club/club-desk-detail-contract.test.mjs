@@ -30,7 +30,8 @@ test('every migrated desk detail label receives a runtime Button', () => {
 });
 
 test('detail taps are excluded from the desk join surface', () => {
-    assert.match(controller, /node\.on\(Node\.EventType\.TOUCH_END, listener\)/);
+    assert.match(controller, /hitTarget\.on\(Node\.EventType\.TOUCH_END, listener\)/,
+        'the selected visible desk surface owns joining; detail remains a separate action');
     assert.match(controller, /if \(target === detail\) return/,
         'a detail tap must never fall through to room joining');
     assert.match(controller, /detail\.on\(Button\.EventType\.CLICK, showDetail\)/);

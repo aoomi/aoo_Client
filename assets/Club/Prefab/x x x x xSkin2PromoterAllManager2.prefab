@@ -21282,7 +21282,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "lb_playerNum",
+    "_name": "lb_userNum",
     "_objFlags": 0,
     "_parent": {
       "__id__": 446
@@ -23174,7 +23174,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "lb_playerTotalPoint",
+    "_name": "lb_userTotalPoint",
     "_objFlags": 0,
     "_parent": {
       "__id__": 446

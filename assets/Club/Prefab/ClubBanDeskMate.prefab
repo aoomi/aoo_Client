@@ -663,12 +663,12 @@
       "a": 255
     },
     "_spriteFrame": {
-      "__uuid__": "ad4fe717-e5a5-4416-b0fd-d4df18a780db@f9941",
+      "__uuid__": "df55d4d9-facb-4405-82a0-b8bad14c9234@e0c2b",
       "__expectedType__": "cc.SpriteFrame"
     },
     "_type": 0,
     "_fillType": 0,
-    "_sizeMode": 1,
+    "_sizeMode": 0,
     "_fillCenter": {
       "__type__": "cc.Vec2",
       "x": 0,
@@ -678,7 +678,10 @@
     "_fillRange": 0,
     "_isTrimmedMode": true,
     "_useGrayscale": false,
-    "_atlas": null,
+    "_atlas": {
+      "__uuid__": "df55d4d9-facb-4405-82a0-b8bad14c9234",
+      "__expectedType__": "cc.SpriteAtlas"
+    },
     "_id": ""
   },
   {
@@ -918,7 +921,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 203.97930797803616,
+      "width": 203.98958671976592,
       "height": 60.7
     },
     "_anchorPoint": {
@@ -957,7 +960,7 @@
     "_string": "添加限制组",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
-    "_actualFontSize": 48.375,
+    "_actualFontSize": 48.0625,
     "_fontSize": 40,
     "_fontFamily": "Arial",
     "_lineHeight": 45,
@@ -1702,7 +1705,7 @@
     "_string": "输入玩家昵称或id",
     "_horizontalAlign": 0,
     "_verticalAlign": 1,
-    "_actualFontSize": 24.1875,
+    "_actualFontSize": 24.03125,
     "_fontSize": 20,
     "_fontFamily": "Arial",
     "_lineHeight": 25,
@@ -2482,7 +2485,7 @@
     "_string": "输入玩家昵称或id",
     "_horizontalAlign": 0,
     "_verticalAlign": 1,
-    "_actualFontSize": 24.1875,
+    "_actualFontSize": 24.03125,
     "_fontSize": 20,
     "_fontFamily": "Arial",
     "_lineHeight": 25,
@@ -2838,8 +2841,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 53.99377725290697,
-      "height": 39.8
+      "width": 53.99894343302991,
+      "height": 39.800000000000004
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -2877,7 +2880,7 @@
     "_string": "搜索",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
-    "_actualFontSize": 31.44375,
+    "_actualFontSize": 31.240625,
     "_fontSize": 26,
     "_fontFamily": "Arial",
     "_lineHeight": 30,
@@ -3359,7 +3362,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 8.160807291666666,
+      "width": 8.213868457412223,
       "height": 37.8
     },
     "_anchorPoint": {
@@ -3398,7 +3401,7 @@
     "_string": "限制人数：10斜15",
     "_horizontalAlign": 0,
     "_verticalAlign": 0,
-    "_actualFontSize": 1.209375,
+    "_actualFontSize": 1.2015625,
     "_fontSize": 1,
     "_fontFamily": "Arial",
     "_lineHeight": 30,
@@ -3951,7 +3954,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "Player_0",
+    "_name": "User_0",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -4349,7 +4352,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 111.99173328488371,
+      "width": 111.9875142230169,
       "height": 35.28
     },
     "_anchorPoint": {
@@ -4388,7 +4391,7 @@
     "_string": "纯属娱乐",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
-    "_actualFontSize": 33.862500000000004,
+    "_actualFontSize": 33.643750000000004,
     "_fontSize": 28,
     "_fontFamily": "Arial",
     "_lineHeight": 28,
@@ -4508,7 +4511,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 129.2033066860465,
+      "width": 129.19841870529908,
       "height": 35.28
     },
     "_anchorPoint": {
@@ -4547,7 +4550,7 @@
     "_string": "ID:123456",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
-    "_actualFontSize": 33.862500000000004,
+    "_actualFontSize": 33.643750000000004,
     "_fontSize": 28,
     "_fontFamily": "Arial",
     "_lineHeight": 28,
@@ -4888,7 +4891,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "Player_1",
+    "_name": "User_1",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -5286,7 +5289,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 111.99173328488371,
+      "width": 111.9875142230169,
       "height": 35.28
     },
     "_anchorPoint": {
@@ -5325,7 +5328,7 @@
     "_string": "纯属娱乐",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
-    "_actualFontSize": 33.862500000000004,
+    "_actualFontSize": 33.643750000000004,
     "_fontSize": 28,
     "_fontFamily": "Arial",
     "_lineHeight": 28,
@@ -5445,7 +5448,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 129.2033066860465,
+      "width": 129.19841870529908,
       "height": 35.28
     },
     "_anchorPoint": {
@@ -5484,7 +5487,7 @@
     "_string": "ID:123456",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
-    "_actualFontSize": 33.862500000000004,
+    "_actualFontSize": 33.643750000000004,
     "_fontSize": 28,
     "_fontFamily": "Arial",
     "_lineHeight": 28,
@@ -6083,7 +6086,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 111.99173328488371,
+      "width": 111.9875142230169,
       "height": 35.28
     },
     "_anchorPoint": {
@@ -6122,7 +6125,7 @@
     "_string": "添加成员",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
-    "_actualFontSize": 33.862500000000004,
+    "_actualFontSize": 33.643750000000004,
     "_fontSize": 28,
     "_fontFamily": "Arial",
     "_lineHeight": 28,
@@ -6758,7 +6761,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "AddPlay",
+    "_name": "AddUser",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -7843,7 +7846,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "SearchPlayer",
+    "_name": "SearchUser",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -10956,7 +10959,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerInfo",
+    "_name": "UserInfo",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {

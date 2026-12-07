@@ -18,11 +18,11 @@ export class ZjhRoomController implements ZjhRoomActionSink {
     private readonly pushDisposers: Array<() => void> = [];
 
     public constructor(private readonly protocol: ZjhProtocolAdapter, gameClient: ProtocolClient, root: Node,
-        private readonly localPlayerId: number,
+        private readonly localUserId: number,
         private readonly snapshotObserver?: (snapshot: ZjhSnapshot) => void,
         private readonly settlementObserver?: ZjhSettlementObserver) {
         this.view = new ZjhRoomViewAdapter(root, this);
-        this.presenter = new ZjhRoomPresenter(this.view, localPlayerId);
+        this.presenter = new ZjhRoomPresenter(this.view, localUserId);
         for (const event of ['poker.quanguo2997.state_push', 'common.room.state_push']) {
             this.pushDisposers.push(gameClient.on(event, body => this.acceptPush(body)));
         }
@@ -43,7 +43,7 @@ export class ZjhRoomController implements ZjhRoomActionSink {
         this.pending = true;
         void this.execute(action).catch((error: unknown) => {
             console.error('[ZJH] room action failed', { action, roomId: this.snapshot?.roomId ?? 0,
-                playerId: this.localPlayerId, stateVersion: this.snapshot?.stateVersion ?? -1, error });
+                playerId: this.localUserId, stateVersion: this.snapshot?.stateVersion ?? -1, error });
         }).finally(() => { this.pending = false; });
     }
 
@@ -55,7 +55,7 @@ export class ZjhRoomController implements ZjhRoomActionSink {
         if (!Number.isSafeInteger(seatId) || seatId < 0 || seatId >= snapshot.seatLimit || snapshot.seats[seatId]) return;
         void this.protocol.sit(seatId).then(value => this.accept(value)).catch((error: unknown) => {
             console.error('[ZJH] sit failed', { action: 'sit', roomId: snapshot.roomId,
-                playerId: this.localPlayerId, stateVersion: snapshot.stateVersion, error });
+                playerId: this.localUserId, stateVersion: snapshot.stateVersion, error });
             return this.protocol.state().then(value => this.accept(value));
         }).finally(() => { this.pending = false; });
     }
@@ -66,7 +66,7 @@ export class ZjhRoomController implements ZjhRoomActionSink {
         const snapshot = this.snapshot;
         const request = queued ? this.protocol.preBet(amount) : this.protocol.bet(amount);
         void request.then(value => { this.accept(value); return this.settleIfFinished(value); }).catch((error: unknown) => {
-            console.error('[ZJH] bet failed', { roomId: snapshot?.roomId ?? 0, playerId: this.localPlayerId,
+            console.error('[ZJH] bet failed', { roomId: snapshot?.roomId ?? 0, playerId: this.localUserId,
                 stateVersion: snapshot?.stateVersion ?? -1, amount, queued, error });
         }).finally(() => { this.pending = false; });
     }
@@ -76,11 +76,11 @@ export class ZjhRoomController implements ZjhRoomActionSink {
         this.pending = true;
         const snapshot = this.snapshot;
         void this.protocol.compare(targetSeatId).then(result => {
-            console.info('[ZJH] compare resolved', { roomId: snapshot?.roomId ?? 0, playerId: this.localPlayerId,
+            console.info('[ZJH] compare resolved', { roomId: snapshot?.roomId ?? 0, playerId: this.localUserId,
                 targetSeatId, loserSeat: result.loserSeat, stateVersion: result.view.stateVersion });
             this.accept(result.view); return this.settleIfFinished(result.view);
         }).catch((error: unknown) => {
-            console.error('[ZJH] compare failed', { roomId: snapshot?.roomId ?? 0, playerId: this.localPlayerId,
+            console.error('[ZJH] compare failed', { roomId: snapshot?.roomId ?? 0, playerId: this.localUserId,
                 stateVersion: snapshot?.stateVersion ?? -1, targetSeatId, error });
         }).finally(() => { this.pending = false; });
     }
@@ -106,7 +106,7 @@ export class ZjhRoomController implements ZjhRoomActionSink {
         if (!snapshot || snapshot.viewerRole !== 'SEATED') {
             throw new Error(`[ZJH] seated action rejected action=${action} roomId=${snapshot?.roomId ?? 0}`);
         }
-        if ((action === 'start' || action === 'continue') && snapshot.ownerPlayerId !== this.localPlayerId) {
+        if ((action === 'start' || action === 'continue') && snapshot.ownerPlayerId !== this.localUserId) {
             throw new Error(`[ZJH] owner action rejected action=${action} roomId=${snapshot.roomId}`);
         }
         if (action === 'continue' && this.settledRound !== snapshot.roundNo) {
@@ -144,7 +144,7 @@ export class ZjhRoomController implements ZjhRoomActionSink {
         this.presenter.applySettlement(snapshot.roundNo, settlement);
         this.settlementObserver?.(snapshot.roundNo, settlement);
         console.info('[ZJH] round settlement received', { roomId: snapshot.roomId,
-            playerId: this.localPlayerId, roundNo: snapshot.roundNo, stateVersion: snapshot.stateVersion,
+            playerId: this.localUserId, roundNo: snapshot.roundNo, stateVersion: snapshot.stateVersion,
             winnerSeat: settlement.winnerSeat, entryCount: settlement.entries.length });
     }
 
@@ -152,7 +152,7 @@ export class ZjhRoomController implements ZjhRoomActionSink {
         const snapshot = this.snapshot;
         if (!snapshot) throw new Error('[ZJH] authoritative snapshot is required');
         const localSeat = Number(Object.entries(snapshot.seats)
-            .find(([, seat]) => seat.playerId === this.localPlayerId)?.[0] ?? -1);
+            .find(([, seat]) => seat.playerId === this.localUserId)?.[0] ?? -1);
         const targets = Object.entries(snapshot.seats)
             .filter(([seat, state]) => Number(seat) !== localSeat && state.active)
             .map(([seat]) => Number(seat));
@@ -162,7 +162,7 @@ export class ZjhRoomController implements ZjhRoomActionSink {
 
     private betOptions(): number[] {
         const local = this.snapshot && Object.values(this.snapshot.seats)
-            .find(seat => seat.playerId === this.localPlayerId);
+            .find(seat => seat.playerId === this.localUserId);
         const baseBet = this.snapshot?.baseBet ?? 1;
         const minimum = this.snapshot?.minimumBet ?? (local?.looked ? baseBet * 2 : baseBet);
         const maximum = this.snapshot?.maximumBet ?? minimum;

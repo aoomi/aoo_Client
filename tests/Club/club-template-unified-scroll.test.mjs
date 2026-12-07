@@ -55,7 +55,8 @@ test('club desks and page buttons route through the ClubList UnifiedScroll compo
     assert.equal((scroll.match(/node\.on\(Node\.EventType\.TOUCH_MOVE/g) ?? []).length, 1,
         'unified component must register one MOVE listener');
     assert.match(scroll, /const HORIZONTAL_SCROLL_POLICY/);
-    assert.match(scroll, /brake: 0\.32/);
+    assert.match(scroll, /brake: 0\.28/);
+    assert.match(scroll, /bounceDuration: 0\.5/);
     assert.match(scroll, /buttonDuration: 0\.16/);
 });
 

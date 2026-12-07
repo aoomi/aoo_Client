@@ -4,9 +4,9 @@ import { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/L
 import { setClubDynamicLabel } from './ClubDynamicLabel';
 
 interface ClubContext { id?: number; clubId?: number; unionId?: number; minister?: number; unionPostType?: number; groupingScope?: 'club' | 'union'; onChanged?: () => void }
-interface Player { pid?: number; name?: string; iconUrl?: string }
-interface Group { groupingId?: number; groupingSize?: number; playerList?: Player[] }
-interface Member { player?: Player; isBan?: boolean }
+interface User { pid?: number; name?: string; iconUrl?: string }
+interface Group { groupingId?: number; groupingSize?: number; playerList?: User[] }
+interface Member { player?: User; isBan?: boolean }
 interface RoomConfig { configId?: number; gameId?: number; roomName?: string; dataJsonCfg?: string; isBan?: number }
 
 export class LegacyClubForbidController {
@@ -56,7 +56,7 @@ export class LegacyClubForbidController {
     public dispose(): void { this.clearMain(); this.clearRows(); for (const dispose of this.disposers.splice(0)) dispose(); }
 
     private mainControls(form: LegacyForm): { popup: Node; list: Node; demo: Node; content: Node } {
-        const embedded = [this.unique(form.node, 'AddPlay'), this.unique(form.node, 'ManageMember')];
+        const embedded = [this.unique(form.node, 'AddUser'), this.unique(form.node, 'ManageMember')];
         const popup = this.unique(form.node, 'Popup', undefined, embedded);
         const list = this.unique(form.node, 'ForbidGroup', ScrollView);
         const demo = this.unique(list, 'Demo');
@@ -69,16 +69,16 @@ export class LegacyClubForbidController {
         this.unique(this.unique(demo, 'PeopleCount'), 'lb', Label);
         for (const name of ['Btn_SetGroup', 'Btn_Add', 'Btn_DelGroup']) this.unique(demo, name, Button);
         for (let i = 0; i < 2; i += 1) {
-            const slot = this.unique(demo, `Player_${i}`);
+            const slot = this.unique(demo, `User_${i}`);
             for (const name of ['Name', 'ID']) this.unique(slot, name, Label);
             this.unique(slot, 'Btn_Del', Button);
         }
         const manage = embedded[1];
-        const memberList = this.unique(manage, 'PlayerInfo', ScrollView);
+        const memberList = this.unique(manage, 'UserInfo', ScrollView);
         const memberDemo = this.unique(memberList, 'Demo');
         const memberContent = memberList.getComponent(ScrollView)!.content;
         if (!memberContent || !this.contains(memberList, memberContent) || this.contains(memberDemo, memberContent)) {
-            throw new Error('[ClubBanDeskMate] PlayerInfo ScrollView.content 无效');
+            throw new Error('[ClubBanDeskMate] UserInfo ScrollView.content 无效');
         }
         for (const name of ['Btn_Add', 'Btn_Cancel']) this.unique(memberDemo, name, Button);
         for (const name of ['Name', 'ID']) this.unique(memberDemo, name, Label);
@@ -96,20 +96,20 @@ export class LegacyClubForbidController {
         this.mainClick(popup, 'Btn_AddForbid', () => { void this.addGroup(); });
         this.mainClick(popup, 'Btn_Search', () => { void this.loadGroups(); });
         const manage = this.unique(form.node, 'ManageMember');
-        const members = this.unique(manage, 'PlayerInfo', ScrollView);
+        const members = this.unique(manage, 'UserInfo', ScrollView);
         this.unique(members, 'Demo').active = false;
         const add = this.unique(manage, 'Btn_Add', Button, members);
-        this.mainClick(add, 'Btn_Add', () => this.openAddPlay(this.groupingId));
+        this.mainClick(add, 'Btn_Add', () => this.openAddUser(this.groupingId));
         this.mainClick(manage, 'Btn_Close', () => {
             this.memberRevision += 1; this.addRevision += 1;
             manage.active = false;
-            this.unique(form.node, 'AddPlay').active = false;
+            this.unique(form.node, 'AddUser').active = false;
             this.clearEmbeddedRows();
         });
-        const addPlay = this.unique(form.node, 'AddPlay');
-        this.mainClick(addPlay, 'Btn_Close', () => { this.addRevision += 1; addPlay.active = false; });
-        this.mainClick(addPlay, 'Btn_Search', () => { void this.findEmbeddedPlayer(); });
-        this.mainClick(addPlay, 'Btn_Add', () => { void this.saveEmbeddedMember(this.selectedPid, true); });
+        const addUser = this.unique(form.node, 'AddUser');
+        this.mainClick(addUser, 'Btn_Close', () => { this.addRevision += 1; addUser.active = false; });
+        this.mainClick(addUser, 'Btn_Search', () => { void this.findEmbeddedUser(); });
+        this.mainClick(addUser, 'Btn_Add', () => { void this.saveEmbeddedMember(this.selectedPid, true); });
     }
     private showMain(form: LegacyForm, value: unknown): void {
         const { popup, demo } = this.mainControls(form);
@@ -118,7 +118,7 @@ export class LegacyClubForbidController {
         this.unique(popup, 'Btn_AddForbid', Button).active = this.canManage();
         for (const name of ['EditBox_0', 'EditBox_1']) this.unique(popup, name, EditBox).getComponent(EditBox)!.string = '';
         demo.active = false;
-        this.unique(form.node, 'AddPlay').active = false;
+        this.unique(form.node, 'AddUser').active = false;
         this.unique(form.node, 'ManageMember').active = false;
         void this.loadGroups();
     }
@@ -145,16 +145,16 @@ export class LegacyClubForbidController {
             this.embeddedLabel(this.unique(node, 'PeopleCount'), 'lb', `${index + 1}.限制人数：${group.groupingSize ?? group.playerList?.length ?? 0}/15`);
             const players = group.playerList ?? [];
             for (let i = 0; i < 2; i += 1) {
-                const slot = this.unique(node, `Player_${i}`); const player = players[i]; slot.active = Boolean(player);
+                const slot = this.unique(node, `User_${i}`); const player = players[i]; slot.active = Boolean(player);
                 if (player) { this.embeddedLabel(slot, 'Name', String(player.name ?? '')); this.embeddedLabel(slot, 'ID', `ID:${player.pid ?? ''}`); }
             }
             const openMembers = () => { void this.openEmbeddedMembers(Number(group.groupingId ?? 0)); };
             for (const name of ['Btn_SetGroup', 'Btn_Add', 'Btn_DelGroup']) this.unique(node, name, Button).active = this.canManage();
             this.mainRowClick(node, 'Btn_SetGroup', openMembers);
-            this.mainRowClick(node, 'Btn_Add', () => this.openAddPlay(Number(group.groupingId ?? 0)));
+            this.mainRowClick(node, 'Btn_Add', () => this.openAddUser(Number(group.groupingId ?? 0)));
             this.mainRowClick(node, 'Btn_DelGroup', () => { void this.removeGroup(Number(group.groupingId ?? 0), node); });
             for (let i = 0; i < 2; i += 1) {
-                const slot = this.unique(node, `Player_${i}`); const player = players[i];
+                const slot = this.unique(node, `User_${i}`); const player = players[i];
                 this.unique(slot, 'Btn_Del', Button).active = this.canManage();
                 if (player) this.mainRowClick(slot, 'Btn_Del', () => { void this.removePid(Number(group.groupingId ?? 0), Number(player.pid ?? 0)); });
             }
@@ -162,9 +162,9 @@ export class LegacyClubForbidController {
         });
         content.getComponent(Layout)?.updateLayout();
     }
-    private openAddPlay(groupingId: number): void {
+    private openAddUser(groupingId: number): void {
         if (!this.mainForm || !this.canManage()) return;
-        const panel = this.unique(this.mainForm.node, 'AddPlay');
+        const panel = this.unique(this.mainForm.node, 'AddUser');
         this.addRevision += 1; this.groupingId = groupingId; this.selectedPid = 0;
         this.unique(panel, 'EditBox', EditBox).getComponent(EditBox)!.string = '';
         this.unique(panel, 'User').active = false;
@@ -188,11 +188,11 @@ export class LegacyClubForbidController {
     private async openEmbeddedMembers(groupingId: number): Promise<void> {
         const form = this.mainForm; if (!form || !this.canManage()) return;
         this.addRevision += 1; this.selectedPid = 0;
-        this.unique(form.node, 'AddPlay').active = false;
+        this.unique(form.node, 'AddUser').active = false;
         this.groupingId = groupingId;
         const panel = this.unique(form.node, 'ManageMember'); panel.active = true;
         const revision = ++this.memberRevision; const session = this.session;
-        const list = this.unique(panel, 'PlayerInfo', ScrollView);
+        const list = this.unique(panel, 'UserInfo', ScrollView);
         const demo = this.unique(list, 'Demo'); const content = list.getComponent(ScrollView)!.content!;
         this.clearEmbeddedRows();
         demo.active = false;
@@ -215,18 +215,18 @@ export class LegacyClubForbidController {
         }
         content.getComponent(Layout)?.updateLayout();
     }
-    private async findEmbeddedPlayer(): Promise<void> {
+    private async findEmbeddedUser(): Promise<void> {
         const form = this.mainForm; if (!form || !this.canManage()) return;
-        const panel = this.unique(form.node, 'AddPlay');
+        const panel = this.unique(form.node, 'AddUser');
         const text = this.unique(panel, 'EditBox', EditBox).getComponent(EditBox)!.string.trim();
         const revision = ++this.addRevision; const session = this.session;
         this.selectedPid = 0; this.unique(panel, 'User').active = false; this.unique(panel, 'Btn_Add', Button).active = false;
         if (!/^\d+$/.test(text) || !Number.isSafeInteger(Number(text)) || Number(text) <= 0) { await this.tip('请输入纯数字的成员ID'); return; }
-        let result: Player | { player?: Player } | null;
-        try { result = await this.client.request<Player | { player?: Player } | null>('club.CClubGroupingPidFind', { clubId: this.clubId(), pid: Number(text) }); }
+        let result: User | { player?: User } | null;
+        try { result = await this.client.request<User | { player?: User } | null>('club.CClubGroupingPidFind', { clubId: this.clubId(), pid: Number(text) }); }
         catch (error: unknown) { if (this.session === session && revision === this.addRevision) await this.tip(this.message(error, '查找成员失败')); return; }
         if (this.mainForm !== form || session !== this.session || revision !== this.addRevision || !panel.active) return;
-        const player = result && ('player' in result ? result.player : result as Player);
+        const player = result && ('player' in result ? result.player : result as User);
         if (!player || !Number.isSafeInteger(Number(player.pid)) || Number(player.pid) <= 0) { await this.tip('未找到有效成员'); return; }
         this.selectedPid = Number(player.pid);
         const user = this.unique(panel, 'User');
@@ -244,7 +244,7 @@ export class LegacyClubForbidController {
         this.saving = false;
         if (groupingId === this.groupingId) {
             if (addRevision === this.addRevision) {
-                this.addRevision += 1; this.selectedPid = 0; this.unique(form.node, 'AddPlay').active = false;
+                this.addRevision += 1; this.selectedPid = 0; this.unique(form.node, 'AddUser').active = false;
             }
             if (this.unique(form.node, 'ManageMember').active) await this.openEmbeddedMembers(groupingId);
         }
@@ -272,7 +272,7 @@ export class LegacyClubForbidController {
         for (const node of this.generated) if (isValid(node, true)) node.destroy();
         this.generated.clear();
         if (this.mainForm && isValid(this.mainForm.node, true)) {
-            this.unique(this.mainForm.node, 'AddPlay').active = false;
+            this.unique(this.mainForm.node, 'AddUser').active = false;
             this.unique(this.mainForm.node, 'ManageMember').active = false;
         }
         this.mainForm = null; this.clearMainRows();
@@ -327,23 +327,23 @@ export class LegacyClubForbidController {
             this.rowClick(node, 'btn_add', () => { void this.changeMember(info, true); }); this.rowClick(node, 'btn_del', () => { void this.changeMember(info, false); }); content.addChild(node); }
         content.getComponent(Layout)?.updateLayout();
     }
-    private async changeMember(player: Player, add: boolean): Promise<void> {
+    private async changeMember(player: User, add: boolean): Promise<void> {
         const unionId = Number(this.context.unionId ?? 0); const protocol = this.isUnionGrouping() ? `union.CUnionGroupingPid${add ? 'Add' : 'Remove'}` : `club.CClubGroupingPid${add ? 'Add' : 'Remove'}`;
         try { await this.client.request(protocol, { unionId, clubId: this.clubId(), groupingId: this.groupingId, pid: Number(player.pid ?? 0) }); await this.loadMembers(); await this.loadGroups(); this.context.onChanged?.(); }
         catch (e) { await this.tip(this.message(e, add ? '添加成员失败' : '移除成员失败')); }
     }
 
     private bindAdd(form: LegacyForm, path: string, unionGame: boolean): void {
-        this.click(form.node, 'btn_close', () => this.forms.close(path)); this.click(form.node, 'btn_search', () => { void this.findPlayer(form, unionGame); }); this.click(form.node, 'btn_add', () => { void this.addFoundPlayer(path, unionGame); });
+        this.click(form.node, 'btn_close', () => this.forms.close(path)); this.click(form.node, 'btn_search', () => { void this.findUser(form, unionGame); }); this.click(form.node, 'btn_add', () => { void this.addFoundUser(path, unionGame); });
     }
     private showAdd(form: LegacyForm, value: unknown): void { this.context = this.contextValue(value); this.groupingId = Number((value as ClubContext & { groupingId?: number })?.groupingId ?? 0); this.selectedPid = 0; const edit = this.desc(form.node, 'EditBox')?.getComponent(EditBox); if (edit) edit.string = ''; const user = this.desc(form.node, 'user'); if (user) user.active = false; const add = this.desc(form.node, 'btn_add'); if (add) add.active = false; }
-    private async findPlayer(form: LegacyForm, unionGame: boolean): Promise<void> {
+    private async findUser(form: LegacyForm, unionGame: boolean): Promise<void> {
         const pid = this.input(form.node, 'EditBox'); if (pid <= 0) { await this.tip('请输入纯数字的成员ID'); return; }
         const unionId = Number(this.context.unionId ?? 0); const protocol = unionGame ? 'union.CUnionFindPidInfo' : this.isUnionGrouping() ? 'union.CUnionGroupingPidFind' : 'club.CClubGroupingPidFind';
-        try { const result = await this.client.request<Player | { player?: Player }>(protocol, { unionId, clubId: this.clubId(), pid }); const player = 'player' in result && result.player ? result.player : result as Player; this.selectedPid = Number(player.pid ?? 0); const user = this.desc(form.node, 'user'); if (user) { user.active = true; this.player(user, player); } const add = this.desc(form.node, 'btn_add'); if (add) add.active = this.selectedPid > 0; }
+        try { const result = await this.client.request<User | { player?: User }>(protocol, { unionId, clubId: this.clubId(), pid }); const player = 'player' in result && result.player ? result.player : result as User; this.selectedPid = Number(player.pid ?? 0); const user = this.desc(form.node, 'user'); if (user) { user.active = true; this.player(user, player); } const add = this.desc(form.node, 'btn_add'); if (add) add.active = this.selectedPid > 0; }
         catch (e) { await this.tip(this.message(e, '查找成员失败')); }
     }
-    private async addFoundPlayer(path: string, unionGame: boolean): Promise<void> {
+    private async addFoundUser(path: string, unionGame: boolean): Promise<void> {
         if (!this.selectedPid) return; const unionId = Number(this.context.unionId ?? 0); const protocol = unionGame ? 'union.CUnionBanGamePlayerAdd' : this.isUnionGrouping() ? 'union.CUnionGroupingPidAdd' : 'club.CClubGroupingPidAdd';
         try { await this.client.request(protocol, { unionId, clubId: this.clubId(), groupingId: this.groupingId, pid: this.selectedPid }); await this.tip('添加成功'); this.forms.close(path); await this.loadMembers(); await this.loadGroups(); this.context.onChanged?.(); }
         catch (e) { await this.tip(this.message(e, '添加成员失败')); }
@@ -369,7 +369,7 @@ export class LegacyClubForbidController {
     private clubId(): number { return Number(this.context.id ?? this.context.clubId ?? 0); }
     private isUnionGrouping(): boolean { return this.context.groupingScope === 'union'; }
     private canManage(): boolean { return Number(this.context.minister ?? 0) > 0; }
-    private player(root: Node, player: Player): void { this.label(root, 'name', String(player.name ?? '')); this.label(root, 'id', `ID:${player.pid ?? ''}`); }
+    private player(root: Node, player: User): void { this.label(root, 'name', String(player.name ?? '')); this.label(root, 'id', `ID:${player.pid ?? ''}`); }
     private label(root: Node, name: string, value: string): void {
         const base = this.desc(root, name);
         const label = base?.getComponent(Label) ?? this.desc(base ?? root, 'lb')?.getComponent(Label) ?? null;

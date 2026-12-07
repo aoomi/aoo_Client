@@ -2,11 +2,11 @@ import { Button, JsonAsset, Label, Layout, Node, ScrollView, Toggle, instantiate
 import { ProtocolClient } from '../../../Common/Code/Runtime/network/ProtocolClient';
 import { populateAuthoritativeGameNames } from '../../../Games/Common/Code/Catalog/CatalogFamilyBindings';
 import { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
-import { ScrollEvents } from '../../../Common/Code/UI/UnifiedScroll';
+import { InfiniteScrollTrigger } from '../../../Common/Code/UI/InfiniteScrollTrigger';
 import { setClubDynamicLabel } from './ClubDynamicLabel';
 
-interface RankPlayer { pid?: number; name?: string; iconUrl?: string }
-interface RankRow { id?: number; pid?: number; itemsValue?: number; player?: RankPlayer }
+interface RankUser { pid?: number; name?: string; iconUrl?: string }
+interface RankRow { id?: number; pid?: number; itemsValue?: number; player?: RankUser }
 interface RankData { recordList?: RankRow[]; clubRankedZhongZhiSelf?: RankRow }
 interface RankResponse { data?: RankData }
 interface RankContext { id?: number; clubId?: number; unionId?: number; unionName?: string; unionSign?: number; rankedOpenZhongZhi?: boolean; rankedOpenEntryZhongZhi?: boolean }
@@ -14,12 +14,14 @@ interface RankContext { id?: number; clubId?: number; unionId?: number; unionNam
 export class LegacyUnionZhongzhiRankController {
     private form: LegacyForm | null = null;
     private context: RankContext = {};
-    private page = 1;
+    private page = 0;
     private getType = 0;
     private rankType = 0;
     private gameType = -1;
     private wechatName = true;
     private loading = false;
+    private reachedEnd = false;
+    private requestGeneration = 0;
     private initializing = false;
     private readonly games = new Map<number, string>();
     private readonly disposers: Array<() => void> = [];
@@ -33,11 +35,11 @@ export class LegacyUnionZhongzhiRankController {
         this.forms.register('ui/club_2/Skin2UnionRankZhongZhi', { zOrder: 10, lifecycle: {
             onCreate: (form) => this.bind(form),
             onShow: (form, value, unionId, unionName, unionPostType, minister, unionSign, levelPromotion, rankedOpen, rankedEntry, defaultDay) => this.show(form, value, unionId, unionName, unionSign, rankedOpen, rankedEntry, defaultDay),
-            onClose: () => { this.clearRows(); this.form = null; },
+            onClose: () => { this.requestGeneration += 1; this.loading = false; this.clearRows(); this.form = null; },
         }});
     }
 
-    public dispose(): void { this.clearRows(); for (const dispose of this.disposers.splice(0)) dispose(); }
+    public dispose(): void { this.requestGeneration += 1; this.loading = false; this.clearRows(); for (const dispose of this.disposers.splice(0)) dispose(); }
 
     private bind(form: LegacyForm): void {
         this.click(form.node, 'btn_close', () => this.forms.close('ui/club_2/Skin2UnionRankZhongZhi'));
@@ -48,7 +50,7 @@ export class LegacyUnionZhongzhiRankController {
         for (let type = 0; type < 5; type += 1) {
             const toggle = this.desc(form.node, `toggle${type}`)?.getComponent(Toggle);
             if (!toggle) continue;
-            const change = () => { if (!toggle.isChecked) return; this.rankType = type; this.page = 1; this.active(form.node, 'toggleContainer', false); this.label(form.node, 'lb_4', ['参与房间数', '参与小局数', '积分', '大赢家', '比赛最高分'][type] ?? ''); void this.load(true); };
+            const change = () => { if (!toggle.isChecked) return; this.rankType = type; this.resetPaging(); this.active(form.node, 'toggleContainer', false); this.label(form.node, 'lb_4', ['参与房间数', '参与小局数', '积分', '大赢家', '比赛最高分'][type] ?? ''); void this.load(true); };
             toggle.node.on(Toggle.EventType.TOGGLE, change);
             this.disposers.push(() => toggle.node.off(Toggle.EventType.TOGGLE, change));
         }
@@ -61,16 +63,19 @@ export class LegacyUnionZhongzhiRankController {
         }
         const scroll = this.desc(form.node, 'rankScrollView')?.getComponent(ScrollView);
         if (scroll) {
-            const more = () => { if (this.loading) return; this.page += 1; void this.load(false); };
-            this.disposers.push(ScrollEvents.onBottom(scroll, more));
+            const more = () => { if (this.loading || this.reachedEnd) return; void this.load(false); };
+            this.disposers.push(InfiniteScrollTrigger.bind(scroll, more));
         }
     }
 
     private show(form: LegacyForm, value: unknown, unionId: unknown, unionName: unknown, unionSign: unknown, rankedOpen: unknown, rankedEntry: unknown, defaultDay: unknown): void {
         this.form = form;
+        this.requestGeneration += 1;
+        this.loading = false;
         if (value && typeof value === 'object') this.context = value as RankContext;
         else this.context = { clubId: Number(value ?? 0), unionId: Number(unionId ?? 0), unionName: String(unionName ?? ''), unionSign: Number(unionSign ?? 0), rankedOpenZhongZhi: Boolean(rankedOpen), rankedOpenEntryZhongZhi: Boolean(rankedEntry) };
-        this.page = 1;
+        this.page = 0;
+        this.reachedEnd = false;
         this.rankType = 0;
         this.gameType = -1;
         this.wechatName = true;
@@ -92,7 +97,7 @@ export class LegacyUnionZhongzhiRankController {
 
     private selectDay(day: number): void {
         this.getType = day;
-        this.page = 1;
+        this.resetPaging();
         const root = this.form?.node;
         if (!root) return;
         for (let index = 0; index < 4; index += 1) {
@@ -109,17 +114,25 @@ export class LegacyUnionZhongzhiRankController {
     private async load(refresh: boolean): Promise<void> {
         const root = this.form?.node;
         if (!root || this.loading) return;
+        const form = this.form;
+        const requestedPage = refresh ? 1 : this.page + 1;
+        const generation = ++this.requestGeneration;
         this.loading = true;
         try {
-            const response = await this.client.request<RankResponse>('Club.CClubReportRanked', { clubId: Number(this.context.id ?? this.context.clubId ?? 0), unionId: Number(this.context.unionId ?? 0), pageNum: this.page, type: this.rankType, getType: this.getType, gameType: this.gameType });
+            const response = await this.client.request<RankResponse>('Club.CClubReportRanked', { clubId: Number(this.context.id ?? this.context.clubId ?? 0), unionId: Number(this.context.unionId ?? 0), pageNum: requestedPage, type: this.rankType, getType: this.getType, gameType: this.gameType });
+            if (generation !== this.requestGeneration || this.form !== form) return;
             const data = response.data ?? response as unknown as RankData;
             const rows = data.recordList ?? [];
-            if (!rows.length && this.page > 1) { this.page -= 1; return; }
+            if (!rows.length && requestedPage > 1) { this.reachedEnd = true; return; }
+            this.page = requestedPage;
+            this.reachedEnd = rows.length < 20;
             this.render(rows, refresh);
             this.renderSelf(data.clubRankedZhongZhiSelf);
-        } catch (error) { await this.tip(error instanceof Error ? error.message : '获取中至排行榜失败'); }
-        finally { this.loading = false; }
+        } catch (error) { if (generation === this.requestGeneration && this.form === form) await this.tip(error instanceof Error ? error.message : '获取中至排行榜失败'); }
+        finally { if (generation === this.requestGeneration) this.loading = false; }
     }
+
+    private resetPaging(): void { this.requestGeneration += 1; this.loading = false; this.page = 0; this.reachedEnd = false; }
 
     private render(rows: RankRow[], refresh: boolean): void {
         const root = this.form?.node;
@@ -175,7 +188,7 @@ export class LegacyUnionZhongzhiRankController {
             node.active = true;
             this.label(node, 'lb_btnGame', name);
             this.active(node, 'img_sjxz', id === this.gameType);
-            this.rowClick(node, () => { this.gameType = id; this.page = 1; this.label(root, 'lb_3', name); this.active(root, 'img_gamedi', false); this.renderGames(root); void this.load(true); });
+            this.rowClick(node, () => { this.gameType = id; this.resetPaging(); this.label(root, 'lb_3', name); this.active(root, 'img_gamedi', false); this.renderGames(root); void this.load(true); });
             panel.addChild(node);
         }
     }

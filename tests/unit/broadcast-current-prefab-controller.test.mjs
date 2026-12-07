@@ -214,6 +214,16 @@ test('LegacyFormManager makes registered routes authoritative and preserves unre
     legacy.manager.destroy();
 });
 
+test('LegacyFormManager scopes the longer first-decode guard to ClubMain only', () => {
+    const { manager } = formLoaderHarness();
+    assert.equal(manager.formLoadTimeout('club/default/ClubMain'), 30_000);
+    assert.equal(manager.formLoadTimeout('club/skin-1/UIClubMain_1'), 30_000);
+    assert.equal(manager.formLoadTimeout('club/skin-2/UIClubMain_2'), 30_000);
+    assert.equal(manager.formLoadTimeout('club/default/UnionMgr'), 15_000);
+    assert.equal(manager.formLoadTimeout('lobby/LobbyMain'), 15_000);
+    manager.destroy();
+});
+
 test('Broadcast queues authoritative notices once, scrolls, closes programmatically and destroys cleanly', async () => {
     class Vec3 {
         constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }

@@ -17,7 +17,7 @@ export class PdkShareController {
 
     public shareLink(): void {
         const room = this.runtime.getRoom();
-        const players = this.runtime.getRoomPosManager().GetRoomAllPlayerInfo() ?? {};
+        const players = this.runtime.getRoomPosManager().GetRoomAllUserInfo() ?? {};
         const names = Object.keys(players).map((key) => String(players[key]?.name ?? '')).filter(Boolean);
         const roomKey = String(room.GetRoomProperty('key') ?? '');
         this.share({

@@ -321,7 +321,7 @@ export class CD299LandscapeRoomViewComponent extends Component implements CD299R
             const node = root.getChildByPath(path);
             if (node) node.active = false;
         }
-        const list = root.getChildByPath('PlayerList/Content')?.getComponent(StaticList);
+        const list = root.getChildByPath('UserList/Content')?.getComponent(StaticList);
         if (!list) {
             this.closeSmallSettlementHistory();
             throw new Error('[CD299] public small settlement list is unavailable');
@@ -353,9 +353,9 @@ export class CD299LandscapeRoomViewComponent extends Component implements CD299R
                 ? Math.min(mountSize.width / variantSize.width, mountSize.height / variantSize.height) : 1;
             head.setScale(new Vec3(scale, scale, 1));
             if (variant) head.setPosition(-variant.position.x * scale, -variant.position.y * scale, 0);
-            const name = head.getChildByPath('List/Lb_PlayerName')?.getComponent(Label);
+            const name = head.getChildByPath('List/Lb_UserName')?.getComponent(Label);
             if (name) name.string = `玩家${player.playerId}`;
-            void controller?.showPlayerAvatar(player.playerId);
+            void controller?.showUserAvatar(player.playerId);
         });
         const close = root.getChildByPath('Bottom/Btn/Btn_Return');
         if (!close?.getComponent(Button)) {
@@ -395,7 +395,7 @@ export class CD299LandscapeRoomViewComponent extends Component implements CD299R
         const winnerScore = winner?.getChildByName('BestWinnerScoreLabel');
         const bottomBar = panel?.getChildByName('BottomBar');
         // XQP ChessRoomLoopBigSettlementWindow authors one local-player card at
-        // Player(0,30): Head(0,50), Score(0,-30), retention(0,-100), with the
+        // User(0,30): Head(0,50), Score(0,-30), retention(0,-100), with the
         // two actions at Bottom(0,-190).  The shared poker big-settlement
         // template defaults to a multi-player MVP layout, so project this
         // CD299 instance onto the authoritative loop-settlement geometry.
@@ -447,8 +447,8 @@ export class CD299LandscapeRoomViewComponent extends Component implements CD299R
             const targetAvatar = winnerHead?.getChildByPath('AvatarSquare/AvatarMask/AvatarImage')?.getComponent(Sprite);
             if (sourceAvatar?.spriteFrame && targetAvatar) targetAvatar.spriteFrame = sourceAvatar.spriteFrame;
         }
-        const content = result.getChildByPath('FinalSettlementPanel/PlayerList/PlayerListView/PlayerListContent');
-        const template = content?.getChildByName('PlayerItemTemplate');
+        const content = result.getChildByPath('FinalSettlementPanel/UserList/UserListView/UserListContent');
+        const template = content?.getChildByName('UserItemTemplate');
         if (content) content.parent!.parent!.active = false;
         const normal = result.getChildByPath('FinalSettlementPanel/BottomBar/NormalActions');
         const finished = result.getChildByPath('FinalSettlementPanel/BottomBar/FinishedActions');
@@ -469,7 +469,7 @@ export class CD299LandscapeRoomViewComponent extends Component implements CD299R
             roomId: snapshot.roomId, stateVersion: snapshot.stateVersion,
             template: `${route.bundleName}/${route.assetPath ?? route.templateId}`,
             playerCount: seated.length, viewerSeat: snapshot.viewerSeat,
-            viewerPlayerId: snapshot.players[snapshot.viewerSeat] ?? 0,
+            viewerUserId: snapshot.players[snapshot.viewerSeat] ?? 0,
             authorityResults: seated,
         });
     }
@@ -792,7 +792,7 @@ export class CD299LandscapeRoomViewComponent extends Component implements CD299R
     public showScore(seat: number, value: number): void {
         this.scores.set(seat, value);
         const head = this.headController(seat)?.node;
-        const score = head?.getChildByPath('Game/Head/PlayerInfo/Lb_PlayerScore')?.getComponent(Label);
+        const score = head?.getChildByPath('Game/Head/UserInfo/Lb_UserScore')?.getComponent(Label);
         if (score) score.string = String(value);
     }
 
@@ -1382,7 +1382,7 @@ export class CD299LandscapeRoomViewComponent extends Component implements CD299R
     }
 
     private seat(index: number): Node {
-        const node = this.path(`Players/Seat_${index}`);
+        const node = this.path(`Users/Seat_${index}`);
         if (!node) throw new Error(`[CD299] fixed landscape seat=${index} missing`);
         return node;
     }
@@ -1681,14 +1681,14 @@ export class CD299LandscapeRoomViewComponent extends Component implements CD299R
         if (!controller) throw new Error('[CD299] CommonHead missing controller');
         controller.useSkin('XQP_CIRCULAR');
         this.bindSeatTarget(head, seat, this.sittableSeats.has(seat));
-        controller.showGamePlayer(occupied);
+        controller.showGameUser(occupied);
         controller.showReady(false);
-        const name = head.getChildByPath('Game/Head/PlayerInfo/Lb_PlayerName')?.getComponent(Label);
-        const score = head.getChildByPath('Game/Head/PlayerInfo/Lb_PlayerScore')?.getComponent(Label);
+        const name = head.getChildByPath('Game/Head/UserInfo/Lb_UserName')?.getComponent(Label);
+        const score = head.getChildByPath('Game/Head/UserInfo/Lb_UserScore')?.getComponent(Label);
         if (name) name.string = occupied ? `玩家${playerId}` : '';
         if (score) score.string = occupied ? String(this.scores.get(seat) ?? 0) : '';
         this.applyBankerState(head, occupied && this.bankerSeats.has(seat));
-        if (occupied) await controller.showPlayerAvatar(playerId!);
+        if (occupied) await controller.showUserAvatar(playerId!);
     }
 
     private headController(seat: number): CommonHeadController | null {

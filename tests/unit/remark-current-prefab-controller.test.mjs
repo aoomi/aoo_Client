@@ -8,8 +8,8 @@ import ts from '/Applications/Cocos/Creator/3.8.8/CocosCreator.app/Contents/Reso
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const source = fs.readFileSync(path.join(root, 'assets/Modules/Profile/Code/RemarkController.ts'), 'utf8');
-const memberSource = fs.readFileSync(path.join(root, 'assets/Club/Code/Runtime/LegacyClubMemberController.ts'), 'utf8');
-const promotionSource = fs.readFileSync(path.join(root, 'assets/Club/Code/Runtime/LegacyClubPromotionController.ts'), 'utf8');
+const memberSource = fs.readFileSync(path.join(root, 'assets/Club/Code/Runtime/ClubUsersController.ts'), 'utf8');
+const promotionSource = fs.readFileSync(path.join(root, 'assets/Club/Code/Runtime/UnionCaptainController.ts'), 'utf8');
 const registry = fs.readFileSync(path.join(root, 'assets/Common/Code/Runtime/ui/ModulePrefabRegistry.ts'), 'utf8');
 const lobby = fs.readFileSync(path.join(root, 'assets/Lobby/Code/LobbyScreenController.ts'), 'utf8');
 const nativeMap = fs.readFileSync(path.join(root, 'assets/Common/Config/NativeMaps/prefab-path-map.json'), 'utf8');
@@ -31,7 +31,7 @@ test('current Remark prefab has one authoritative code path and current controls
     assert.match(source, /layoutPolicy: 'AUTHORED'/);
     assert.doesNotMatch(source, /form\.find\('btn_close'\)|form\.find\('btn_save'\)|input\/EditBox|label_name|label_ID|saveRemark|bindRemark|showRemark/);
     assert.doesNotMatch(memberSource, /\b(?:saveRemark|bindRemark|showRemark|remarkPlayer)\b/);
-    assert.match(memberSource, /remarkPlayerContext\(player\)/);
+    assert.match(memberSource, /remarkUserContext\(player\)/);
     assert.match(memberSource, /applyRemarkChange\(player, remarkName\)/);
     assert.match(promotionSource, /applyRemarkChange\(row, remarkName\)/);
     assert.match(registry, /UILobbyRemark:\s*\{ bundle: 'profile-ui', asset: 'Prefab\/Remark' \}/);
@@ -62,7 +62,7 @@ test('Remark controller saves with generation safety, recovers failures and clos
         module,
         require(name) {
             if (name === 'cc') return cc;
-            if (name.endsWith('/PlayerAvatarService')) return { PlayerAvatarService: { frame: async playerId => ({ playerId }) } };
+            if (name.endsWith('/UserAvatarService')) return { UserAvatarService: { frame: async playerId => ({ playerId }) } };
             return {};
         },
         console,
@@ -93,7 +93,7 @@ test('Remark controller saves with generation safety, recovers failures and clos
     lifecycle.onCreate(form);
     const wirePlayer = { pid: 635679, name: '兼容列表显示', playerName: '玩家昵称', remarkName: '旧备注' };
     const openWirePlayer = () => ({
-        ...module.exports.remarkPlayerContext(wirePlayer),
+        ...module.exports.remarkUserContext(wirePlayer),
         onChanged(value) { module.exports.applyRemarkChange(wirePlayer, value); changed.push(value); },
     });
     lifecycle.onShow(form, openWirePlayer());
@@ -114,7 +114,7 @@ test('Remark controller saves with generation safety, recovers failures and clos
     assert.equal(JSON.stringify(pending[0].body), JSON.stringify({ clubId: 77, remarkID: 635679, remarkName: '第一版' }));
     const secondPlayer = { pid: 8, name: '兼容备注显示', playerName: '第二位', remarkName: '第二位备注' };
     const openSecondPlayer = () => ({
-        ...module.exports.remarkPlayerContext(secondPlayer),
+        ...module.exports.remarkUserContext(secondPlayer),
         onChanged(value) { module.exports.applyRemarkChange(secondPlayer, value); changed.push(`new:${value}`); },
     });
     lifecycle.onShow(form, openSecondPlayer());

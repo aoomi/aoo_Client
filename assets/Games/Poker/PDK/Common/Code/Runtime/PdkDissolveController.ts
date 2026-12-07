@@ -74,10 +74,10 @@ export class PdkDissolveAdapter {
         const raw = room.GetRoomProperty('dissolve');
         const dissolve = raw && typeof raw === 'object' && !Array.isArray(raw)
             ? raw as Record<string, unknown> : {};
-        const rawPlayers = runtime.getRoomPosManager().GetRoomAllPlayerInfo() ?? {};
+        const rawUsers = runtime.getRoomPosManager().GetRoomAllUserInfo() ?? {};
         const players: Record<string, { readonly name?: string } | undefined> = {};
         for (let index = 0; index < 10; index += 1) {
-            const player = rawPlayers[index] as Record<string, unknown> | undefined;
+            const player = rawUsers[index] as Record<string, unknown> | undefined;
             if (player && typeof player === 'object') players[String(index)] = {
                 name: String(player.name ?? ''),
             };

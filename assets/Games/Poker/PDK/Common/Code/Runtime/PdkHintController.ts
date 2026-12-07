@@ -41,7 +41,7 @@ public tip(): void {
             this.host.hintRequestedDuringPlay = true;
             console.info('[CommonRoomHintQueuedDuringPlay]', {
                 roomId: this.host.roomId(),
-                playerId: this.host.runtime.getPlayerId(),
+                playerId: this.host.runtime.getUserId(),
                 stateVersion: Number(this.host.runtime.getRoom().GetRoomProperty('stateVersion') ?? -1),
                 operationId: String(this.host.record(
                     (this.host.runtime.getRoomSet().GetRoomSetInfo() ?? {}).operationDeadline,
@@ -90,7 +90,7 @@ public tip(): void {
             const paintedAt = globalThis.performance?.now?.() ?? Date.now();
             console.info('[CommonRoomHintLatency]', {
                 roomId: this.host.roomId(),
-                playerId: this.host.runtime.getPlayerId(),
+                playerId: this.host.runtime.getUserId(),
                 gameCode: diagnosticGameCode,
                 policyId: diagnosticPolicyId,
                 minimumStraightLength: Number(this.host.activeHintPlan?.rules.minimumStraightLength),
@@ -488,7 +488,7 @@ public sortedLegalTipCandidates(
     }
 
 public requiredReportedSingleRank(): number | null {
-        const nextSeat = (this.host.clientSeat() + 1) % this.host.authoritativePlayerCount();
+        const nextSeat = (this.host.clientSeat() + 1) % this.host.authoritativeUserCount();
         if (this.host.remainingCards.get(nextSeat) !== 1) return null;
         const hand = (this.host.logic.GetHandCard() ?? []).map(Number);
         if (hand.length === 0) return null;
@@ -620,7 +620,7 @@ public async autoHintForAuthoritativeTurn(
             console.info('[CommonRoomAutoHintSkipped]', {
                 reason: 'MANUAL_SELECTION_OWNS_TURN',
                 roomId: this.host.roomId(),
-                playerId: this.host.runtime.getPlayerId(),
+                playerId: this.host.runtime.getUserId(),
                 stateVersion: Number(this.host.runtime.getRoom().GetRoomProperty('stateVersion') ?? -1),
                 expectedSelectionRevision,
                 currentSelectionRevision: this.host.selectionIntentRevision,

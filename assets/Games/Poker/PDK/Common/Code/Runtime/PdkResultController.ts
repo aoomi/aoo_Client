@@ -14,7 +14,7 @@ const PDK_SMALL_SETTLEMENT_FORM = 'settlement/poker/SmallSettlement';
 const PDK_BIG_SETTLEMENT_FORM = 'settlement/poker/BigSettlement';
 const PLAYED_HAND_GAP = 2;
 
-interface ResultPlayer {
+interface ResultUser {
     readonly dataSeat: number;
     readonly player: Record<string, unknown>;
 }
@@ -151,20 +151,20 @@ export class PdkResultController {
 
     private render(): void {
         const room = this.runtime.getRoom();
-        const playersByPos = this.runtime.getRoomPosManager().GetRoomAllPlayerInfo() ?? {};
-        const historicalPlayers = this.viewSetEnd.posInfo;
+        const playersByPos = this.runtime.getRoomPosManager().GetRoomAllUserInfo() ?? {};
+        const historicalUsers = this.viewSetEnd.posInfo;
         const seatKeys = new Set([
             ...Object.keys(playersByPos),
-            ...(Array.isArray(historicalPlayers)
-                ? historicalPlayers.map((_, index) => String(index))
-                : historicalPlayers && typeof historicalPlayers === 'object'
-                    ? Object.keys(historicalPlayers) : []),
+            ...(Array.isArray(historicalUsers)
+                ? historicalUsers.map((_, index) => String(index))
+                : historicalUsers && typeof historicalUsers === 'object'
+                    ? Object.keys(historicalUsers) : []),
         ]);
-        const players: ResultPlayer[] = [...seatKeys]
+        const players: ResultUser[] = [...seatKeys]
             .map((key) => {
                 const dataSeat = Number(key);
                 const live = this.objectValue(playersByPos[key]);
-                const historical = this.objectValue(this.indexed(historicalPlayers, dataSeat));
+                const historical = this.objectValue(this.indexed(historicalUsers, dataSeat));
                 return { dataSeat, player: { ...historical, ...live } };
             })
             .filter(({ dataSeat }) => Number.isSafeInteger(dataSeat) && dataSeat >= 0)
@@ -197,9 +197,9 @@ export class PdkResultController {
         // Leaving the completed room belongs to FinalSettlement after totals are visible.
         this.active('Bottom/Btn/Btn_Return', false);
 
-        const list = this.node('PlayerList/Content')?.getComponent(StaticList);
+        const list = this.node('UserList/Content')?.getComponent(StaticList);
         if (!list) throw new Error('SmallSettlement 缺少 StaticList');
-        list.setData(players, (item, entry) => this.renderPlayer(item, entry));
+        list.setData(players, (item, entry) => this.renderUser(item, entry));
     }
 
     /**
@@ -238,8 +238,8 @@ export class PdkResultController {
             const envelope = this.objectValue(raw);
             const detail = this.objectValue(envelope.data ?? envelope);
             const rounds = Array.isArray(detail.rounds) ? detail.rounds : [];
-            const players = this.runtime.getRoomPosManager().GetRoomAllPlayerInfo() ?? {};
-            const seatByPlayer = new Map<number, number>();
+            const players = this.runtime.getRoomPosManager().GetRoomAllUserInfo() ?? {};
+            const seatByUser = new Map<number, number>();
             const historicalSeatCount = rounds.reduce((maximum, value) => {
                 const round = this.objectValue(value);
                 const settlement = this.objectValue(round.settlement);
@@ -251,7 +251,7 @@ export class PdkResultController {
             Object.entries(players).forEach(([seat, value]) => {
                 const player = this.objectValue(value);
                 const playerId = Number(player.pid ?? player.playerId ?? 0);
-                if (playerId > 0) seatByPlayer.set(playerId, Number(seat));
+                if (playerId > 0) seatByUser.set(playerId, Number(seat));
             });
             const totals = Array.from({ length: seatCount }, () => 0);
             for (const rawRound of rounds) {
@@ -269,11 +269,11 @@ export class PdkResultController {
                 const entries = Array.isArray(settlement.entries) ? settlement.entries : [];
                 for (const [entryIndex, rawEntry] of entries.entries()) {
                     const entry = this.objectValue(rawEntry);
-                    const mappedSeat = seatByPlayer.get(Number(entry.playerId ?? 0));
+                    const mappedSeat = seatByUser.get(Number(entry.playerId ?? 0));
                     const seat = mappedSeat ?? (entryIndex < seatCount ? entryIndex : undefined);
                     if (seat === undefined) continue;
                     const playerId = Number(entry.playerId ?? 0);
-                    if (playerId > 0 && mappedSeat === undefined) seatByPlayer.set(playerId, seat);
+                    if (playerId > 0 && mappedSeat === undefined) seatByUser.set(playerId, seat);
                     const delta = Number(entry.scoreDelta ?? 0);
                     pointList[seat] = Number.isFinite(delta) ? delta : 0;
                     totals[seat] += pointList[seat];
@@ -425,7 +425,7 @@ export class PdkResultController {
         return /^(?:\d{6}|\d{7}|\d{8}|\d{11})$/.test(value);
     }
 
-    private renderPlayer(item: Node, entry: ResultPlayer): void {
+    private renderUser(item: Node, entry: ResultUser): void {
         const { dataSeat, player } = entry;
         const point = Number(this.indexed(this.viewSetEnd.pointList, dataSeat) ?? 0);
         const total = Number(this.indexed(this.viewSetEnd.totalPointList, dataSeat) ?? point);
@@ -434,7 +434,7 @@ export class PdkResultController {
         const remainingCount = this.remainingCount(remainingSource, remaining);
         const playedHands = this.playedHands(dataSeat);
         const played = playedHands.flatMap((hand) => hand.cards);
-        void this.renderPlayerHead(item, player).catch((error: unknown) => {
+        void this.renderUserHead(item, player).catch((error: unknown) => {
             console.error('PDK 小结算公共头像加载失败', error);
         });
         this.nodeActive(item, 'Score/Lb_Lose', point < 0);
@@ -502,7 +502,7 @@ export class PdkResultController {
         });
     }
 
-    private async renderPlayerHead(item: Node, player: Record<string, unknown>): Promise<void> {
+    private async renderUserHead(item: Node, player: Record<string, unknown>): Promise<void> {
         const mount = this.nodeAt(item, 'Head');
         if (!mount) throw new Error('SmallSettlement 条目缺少 Head 挂点');
         const headPort = this.commonHeadPort;
@@ -521,9 +521,9 @@ export class PdkResultController {
         // CommonHead keeps all three variants separated for prefab editing. Align
         // the selected List variant itself with the settlement's authored Head mount.
         head.setPosition(-listVariant.position.x * scale, -listVariant.position.y * scale, 0);
-        this.nodeText(head, 'List/Lb_PlayerName', String(player.name ?? player.nickName ?? ''));
+        this.nodeText(head, 'List/Lb_UserName', String(player.name ?? player.nickName ?? ''));
         this.nodeActive(head, 'List/Icon_Banker', Number(player.pid) === Number(this.runtime.getRoom().GetRoomProperty('ownerID')));
-        await mounted.controller.showPlayerAvatar(Number(player.pid ?? 0), String(player.headImageUrl ?? ''));
+        await mounted.controller.showUserAvatar(Number(player.pid ?? 0), String(player.headImageUrl ?? ''));
     }
 
     private async renderRemainingCards(item: Node, values: readonly number[]): Promise<void> {

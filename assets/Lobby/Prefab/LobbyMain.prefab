@@ -421,7 +421,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "Player",
+    "_name": "User",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -1050,7 +1050,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerBackground",
+    "_name": "UserBackground",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -1186,7 +1186,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerId",
+    "_name": "UserId",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -1345,7 +1345,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerName",
+    "_name": "UserName",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {

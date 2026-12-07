@@ -21,8 +21,8 @@ test('club templates use one authoritative restore path with stale-response reje
     assert.match(main, /refreshRoomsFromTemplatePush[\s\S]*restoreAuthoritativeTemplates/);
     assert.match(main, /const roomPacket = unionId > 0 \? 'union\.CUnionGetAllRoomMin' : 'club\.CClubGetAllRoomMin'/,
         '实体房间必须按当前亲友圈或联盟作用域读取');
-    assert.match(main, /Promise\.all\(\[[\s\S]*request<unknown>\(roomPacket, scope\)/,
-        '2.2.2 大厅语义必须同时恢复实体房间和模板空桌');
+    assert.match(main, /let result = await this\.client\.request<unknown>\(packet, scope\)[\s\S]*const activeResult = await this\.client\.request<unknown>\(roomPacket, scope\)[\s\S]*mergeLobbyRooms\(templates, this\.activeRoomArray\(activeResult\)\)/,
+        '2.2.2 大厅语义必须读取模板空桌和实体房间，并在两类权威投影完成后原子合并');
     assert.match(main, /return \[\.\.\.active, \.\.\.templates\]/,
         '玩家进入模板房后仍须保留该模板的空桌');
     assert.match(main, /Number\(room\.playerNum \?\? 0\) > 0[\s\S]*Number\(template\?\.playerNum \?\? 0\)/,
@@ -33,7 +33,7 @@ test('club templates use one authoritative restore path with stale-response reje
         '2.2.2 玩家退房必须清空实体桌对应座位');
     assert.match(main, /candidate\.isClose === true[\s\S]*this\.rooms\.splice/,
         '实体房关闭只删除实体桌，不能删除模板空桌');
-    assert.match(main, /renderDeskPlayers\(node, room, commonHeadPrefab\)/,
+    assert.match(main, /renderDeskUsers\(node, room, commonHeadPrefab\)/,
         '实体桌必须把服务端座位状态渲染到桌子');
     assert.match(main, /Number\(seat\.parent\?\.name \?\? -1\)[\s\S]*value\?\.pos[\s\S]*seatNo/,
         '亲友圈大厅桌位必须与游戏内权威座位编号一致');

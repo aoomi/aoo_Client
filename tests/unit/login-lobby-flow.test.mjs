@@ -469,18 +469,21 @@ test('AYCP has one authoritative resource root, native client bundle, and canoni
 test('club and NJPDK production routes use real protocol requests with recovery paths', () => {
     const club = fs.readFileSync(path.join(clientRoot,
         'assets/Club/Code/Runtime/LegacyClubMainController.ts'), 'utf8');
+    const clubAddUser = fs.readFileSync(path.join(clientRoot,
+        'assets/Club/Code/Runtime/ClubAddUserController.ts'), 'utf8');
     const create = fs.readFileSync(path.join(clientRoot,
         'assets/Modules/CreateRoom/Code/PlaySelectorController.ts'), 'utf8');
     const management = fs.readFileSync(path.join(clientRoot,
-        'assets/Club/Code/Runtime/LegacyClubManagementController.ts'), 'utf8');
+        'assets/Club/Code/Runtime/ClubSetController.ts'), 'utf8');
     const pdkSocial = fs.readFileSync(path.join(clientRoot,
         'assets/Games/Poker/PDK/Common/Code/Runtime/PdkSwitchCoordinator.ts'), 'utf8');
-    assert.match(club, /CClubFindPIDInfo[\s\S]*CClubFindPIDAdd/);
+    assert.match(clubAddUser, /CClubFindPIDInfo[\s\S]*CClubFindPIDAdd/);
     assert.match(club, /SClub_GetAllRoomMin[\s\S]*renderRooms\(\)/);
     assert.match(create, /selectedGame/);
     assert.match(create, /gateway\.create[\s\S]*type: 'CLUB'/);
     assert.doesNotMatch(create, /club\.CClubCreateRoom/);
     assert.match(management, /club\.CClubClose[\s\S]*catch/);
-    assert.match(pdkSocial, /common\.room\.dispatch/);
-    assert.match(pdkSocial, /sendCommonSocial/);
+    assert.match(pdkSocial, /RoomNetworkControllerMount\.createCommonRoomDefaultPorts/);
+    assert.match(pdkSocial, /voiceCapture: commonDefaults\.voiceCapture/);
+    assert.match(pdkSocial, /voiceWindow: commonDefaults\.voiceWindow/);
 });

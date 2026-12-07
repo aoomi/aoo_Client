@@ -91,10 +91,10 @@ export class HzmjReplayController {
     private applyMetadata(packet: ReplayMetadata): void {
         this.roomId = Number(packet.roomID ?? 0);
         this.tabId = Number(packet.tabId ?? 0);
-        const players = this.parsePlayers(packet.playerList);
-        this.setLabel('room_data/label_player_num', `${players.length}人场`);
-        this.setLabel('room_data/label_player_ju', `局数：${Number(packet.setID ?? 0)}/${Number(packet.setCount ?? 0)}`);
-        this.setLabel('room_data/label_player_roomkey', `房间号：${String(packet.roomKey ?? '')}`);
+        const players = this.parseUsers(packet.playerList);
+        this.setLabel('room_data/label_user_num', `${players.length}人场`);
+        this.setLabel('room_data/label_user_ju', `局数：${Number(packet.setID ?? 0)}/${Number(packet.setCount ?? 0)}`);
+        this.setLabel('room_data/label_user_roomkey', `房间号：${String(packet.roomKey ?? '')}`);
     }
 
     private bindControls(root: Node): void {
@@ -268,7 +268,7 @@ export class HzmjReplayController {
         this.cursor = 0;
     }
 
-    private parsePlayers(value: unknown): unknown[] {
+    private parseUsers(value: unknown): unknown[] {
         if (Array.isArray(value)) return value;
         if (typeof value !== 'string' || !value) return [];
         try { return JSON.parse(value) as unknown[]; } catch { return []; }

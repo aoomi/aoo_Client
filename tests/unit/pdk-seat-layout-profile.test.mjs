@@ -12,7 +12,7 @@ test('PDK uses one authoritative 2/3/4-player seat profile', () => {
   assert.match(source, /3:\s*Object\.freeze\(\[0, 1, 3\]\)/);
   assert.match(source, /4:\s*Object\.freeze\(\[0, 1, 2, 3\]\)/);
   assert.match(source, /dataSeat - localSeat \+ playerCount/);
-  assert.match(source, /requirePdkPlayerCount/);
+  assert.match(source, /requirePdkUserCount/);
 });
 
 test('an authoritative empty position retains the public game head and hides player data', () => {

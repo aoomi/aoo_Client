@@ -1,7 +1,7 @@
 import { Button, EditBox, Label, Node, Sprite } from 'cc';
 import type { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
 import type { ProtocolClient } from '../../../Common/Code/Runtime/network/ProtocolClient';
-import { PlayerAvatarService } from '../../../Common/Code/UI/PlayerAvatarService';
+import { UserAvatarService } from '../../../Common/Code/UI/UserAvatarService';
 
 export interface RemarkOpenContext {
     readonly pid?: number;
@@ -10,7 +10,7 @@ export interface RemarkOpenContext {
     readonly onChanged?: (remarkName: string) => void;
 }
 
-export interface RemarkPlayerFields {
+export interface RemarkUserFields {
     pid?: number;
     name?: string;
     playerName?: string;
@@ -18,7 +18,7 @@ export interface RemarkPlayerFields {
 }
 
 /** Converts the authoritative Club wire fields without treating display name as a remark. */
-export function remarkPlayerContext(player: RemarkPlayerFields): Pick<RemarkOpenContext, 'pid' | 'name' | 'initialRemark'> {
+export function remarkUserContext(player: RemarkUserFields): Pick<RemarkOpenContext, 'pid' | 'name' | 'initialRemark'> {
     return {
         pid: player.pid,
         name: player.playerName ?? player.name ?? '',
@@ -32,7 +32,7 @@ export function remarkDisplayName(playerName: string | undefined, remarkName: st
 }
 
 /** Applies a successful save exactly like a fresh ClubDispatchService row. */
-export function applyRemarkChange(player: RemarkPlayerFields, remarkName: string): string {
+export function applyRemarkChange(player: RemarkUserFields, remarkName: string): string {
     player.remarkName = remarkName;
     player.name = remarkDisplayName(player.playerName, remarkName);
     return player.name;
@@ -104,7 +104,7 @@ export class RemarkController {
         if (label) label.string = this.playerId() > 0 ? String(this.playerId()) : '';
         const avatar = form.find(AVATAR)?.getComponent(Sprite) ?? null;
         const version = this.generation;
-        if (avatar && this.playerId() > 0) void PlayerAvatarService.frame(this.playerId()).then(frame => {
+        if (avatar && this.playerId() > 0) void UserAvatarService.frame(this.playerId()).then(frame => {
             if (version !== this.generation || !form.isShown() || !avatar.node.isValid) return;
             avatar.spriteFrame = frame;
         }).catch(() => undefined);

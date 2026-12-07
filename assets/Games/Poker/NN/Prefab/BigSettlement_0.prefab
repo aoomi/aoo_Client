@@ -2779,7 +2779,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerList",
+    "_name": "UserList",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -2833,7 +2833,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerListView",
+    "_name": "UserListView",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -2893,7 +2893,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerListContent",
+    "_name": "UserListContent",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -2950,7 +2950,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerItemTemplate",
+    "_name": "UserItemTemplate",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -3010,7 +3010,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerItemBackground",
+    "_name": "UserItemBackground",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -3790,7 +3790,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerNameLabel",
+    "_name": "UserNameLabel",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {

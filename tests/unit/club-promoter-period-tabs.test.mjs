@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-const source = readFileSync(new URL('../../assets/Club/Code/Runtime/LegacyClubPromotionController.ts', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../../assets/Club/Code/Runtime/UnionCaptainController.ts', import.meta.url), 'utf8');
 
 test('captain period buttons update selection and date labels before loading data', () => {
     assert.match(source, /btn_commonOp'.*selectManagerPeriod\(-1\)/);

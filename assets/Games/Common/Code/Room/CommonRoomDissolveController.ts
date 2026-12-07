@@ -7,7 +7,7 @@ import type { CommonRoomFormHandle, CommonRoomFormHost } from './RoomNetworkCont
 /** The one logical key shared by every room skin. */
 export const COMMON_ROOM_DISSOLVE_FORM = 'room/DissolveRoom';
 
-export interface CommonRoomDissolvePlayer {
+export interface CommonRoomDissolveUser {
     readonly name?: string;
 }
 
@@ -17,7 +17,7 @@ export interface CommonRoomDissolveSnapshot {
     readonly createPos: number;
     readonly endSec: number;
     readonly votes: readonly number[];
-    readonly players: Readonly<Record<string, CommonRoomDissolvePlayer | undefined>>;
+    readonly players: Readonly<Record<string, CommonRoomDissolveUser | undefined>>;
 }
 
 export interface CommonRoomDissolveCallbacks {
@@ -202,7 +202,7 @@ export class CommonRoomDissolveController {
         const initiator = state.players[String(state.createPos)];
         this.text('Content/Message/Label', `${initiator?.name ?? '玩家'}发起解散`);
         for (let index = 0; index < 10; index += 1) {
-            const item = `PlayerList/PlayerItem_${index + 1}`;
+            const item = `UserList/UserItem_${index + 1}`;
             const player = state.players[String(index)];
             const vote = Number(state.votes[index] ?? 0);
             this.active(item, Boolean(player));

@@ -297,18 +297,18 @@ export class PdkReplayController {
         this.text('BG/Room_Info/Room_Num', `${seatEntries.length}人场  局数:${snapshot.roundNo ?? 0}/${snapshot.roundLimit ?? '-'}`);
         this.text('BG/Room_Info/Room_Id', `房间号:${snapshot.roomId ?? this.target?.roomId ?? ''}`);
         for (let ui = 0; ui < 4; ui += 1) {
-            this.active(`Players/Seat_${ui}`, false);
-            this.active(`Players/Seat_${ui}/Clock`, false);
+            this.active(`Users/Seat_${ui}`, false);
+            this.active(`Users/Seat_${ui}/Clock`, false);
             this.clearOutCard(ui);
-            this.node(`Players/Seat_${ui}/Card/Table_Cards`)?.removeAllChildren();
-            this.node(`Players/Seat_${ui}/Card/Card_Layout`)?.removeAllChildren();
+            this.node(`Users/Seat_${ui}/Card/Table_Cards`)?.removeAllChildren();
+            this.node(`Users/Seat_${ui}/Card/Card_Layout`)?.removeAllChildren();
         }
-        this.node('Players/Seat_0/Card/Hand_Cards')?.removeAllChildren();
+        this.node('Users/Seat_0/Card/Hand_Cards')?.removeAllChildren();
         for (const [key, seat] of seatEntries) {
             const dataSeat = Number(key);
             const ui = physicalSlot(dataSeat);
-            this.active(`Players/Seat_${ui}`, true);
-            this.active(`Players/Seat_${ui}/Head`, true);
+            this.active(`Users/Seat_${ui}`, true);
+            this.active(`Users/Seat_${ui}/Head`, true);
             const hand = this.remainingHand(snapshot, dataSeat, frame.playIndex ?? 0, seat);
             const score = (frame.playIndex ?? 0) < this.maxPlayIndex(snapshot)
                 ? Number(seat.totalScore ?? 0) - Number(seat.roundScore ?? 0)
@@ -317,9 +317,9 @@ export class PdkReplayController {
                 pid: Number(seat.playerId ?? 0), name: String(seat.name ?? ''),
                 headImageUrl: String(seat.headImageUrl ?? ''), totalScore: score,
             });
-            const handPath = ui === 0 ? 'Players/Seat_0/Card/Hand_Cards' : `Players/Seat_${ui}/Card/Card_Layout`;
+            const handPath = ui === 0 ? 'Users/Seat_0/Card/Hand_Cards' : `Users/Seat_${ui}/Card/Card_Layout`;
             if (hand.length) await this.renderCards(handPath, this.sortCards(hand));
-            this.text(`Players/Seat_${ui}/Head/Count`, `${hand.length}张`);
+            this.text(`Users/Seat_${ui}/Head/Count`, `${hand.length}张`);
         }
         const lastPlay = Array.isArray(snapshot.playHistory) && snapshot.playHistory.length
             ? [...snapshot.playHistory].sort((left, right) => Number(left.playIndex ?? 0) - Number(right.playIndex ?? 0)).at(-1)
@@ -327,7 +327,7 @@ export class PdkReplayController {
         const trickCards = this.cardsOf(snapshot.currentTrick?.cards, lastPlay?.cards);
         if (trickCards.length) {
             const ui = physicalSlot(Number(snapshot.currentTrick?.seat ?? lastPlay?.seat ?? 0));
-            await this.renderCards(`Players/Seat_${ui}/Card/Out_Card`, trickCards);
+            await this.renderCards(`Users/Seat_${ui}/Card/Out_Card`, trickCards);
             const animation = this.animationKey(frame.playType);
             if (animation) void this.animations.play(animation, ui).catch(this.reportError);
         }
@@ -352,11 +352,11 @@ export class PdkReplayController {
     }
 
     private clearTable(): void {
-        this.node('Players/Seat_0/Card/Hand_Cards')?.removeAllChildren();
+        this.node('Users/Seat_0/Card/Hand_Cards')?.removeAllChildren();
         for (let index = 0; index < 4; index += 1) {
             this.clearOutCard(index);
-            this.node(`Players/Seat_${index}/Card/Table_Cards`)?.removeAllChildren();
-            this.node(`Players/Seat_${index}/Card/Card_Layout`)?.removeAllChildren();
+            this.node(`Users/Seat_${index}/Card/Table_Cards`)?.removeAllChildren();
+            this.node(`Users/Seat_${index}/Card/Card_Layout`)?.removeAllChildren();
         }
     }
 
@@ -382,7 +382,7 @@ export class PdkReplayController {
             if (index <= 0 || index >= playIndex) continue;
             const slot = layout.find(entry => entry.dataSeat === Number(play.seat ?? -1))?.physicalSlot;
             if (slot === undefined) continue;
-            const parent = this.node(`Players/Seat_${slot}/Card/Table_Cards`);
+            const parent = this.node(`Users/Seat_${slot}/Card/Table_Cards`);
             if (!parent) continue;
             parent.active = true;
             const outer = parent.getComponent(Layout) ?? parent.addComponent(Layout);
@@ -401,7 +401,7 @@ export class PdkReplayController {
     }
 
     private addPlayCount(hand: Node, playIndex: number): void {
-        const template = this.node('Players/Seat_0/Card/Out_Card/Count');
+        const template = this.node('Users/Seat_0/Card/Out_Card/Count');
         const cards = hand.children.filter(child => !child.name.startsWith('PlayCount_'));
         const lastCard = cards[cards.length - 1];
         if (!template || !lastCard || playIndex <= 0) return;
@@ -415,14 +415,14 @@ export class PdkReplayController {
     }
 
     private clearOutCard(slot: number): void {
-        const parent = this.node(`Players/Seat_${slot}/Card/Out_Card`);
+        const parent = this.node(`Users/Seat_${slot}/Card/Out_Card`);
         this.cards.clearExcept(parent, ['Count']);
         const count = parent?.getChildByName('Count');
         if (count) count.active = false;
     }
 
     private renderTurnCountdown(snapshot: ReplaySnapshot, layout: readonly { dataSeat: number; physicalSlot: number }[], playIndex: number): void {
-        for (let slot = 0; slot < 4; slot += 1) this.active(`Players/Seat_${slot}/Clock`, false);
+        for (let slot = 0; slot < 4; slot += 1) this.active(`Users/Seat_${slot}/Clock`, false);
         const history = Array.isArray(snapshot.playHistory) ? snapshot.playHistory : [];
         const next = [...history]
             .filter(play => Number(play.playIndex ?? 0) > playIndex)
@@ -430,8 +430,8 @@ export class PdkReplayController {
         if (!next) return;
         const slot = layout.find(entry => entry.dataSeat === Number(next.seat ?? -1))?.physicalSlot;
         if (slot === undefined) return;
-        this.active(`Players/Seat_${slot}/Clock`, true);
-        this.text(`Players/Seat_${slot}/Clock/Num`, '1');
+        this.active(`Users/Seat_${slot}/Clock`, true);
+        this.text(`Users/Seat_${slot}/Clock/Num`, '1');
     }
 
     private sortCards(cards: readonly number[]): number[] {

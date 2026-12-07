@@ -13,11 +13,11 @@ const consumers = [
     'assets/Club/Code/Runtime/LegacyJoinUnionController.ts',
     'assets/Modules/Records/Code/ReplayCodeController.ts',
     'assets/Modules/GiftRoomCard/Code/GiftRoomCardController.ts',
-    'assets/Club/Code/Runtime/ClubRoomFeeController.ts',
+    'assets/Club/Code/Runtime/UnionRoomFeeController.ts',
     'assets/Club/Code/Runtime/LegacyClubMainController.ts',
     'assets/Common/Code/Runtime/ui/LegacyFormManager.ts',
     'assets/Modules/CreateRoom/Code/PlaySelectorController.ts',
-    'assets/Club/Code/Runtime/LegacyClubPromotionController.ts',
+    'assets/Club/Code/Runtime/UnionCaptainController.ts',
 ].map(read).join('\n');
 
 test('public NumKey owns every key-editing operation', () => {
@@ -53,7 +53,7 @@ test('legacy numeric EditBoxes are routed globally, not only inside club forms',
 
 test('public NumKey displays and closes directly without any transition', () => {
     const manager = read('assets/Common/Code/Runtime/ui/LegacyFormManager.ts');
-    assert.match(service, /if \(!disposed && node\.isValid\) callbacks\.confirm\(\)/);
+    assert.match(service, /if \(!contextInputBlocked && !disposed && node\.isValid\) callbacks\.confirm\(\)/);
     assert.doesNotMatch(service, /tween\(|Tween|ENTER_SECONDS|EXIT_SECONDS|travel|PARENT_CHANGED/);
     assert.match(manager, /showFromCenter && this\.name !== 'NumKey'/);
 });

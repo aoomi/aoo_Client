@@ -1059,7 +1059,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "mj_layout_player",
+    "_name": "mj_layout_user",
     "_objFlags": 0,
     "_parent": {
       "__id__": 1
@@ -1476,7 +1476,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "poker_layout_player",
+    "_name": "poker_layout_user",
     "_objFlags": 0,
     "_parent": {
       "__id__": 31
@@ -2004,7 +2004,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "mj_layout_player56",
+    "_name": "mj_layout_user56",
     "_objFlags": 0,
     "_parent": {
       "__id__": 44

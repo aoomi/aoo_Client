@@ -2,7 +2,7 @@ import { Button, EditBox, isValid, Label, Node, Sprite } from 'cc';
 import type { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
 import { ProfileGateway, type ProfilePatch } from '../../../Common/Code/Runtime/Profile/ProfileGateway';
 import { ProfileMediaGateway, type AvatarUpload } from '../../../Common/Code/Runtime/Profile/ProfileMediaGateway';
-import { PlayerAvatarService } from '../../../Common/Code/UI/PlayerAvatarService';
+import { UserAvatarService } from '../../../Common/Code/UI/UserAvatarService';
 
 export interface OwnProfile {
     readonly playerId: number;
@@ -243,7 +243,7 @@ export class ProfileController {
         const generation = ++this.avatarGeneration;
         if (!avatar) return;
         const resource = profile.avatarAssetId == null ? null : this.api.avatar(profile.avatarAssetId);
-        void PlayerAvatarService.frame(profile.playerId, resource?.url ?? profile.lobbyAvatarUrl, resource?.headers).then(frame => {
+        void UserAvatarService.frame(profile.playerId, resource?.url ?? profile.lobbyAvatarUrl, resource?.headers).then(frame => {
             if (generation !== this.avatarGeneration || !form.isShown() || !avatar.node.isValid) return;
             avatar.spriteFrame = frame;
         }).catch(() => undefined);

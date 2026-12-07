@@ -2223,7 +2223,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "layout_player",
+    "_name": "layout_user",
     "_objFlags": 0,
     "_parent": {
       "__id__": 1
@@ -2342,7 +2342,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "player1",
+    "_name": "user1",
     "_objFlags": 0,
     "_parent": {
       "__id__": 54

@@ -528,7 +528,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerRoot",
+    "_name": "UserRoot",
     "_objFlags": 0,
     "_parent": {
       "__id__": 15

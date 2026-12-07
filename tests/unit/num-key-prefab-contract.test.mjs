@@ -170,6 +170,14 @@ test('shared NumKey code follows the current Popup and Keypad hierarchy', () => 
         'GiftList/View/Dome/Bg_1',
     ];
     for (const relative of required) assert.ok(paths.has(`${rootName}/${relative}`), relative);
+    for (const relative of ['Give/Btn_GiftDetail', 'GiftList/Popup/Btn_Close']) {
+        const expected = `${rootName}/${relative}`;
+        const index = prefab.findIndex((item, candidate) => item?.__type__ === 'cc.Node'
+            && prefabNodePath(candidate) === expected);
+        assert.notEqual(index, -1, expected);
+        assert.ok(prefab[index]._components.some(({ __id__ }) => prefab[__id__]?.__type__ === 'cc.Button'),
+            `${expected} must own cc.Button`);
+    }
 
     assert.match(service, /title: 'Popup\/Title'/);
     assert.match(service, /close: 'Popup\/Btn_Close'/);

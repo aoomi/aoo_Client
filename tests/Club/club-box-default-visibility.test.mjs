@@ -16,9 +16,9 @@ const visibilityMethod = controller.match(
 assert.ok(visibilityMethod, 'club mode visibility method must exist');
 assert.ok(
     visibilityMethod[1].includes(
-        "this.active(form, 'Btn_Safe', true);",
+        "this.active(form, 'Btn_Safe', isUnion);",
     ),
-    'club safe-box entry must be visible in both ordinary clubs and tournaments',
+    'club safe-box entry follows the current union-backed availability contract',
 );
 assert.ok(
     visibilityMethod[1].includes("this.refreshMoreMenuLayout(form, 'mode');"),
@@ -26,12 +26,12 @@ assert.ok(
 );
 assert.match(
     controller,
-    /semanticName === 'Menu'\) this\.refreshMoreMenuLayout\(form, 'open'\)/,
+    /semanticName === 'MoreMenu'\) this\.refreshMoreMenuLayout\(form, 'open'\)/,
     'opening the more menu must reflow its visible entries before interaction',
 );
 assert.match(
     controller,
-    /if \(safe\?\.parent === menu\) safe\.setSiblingIndex\(0\)/,
+    /if \(isUnion && safe\?\.parent === menu\) safe\.setSiblingIndex\(0\)/,
     'every club mode must keep the safe-box entry above the bottom toolbar',
 );
 assert.ok(

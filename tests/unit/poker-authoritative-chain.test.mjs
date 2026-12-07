@@ -163,7 +163,7 @@ test('final settlement reads the authoritative cumulative room record', () => {
     assert.match(recordController, /controller\.showPlayerAvatar/);
     assert.match(commonHeadMount, /class CommonRoomHeadRenderer/);
     assert.match(commonHeadMount, /mountCommonRoomHead/);
-    assert.doesNotMatch(recordController, /AvatarImage|BestWinnerNameLabel|PlayerNameLabel/);
+    assert.doesNotMatch(recordController, /AvatarImage|BestWinnerNameLabel|UserNameLabel/);
     assert.match(recordController, /BestWinnerScoreLabel/);
 });
 
@@ -265,7 +265,7 @@ test('authoritative trick reset destroys every stale table presentation', () => 
     assert.match(playController, /this\.publicProjectionGeneration \+= 1/);
     assert.match(playController, /this\.flyingOverlay\.destroy\(\)/);
     assert.match(playController, /this\.animations\?\.clear\(\)/);
-    assert.match(playController, /this\.cards\.clear\(this\.view\.find\(`Players\/Seat_\$\{slot\}\/Card\/Out_Card`\)\)/);
+    assert.match(playController, /this\.cards\.clear\(this\.view\.find\(`Users\/Seat_\$\{slot\}\/Card\/Out_Card`\)\)/);
     assert.match(playController, /projectionGeneration !== this\.publicProjectionGeneration/);
 });
 

@@ -38,7 +38,7 @@ public startClock(dataSeat: number, seconds: number | null): void {
         this.stopClock();
         const unlimited = seconds === null;
         let remaining = unlimited ? 0 : Math.max(0, Math.floor(seconds));
-        const entry = createSeatEntries(this.host.authoritativePlayerCount(), this.host.clientSeat())
+        const entry = createSeatEntries(this.host.authoritativeUserCount(), this.host.clientSeat())
             .find((item) => item.dataSeat === dataSeat);
         const rotationZ = entry ? (180 + entry.physicalSlot * 90) % 360 : 0;
         const setInfo = this.host.runtime.getRoomSet().GetRoomSetInfo() ?? {};
@@ -64,7 +64,7 @@ public startClock(dataSeat: number, seconds: number | null): void {
             // 0°, so local/down has a 180° base offset. Normalize X/Y because
             // the prefab also carries an equivalent serialized X/Y flip.
             for (let slot = 0; slot < 4; slot += 1) {
-                this.host.view?.visible(`Players/Seat_${slot}/Clock`, false);
+                this.host.view?.visible(`Users/Seat_${slot}/Clock`, false);
             }
             this.host.view?.visible('Clock', Boolean(entry));
             const pointer = this.host.view?.find('Clock/Pointer');
@@ -91,7 +91,7 @@ public hideClocks(): void {
         this.host.view?.visible('Clock', false);
         this.host.view?.visible('Clock/Pointer', false);
         for (let slot = 0; slot < 4; slot += 1) {
-            this.host.view?.visible(`Players/Seat_${slot}/Clock`, false);
+            this.host.view?.visible(`Users/Seat_${slot}/Clock`, false);
         }
     }
 

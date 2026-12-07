@@ -14160,7 +14160,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "lb_playerTotalPoint",
+    "_name": "lb_userTotalPoint",
     "_objFlags": 0,
     "_parent": {
       "__id__": 302
@@ -62811,7 +62811,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "lb_upPlayerName",
+    "_name": "lb_upUserName",
     "_objFlags": 0,
     "_parent": {
       "__id__": 1376
@@ -68859,7 +68859,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "btn_allPlayer",
+    "_name": "btn_allUser",
     "_objFlags": 0,
     "_parent": {
       "__id__": 1549
@@ -75592,7 +75592,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "lb_upPlayerName",
+    "_name": "lb_upUserName",
     "_objFlags": 0,
     "_parent": {
       "__id__": 1686

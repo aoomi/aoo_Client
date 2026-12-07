@@ -53,7 +53,7 @@ export class LegacyAsmjRoomSet {
 		let piaoFenList = this.dataInfo["piaoFenList"];
 		if (0 == piaoFenList.length) {	// 初始化为默认值
 			this.RoomPosMgr = this.app[this.app.subGameName.toUpperCase() + "RoomPosMgr"]();
-			let count = this.RoomPosMgr.GetRoomPlayerCount();
+			let count = this.RoomPosMgr.GetRoomUserCount();
 			for (let i = 0; i < count; i++) {
 				piaoFenList[i] = -1;
 			}

@@ -3394,7 +3394,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "Players",
+    "_name": "Users",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -59454,7 +59454,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "RightPlayer",
+    "_name": "RightUser",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -60486,7 +60486,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "LeftPlayer",
+    "_name": "LeftUser",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {

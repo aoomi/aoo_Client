@@ -395,7 +395,7 @@ export class PresentationTransitionCoordinator {
     private captureAfterDraw(): void {
         this.captureScheduled = false;
         this.restoreCaptureCameras();
-        if (![...this.records.values()].some(record => record.options.retainCurrentFrame)) return this.disposeCaptureTexture();
+        if (!Array.from(this.records.values()).some(record => record.options.retainCurrentFrame)) return this.disposeCaptureTexture();
         const documentRef = globalThis.document;
         const source = documentRef?.querySelector<HTMLCanvasElement>('canvas:not([data-aoo-retained-frame])') ?? null;
         const texture = this.captureTexture;

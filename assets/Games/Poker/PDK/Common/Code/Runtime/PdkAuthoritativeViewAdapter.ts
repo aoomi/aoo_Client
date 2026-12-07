@@ -171,7 +171,7 @@ export function projectPdkOperationClock(deadline: Record<string, unknown>, serv
 }
 
 /** Projects the authoritative V2 room view into the migrated 2.4.8 model shape. */
-export function projectPdkAuthoritativeView(packet: unknown, localPlayerId: number): {
+export function projectPdkAuthoritativeView(packet: unknown, localUserId: number): {
     view: PdkAuthoritativeRoomView;
     snapshot: Record<string, unknown>;
 } {
@@ -237,7 +237,7 @@ export function projectPdkAuthoritativeView(packet: unknown, localPlayerId: numb
             cards,
             cardCount: integer(seat.cardCount) ? seat.cardCount : cards.length,
             totalScore: typeof seat.totalScore === 'number' ? seat.totalScore : 0,
-            isSelf: playerId === localPlayerId,
+            isSelf: playerId === localUserId,
         });
         pointList.push(typeof seat.roundScore === 'number' ? seat.roundScore : 0);
         totalPointList.push(typeof seat.totalScore === 'number' ? seat.totalScore : 0);

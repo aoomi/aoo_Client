@@ -30840,7 +30840,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "label_player_num",
+    "_name": "label_user_num",
     "_objFlags": 0,
     "_parent": {
       "__id__": 739
@@ -30966,7 +30966,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "label_player_ju",
+    "_name": "label_user_ju",
     "_objFlags": 0,
     "_parent": {
       "__id__": 739
@@ -31092,7 +31092,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "label_player_roomkey",
+    "_name": "label_user_roomkey",
     "_objFlags": 0,
     "_parent": {
       "__id__": 739

@@ -6,7 +6,7 @@ import { PdkOperationPresenter } from './Room/PdkOperationPresenter';
 import { PdkRoomLifecycleController } from './Room/PdkRoomLifecycleController';
 import { PdkRoomBubblePresenter } from './Room/PdkRoomBubblePresenter';
 import { PdkRoomViewBindings } from './Room/PdkRoomViewBindings';
-import { createSeatEntries, PdkPlayerCount, PdkSeatPresenter } from './Room/PdkSeatPresenter';
+import { createSeatEntries, PdkUserCount, PdkSeatPresenter } from './Room/PdkSeatPresenter';
 import { PdkGameAudioPresenter, pdkVoiceGender } from './Room/PdkGameAudioPresenter';
 import { PdkRoomAudioPresenter } from './Room/PdkRoomAudioPresenter';
 import type { GameCapabilities } from '../../../../../Common/Code/Catalog/FamilyRuntimeRegistry';
@@ -245,18 +245,18 @@ export class PdkPlayController {
         this.view.visible(PdkRoomNodePath.noGrabButton, false);
         this.view.visible(PdkRoomNodePath.grabDealerButton, false);
         for (let physicalSlot = 0; physicalSlot < 4; physicalSlot += 1) {
-            this.view.bindIfPresent(`Players/Seat_${physicalSlot}/Head/Btn_CardSelection`, () => {
-                const target = createSeatEntries(this.authoritativePlayerCount(), this.clientSeat())
+            this.view.bindIfPresent(`Users/Seat_${physicalSlot}/Head/Btn_CardSelection`, () => {
+                const target = createSeatEntries(this.authoritativeUserCount(), this.clientSeat())
                     .find((entry) => entry.physicalSlot === physicalSlot);
                 if (target) this.openCardSelection(target.dataSeat);
             }, this.bound);
-            this.view.bindIfPresent(`Players/Seat_${physicalSlot}/Head/Btn_DealQuality`, () => {
-                const target = createSeatEntries(this.authoritativePlayerCount(), this.clientSeat())
+            this.view.bindIfPresent(`Users/Seat_${physicalSlot}/Head/Btn_DealQuality`, () => {
+                const target = createSeatEntries(this.authoritativeUserCount(), this.clientSeat())
                     .find((entry) => entry.physicalSlot === physicalSlot);
                 if (target) this.openDealQuality(target.dataSeat);
             }, this.bound);
         }
-        this.bindGestureSurface(this.view.find('Players/Seat_0/Card/Hand_TouchArea'));
+        this.bindGestureSurface(this.view.find('Users/Seat_0/Card/Hand_TouchArea'));
         view.on('canvas-resize', this.syncHandTouchArea, this);
         // Capture at the room root so child overlays cannot swallow an outside-hand
         // release. Card and button hits are explicitly ignored by the handler.
@@ -275,7 +275,7 @@ export class PdkPlayController {
         if (!this.view) return;
         const enabled = this.runtime.arrangementEnabled();
         for (let slot = 0; slot < 4; slot += 1) {
-            const path = `Players/Seat_${slot}/Card/Table_Cards`;
+            const path = `Users/Seat_${slot}/Card/Table_Cards`;
             const table = this.view.find(path);
             if (!table) continue;
             this.cards.clear(table);
@@ -286,7 +286,7 @@ export class PdkPlayController {
     public onShow(): void {
         // Forms may be mounted after onCreate. Resolve the hand again once the room
         // is in the live scene so its hit area follows the current visible Canvas.
-        if (this.view) this.bindGestureSurface(this.view.find('Players/Seat_0/Card/Hand_TouchArea'));
+        if (this.view) this.bindGestureSurface(this.view.find('Users/Seat_0/Card/Hand_TouchArea'));
         this.refresh();
         void this.roomAudio?.playMusic();
         this.renderCompeteDealerControls();
@@ -301,9 +301,9 @@ export class PdkPlayController {
         const formalCardPlayPhase = this.isFormalCardPlayPhase(snapshot);
         const roomPlaying = Number(this.runtime.getRoom().GetRoomProperty('state') ?? 0) === 1;
         const completedRound = snapshot.setEnd ?? this.runtime.getRoomSet().GetRoomSetProperty('setEnd');
-        const localPlayer = this.runtime.getRoomPosManager().GetRoomAllPlayerInfo()?.[this.clientSeat()];
-        const waitingForContinue = !roomPlaying && Boolean(completedRound) && !Boolean(localPlayer?.isContinue);
-        this.completedRoundVisualsCleared = !roomPlaying && Boolean(localPlayer?.isContinue);
+        const localUser = this.runtime.getRoomPosManager().GetRoomAllUserInfo()?.[this.clientSeat()];
+        const waitingForContinue = !roomPlaying && Boolean(completedRound) && !Boolean(localUser?.isContinue);
+        this.completedRoundVisualsCleared = !roomPlaying && Boolean(localUser?.isContinue);
         this.activeOpPos = Number(snapshot.opPos ?? -1);
         if (this.completedRoundVisualsCleared) {
             this.endRoundPresentation('ON_SHOW_COMPLETED_ROUND');
@@ -361,18 +361,18 @@ export class PdkPlayController {
             // into this projection.
             const authorityHand = [...(this.logic.GetHandCard() ?? [])].map(Number);
             const playing = Number(this.runtime.getRoom().GetRoomProperty('state') ?? 0) === 1;
-            const localPlayer = this.runtime.getRoomPosManager().GetRoomAllPlayerInfo()?.[this.clientSeat()];
+            const localUser = this.runtime.getRoomPosManager().GetRoomAllUserInfo()?.[this.clientSeat()];
             const completedRound = setInfo.setEnd ?? this.runtime.getRoomSet().GetRoomSetProperty('setEnd');
-            const waitingForContinue = !playing && Boolean(completedRound) && !Boolean(localPlayer?.isContinue);
+            const waitingForContinue = !playing && Boolean(completedRound) && !Boolean(localUser?.isContinue);
             // A Continue acknowledgement is the completed round's visual death
             // boundary for that client. Its snapshot legitimately still carries
             // the old operation ledger for settlement/replay, but the live table
             // must never restore those cards after the player has continued.
-            if (!playing && Boolean(localPlayer?.isContinue) && !this.completedRoundVisualsCleared) {
+            if (!playing && Boolean(localUser?.isContinue) && !this.completedRoundVisualsCleared) {
                 this.completedRoundVisualsCleared = true;
                 console.info('[CommonRoomContinueVisualClear]', {
                     roomId: this.roomId(),
-                    playerId: this.runtime.getPlayerId(),
+                    playerId: this.runtime.getUserId(),
                     stateVersion: Number(this.runtime.getRoom().GetRoomProperty('stateVersion') ?? -1),
                     roundNo: Number(setInfo.roundNo ?? setInfo.setID
                         ?? this.runtime.getRoom().GetRoomProperty('setID') ?? 0),
@@ -546,7 +546,7 @@ export class PdkPlayController {
         if (folderKey) {
             void this.animations?.play(folderKey, 0, {
                 roomId: this.roomId(),
-                playerId: this.runtime.getPlayerId(),
+                playerId: this.runtime.getUserId(),
                 operationId: String(packet.operationId ?? ''),
                 stateVersion: Number(this.runtime.getRoom().GetRoomProperty('stateVersion') ?? -1),
             }).catch((error: unknown) => this.report(error, '动画加载失败'));
@@ -655,8 +655,8 @@ export class PdkPlayController {
         const positions = this.runtime.getRoomPosManager();
         const config = room.GetRoomConfig() ?? {};
         const playerCount = this.playerCount(config.playerCount ?? config.playerNum ?? config.seatLimit);
-        positions.SetAuthoritativePlayerCount(playerCount);
-        const players = positions.GetRoomAllPlayerInfo() ?? {};
+        positions.SetAuthoritativeUserCount(playerCount);
+        const players = positions.GetRoomAllUserInfo() ?? {};
         const entries = this.seats.apply(playerCount, positions.GetClientPos(), players);
         const state = Number(room.GetRoomProperty('state') ?? 0);
         // V2 Authority 的 WAITING 投影到旧模型后是 3（Waiting），重连过渡态是 4。
@@ -678,9 +678,9 @@ export class PdkPlayController {
         for (let physicalSlot = 0; physicalSlot < 4; physicalSlot += 1) {
             const entry = entries.find((candidate) => candidate.physicalSlot === physicalSlot);
             const occupied = entry !== undefined && Number(players[entry.dataSeat]?.pid ?? 0) > 0;
-            this.view.visible(`Players/Seat_${physicalSlot}/Head/Btn_CardSelection`,
+            this.view.visible(`Users/Seat_${physicalSlot}/Head/Btn_CardSelection`,
                 cardSelectionAvailable && activeSlots.has(physicalSlot) && occupied);
-            this.view.visible(`Players/Seat_${physicalSlot}/Head/Btn_DealQuality`,
+            this.view.visible(`Users/Seat_${physicalSlot}/Head/Btn_DealQuality`,
                 cardSelectionAvailable && activeSlots.has(physicalSlot) && occupied);
         }
         // Public owns the WaitingActions nodes; gameplay supplies authoritative availability only.
@@ -721,7 +721,7 @@ export class PdkPlayController {
     }
 
     private setRemainingCardCount(physicalSlot: number, count: number): void {
-        const path = `Players/Seat_${physicalSlot}/Head/RemainingCount`;
+        const path = `Users/Seat_${physicalSlot}/Head/RemainingCount`;
         const node = this.view?.find(path);
         if (!node) return;
         const label = node.getComponent(Label)
@@ -732,7 +732,7 @@ export class PdkPlayController {
     }
 
     private async renderHand(animateDeal = false, authorityHand?: readonly number[]): Promise<void> {
-        const parent = this.view?.find('Players/Seat_0/Card/Hand_Cards');
+        const parent = this.view?.find('Users/Seat_0/Card/Hand_Cards');
         if (!parent) return;
         const generation = ++this.handRenderGeneration;
         const hand = [...(authorityHand ?? this.logic.GetHandCard() ?? [])].map(Number);
@@ -779,7 +779,7 @@ export class PdkPlayController {
             this.cards.synchronizeLayout(this.cardNodes);
             this.syncHandTouchArea();
             this.assertHandNodeInvariant(parent, hand.length);
-            this.bindGestureSurface(this.view?.find('Players/Seat_0/Card/Hand_TouchArea') ?? null);
+            this.bindGestureSurface(this.view?.find('Users/Seat_0/Card/Hand_TouchArea') ?? null);
             return;
         }
         // Build the complete replacement outside Hand_Cards. Asset loading may
@@ -852,7 +852,7 @@ export class PdkPlayController {
         }
         this.syncHandTouchArea();
         this.assertHandNodeInvariant(parent, hand.length);
-        this.bindGestureSurface(this.view?.find('Players/Seat_0/Card/Hand_TouchArea') ?? null);
+        this.bindGestureSurface(this.view?.find('Users/Seat_0/Card/Hand_TouchArea') ?? null);
     }
 
     private discardUncommittedHandNodes(staging: Node, createdNodes: readonly Node[]): void {
@@ -1264,7 +1264,7 @@ export class PdkPlayController {
         if (!this.obeysReportedSingleRule(values)) {
             console.info('[CommonRoomPlayBlocked]', {
                 reason: 'REPORTED_SINGLE_REQUIRES_HIGHEST', roomId, stateVersion, trickId, operationId,
-                playerId: this.runtime.getPlayerId(), seatId: this.clientSeat(), selectedCards: [...values],
+                playerId: this.runtime.getUserId(), seatId: this.clientSeat(), selectedCards: [...values],
                 requiredRank: this.requiredReportedSingleRank(),
             });
             this.showMessage('下家报单只能出最大单张');
@@ -1280,7 +1280,7 @@ export class PdkPlayController {
         if (missingRequiredCard > 0) {
             console.info('[CommonRoomPlayBlocked]', {
                 reason: 'MISSING_REQUIRED_FIRST_CARD', roomId, stateVersion, trickId, operationId,
-                playerId: this.runtime.getPlayerId(), seatId: this.clientSeat(),
+                playerId: this.runtime.getUserId(), seatId: this.clientSeat(),
                 requiredCard: missingRequiredCard, selectedCards: [...values],
             });
             this.showMessage(`必须带${this.cardDisplayName(missingRequiredCard)}牌`);
@@ -1308,7 +1308,7 @@ export class PdkPlayController {
         // preceding 1.5-second hold.
         const precedingOwnCardFlight = this.ownCardFlight;
         const precedingTablePresentations = [...this.tableActionPresentations.values()];
-        const ownOutCard = this.view?.find('Players/Seat_0/Card/Out_Card');
+        const ownOutCard = this.view?.find('Users/Seat_0/Card/Out_Card');
         const hasPrecedingOwnPresentation = this.ownCardFlightActive
             || this.ownLandingCards.some((card) => card.isValid)
             || Boolean(ownOutCard?.children.some((child) =>
@@ -1416,7 +1416,7 @@ export class PdkPlayController {
             }
             console.info('[CommonRoomPlayControlResult]', {
                 roomId,
-                playerId: this.runtime.getPlayerId(),
+                playerId: this.runtime.getUserId(),
                 operationId,
                 stateVersion,
                 resultTurnSeat,
@@ -1601,7 +1601,7 @@ export class PdkPlayController {
         console.info('[PdkPublicProjection]', JSON.stringify({
             stage,
             roomId: this.roomId(),
-            playerId: this.runtime.getPlayerId(),
+            playerId: this.runtime.getUserId(),
             stateVersion: Number(this.runtime.getRoom().GetRoomProperty('stateVersion') ?? -1),
             ...detail,
         }));
@@ -1609,16 +1609,16 @@ export class PdkPlayController {
 
     private playGameOperation(dataSeat: number, opCardType: number, cards: readonly number[]): void {
         if (!this.gameAudio || dataSeat < 0 || opCardType <= 0) return;
-        const player = this.runtime.getRoomPosManager().GetPlayerInfoByPos(dataSeat) as Record<string, unknown> | undefined;
+        const player = this.runtime.getRoomPosManager().GetUserInfoByPos(dataSeat) as Record<string, unknown> | undefined;
         void this.gameAudio.play(opCardType, cards, pdkVoiceGender(player)).catch((error: unknown) => {
             console.error('跑得快出牌语音加载失败', error);
         });
     }
-    private authoritativePlayerCount(): PdkPlayerCount {
+    private authoritativeUserCount(): PdkUserCount {
         const config = this.runtime.getRoom().GetRoomConfig() ?? {};
         return this.playerCount(config.playerCount ?? config.playerNum ?? config.seatLimit ?? this.runtime.getRoomPosManager().GetPosCount());
     }
-    private playerCount(value: unknown): PdkPlayerCount {
+    private playerCount(value: unknown): PdkUserCount {
         const count = Number(value);
         if (count !== 2 && count !== 3 && count !== 4) throw new Error(`跑得快权威人数无效: ${String(value)}`);
         return count;
@@ -1700,7 +1700,7 @@ export class PdkPlayController {
         const diagnostic = {
             stage,
             roomId: this.roomId(),
-            playerId: this.runtime.getPlayerId(),
+            playerId: this.runtime.getUserId(),
             operationId: String(context.operationId
                 ?? this.record(context.operationDeadline)?.operationId ?? ''),
             stateVersion: Number(context.stateVersion

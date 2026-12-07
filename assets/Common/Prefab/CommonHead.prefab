@@ -1859,7 +1859,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerInfo",
+    "_name": "UserInfo",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -1916,7 +1916,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "Lb_PlayerName",
+    "_name": "Lb_UserName",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -2075,7 +2075,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "Lb_PlayerScore",
+    "_name": "Lb_UserScore",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -6888,7 +6888,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "Lb_PlayerName",
+    "_name": "Lb_UserName",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -7787,7 +7787,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "Lb_PlayerName",
+    "_name": "Lb_UserName",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -8123,7 +8123,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerState",
+    "_name": "UserState",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {

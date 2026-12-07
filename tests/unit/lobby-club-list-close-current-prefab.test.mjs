@@ -68,7 +68,7 @@ function controllerClass() {
         '../../../Common/Code/UI/UnifiedScroll': {
             UnifiedScroll: { ensure() {} }, UnifiedScrollDirection: { Horizontal: 'horizontal' },
         },
-        '../../../Common/Code/UI/PlayerAvatarService': { PlayerAvatarService: { async frame() { return null; } } },
+        '../../../Common/Code/UI/UserAvatarService': { UserAvatarService: { async frame() { return null; } } },
     };
     vm.runInThisContext(`(function(require,module,exports){${output}\n})`)(
         specifier => dependencies[specifier] ?? {}, module, module.exports);

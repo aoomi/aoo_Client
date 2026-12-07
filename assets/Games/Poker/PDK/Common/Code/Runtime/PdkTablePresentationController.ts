@@ -36,7 +36,7 @@ public async renderPublicOperation(
         if (!this.host.view) return;
         const lease = this.host.roundPresentation.lease();
         const dataSeat = Number(packet.pos ?? packet.opPos ?? -1);
-        const entry = createSeatEntries(this.host.authoritativePlayerCount(), this.host.clientSeat()).find((item) => item.dataSeat === dataSeat);
+        const entry = createSeatEntries(this.host.authoritativeUserCount(), this.host.clientSeat()).find((item) => item.dataSeat === dataSeat);
         if (!entry) return;
         if (expectedProjectionGeneration !== undefined
             && expectedProjectionGeneration !== this.host.publicProjectionGeneration) return;
@@ -46,7 +46,7 @@ public async renderPublicOperation(
         // compound play after its wait finishes.
         const seatRevision = this.claimPublicSeatRender(dataSeat);
         const values = Array.isArray(packet.cardList) ? packet.cardList.map(Number) : [];
-        const outCardPath = `Players/Seat_${entry.physicalSlot}/Card/Out_Card`;
+        const outCardPath = `Users/Seat_${entry.physicalSlot}/Card/Out_Card`;
         const parent = this.host.view.find(outCardPath);
         this.host.tracePublicProjection('RENDER_BEGIN', {
             dataSeat,
@@ -131,7 +131,7 @@ public async renderPublicOperation(
             this.showCurrentPlayArrow(parent, packet, true);
         }
         if (!this.isPublicSeatRenderCurrent(dataSeat, seatRevision, lease, expectedProjectionGeneration)) return;
-        this.host.view.visible(`Players/Seat_${entry.physicalSlot}/Tip/Pass`, values.length === 0);
+        this.host.view.visible(`Users/Seat_${entry.physicalSlot}/Tip/Pass`, values.length === 0);
         if (values.length > 0) {
             this.host.publicSeatOperationIds.set(dataSeat, String(packet.operationId ?? packet.actionId ?? ''));
             this.markPublicCardsShown(dataSeat);
@@ -169,12 +169,12 @@ public async presentPublicOperation(packet: Record<string, unknown>): Promise<vo
         if (!this.host.roundPresentation.isCurrent(lease)
             || !this.host.view || !this.host.runtime.arrangementEnabled()) return;
         const dataSeat = Number(packet.pos ?? packet.opPos ?? -1);
-        const entry = createSeatEntries(this.host.authoritativePlayerCount(), this.host.clientSeat())
+        const entry = createSeatEntries(this.host.authoritativeUserCount(), this.host.clientSeat())
             .find((item) => item.dataSeat === dataSeat);
         const operationId = String(packet.operationId ?? packet.actionId ?? '');
         if (!entry || !operationId) return;
-        const outCard = this.host.view.find(`Players/Seat_${entry.physicalSlot}/Card/Out_Card`);
-        const tableCards = this.host.view.find(`Players/Seat_${entry.physicalSlot}/Card/Table_Cards`);
+        const outCard = this.host.view.find(`Users/Seat_${entry.physicalSlot}/Card/Out_Card`);
+        const tableCards = this.host.view.find(`Users/Seat_${entry.physicalSlot}/Card/Table_Cards`);
         if (!outCard || !tableCards) return;
         this.host.traceOutCards('liangshan-arrangement-hold-start', {
             operationId, dataSeat, physicalSlot: entry.physicalSlot, holdMs: 1500,
@@ -282,7 +282,7 @@ public async presentNewAuthorityAction(
         authorityPlayIndex: number,
     ): Promise<void> {
         const dataSeat = Number(latest.seat ?? latest.pos ?? latest.opPos ?? -1);
-        const physicalSlot = createSeatEntries(this.host.authoritativePlayerCount(), this.host.clientSeat())
+        const physicalSlot = createSeatEntries(this.host.authoritativeUserCount(), this.host.clientSeat())
             .find((entry) => entry.dataSeat === dataSeat)?.physicalSlot ?? 0;
         const operationId = String(latest.operationId ?? '');
         const action = String(latest.action ?? '').toLowerCase();
@@ -320,16 +320,16 @@ public clearPublicCards(): void {
         this.host.renderedActionIds.clear();
         if (!this.host.view) return;
         for (let slot = 0; slot < 4; slot += 1) {
-            this.host.cards.clear(this.host.view.find(`Players/Seat_${slot}/Card/Out_Card`));
-            this.host.view.visible(`Players/Seat_${slot}/Card/Out_Card`, false);
-            this.host.view.visible(`Players/Seat_${slot}/Tip/Pass`, false);
+            this.host.cards.clear(this.host.view.find(`Users/Seat_${slot}/Card/Out_Card`));
+            this.host.view.visible(`Users/Seat_${slot}/Card/Out_Card`, false);
+            this.host.view.visible(`Users/Seat_${slot}/Tip/Pass`, false);
         }
     }
 
 public scheduleContinueReadyClear(setInfo: Record<string, unknown>): void {
         if (this.host.continueReadyClearTimer) return;
-        const players = this.host.runtime.getRoomPosManager().GetRoomAllPlayerInfo() ?? {};
-        const count = this.host.authoritativePlayerCount();
+        const players = this.host.runtime.getRoomPosManager().GetRoomAllUserInfo() ?? {};
+        const count = this.host.authoritativeUserCount();
         const occupied = Array.from({ length: count }, (_value, seat) => players[seat] ?? {})
             .filter((player) => Number(player.pid ?? 0) > 0);
         if (occupied.length !== count || !occupied.every((player) => Boolean(player.isContinue))) return;
@@ -424,7 +424,7 @@ public clearTableCards(): void {
         // previous round while the next round is in COMPETE_DEALER or PLAYING.
         if (!this.host.view) return;
         for (let slot = 0; slot < 4; slot += 1) {
-            const path = `Players/Seat_${slot}/Card/Table_Cards`;
+            const path = `Users/Seat_${slot}/Card/Table_Cards`;
             const table = this.host.view.find(path);
             this.host.cards.clear(table);
             this.host.view.visible(path, false);
@@ -439,11 +439,11 @@ public async appendTableCards(
         if (!this.host.view || !this.host.runtime.arrangementEnabled()) return;
         if (!this.host.roundPresentation.isCurrent(expectedLease) || !ownsReconciliation()) return;
         const dataSeat = Number(packet.pos ?? packet.opPos ?? -1);
-        const entry = createSeatEntries(this.host.authoritativePlayerCount(), this.host.clientSeat())
+        const entry = createSeatEntries(this.host.authoritativeUserCount(), this.host.clientSeat())
             .find((item) => item.dataSeat === dataSeat);
         const values = Array.isArray(packet.cardList) ? packet.cardList.map(Number) : [];
         if (!entry || values.length === 0) return;
-        const path = `Players/Seat_${entry.physicalSlot}/Card/Table_Cards`;
+        const path = `Users/Seat_${entry.physicalSlot}/Card/Table_Cards`;
         const parent = this.host.view.find(path);
         if (!parent) return;
         this.host.view.visible(path, true);
@@ -566,7 +566,7 @@ public async restoreTableCards(
             .filter((operation) => operation && String(operation.action).toLowerCase() === 'play')
             .map((operation) => `Play_${String(operation?.operationId ?? '')}`));
         for (let slot = 0; slot < 4; slot += 1) {
-            const path = `Players/Seat_${slot}/Card/Table_Cards`;
+            const path = `Users/Seat_${slot}/Card/Table_Cards`;
             const table = this.host.view.find(path);
             if (!table) continue;
             for (const hand of [...table.children]) {
@@ -584,11 +584,11 @@ public async restoreTableCards(
             .find((operation) => operation && String(operation.action).toLowerCase() === 'play');
         if (latest) {
             const dataSeat = Number(latest.seat ?? latest.pos ?? latest.opPos ?? -1);
-            const slot = createSeatEntries(this.host.authoritativePlayerCount(), this.host.clientSeat())
+            const slot = createSeatEntries(this.host.authoritativeUserCount(), this.host.clientSeat())
                 .find((entry) => entry.dataSeat === dataSeat)?.physicalSlot;
             const operationId = String(latest.operationId ?? '');
             const hand = slot === undefined || !operationId ? null
-                : this.host.view.find(`Players/Seat_${slot}/Card/Table_Cards/Play_${operationId}`);
+                : this.host.view.find(`Users/Seat_${slot}/Card/Table_Cards/Play_${operationId}`);
             if (hand) this.showCurrentPlayArrow(hand, latest, true);
         }
     }
@@ -701,7 +701,7 @@ public clearHandVisuals(reason: string): void {
         const host = globalThis as typeof globalThis & { __PDK_LAST_HAND_CLEAR__?: unknown };
         host.__PDK_LAST_HAND_CLEAR__ = diagnostic;
         this.host.handRenderGeneration += 1;
-        const parent = this.host.view?.find('Players/Seat_0/Card/Hand_Cards');
+        const parent = this.host.view?.find('Users/Seat_0/Card/Hand_Cards');
         this.host.cards.stopAll(true);
         if (parent) this.host.cards.clear(parent);
         this.host.cardNodes.length = 0;
@@ -787,7 +787,7 @@ public reconcileAuthorityPublicCards(packet: Record<string, unknown>): Promise<v
         });
         console.info('[PdkTableTransition]', {
             roomId: this.host.roomId(),
-            playerId: this.host.runtime.getPlayerId(),
+            playerId: this.host.runtime.getUserId(),
             operationId: String(comparison.operationId ?? this.host.record(packet.operationDeadline)?.operationId ?? ''),
             stateVersion: Number(comparison.stateVersion ?? this.host.runtime.getRoom().GetRoomProperty('stateVersion') ?? -1),
             trickId,
@@ -893,7 +893,7 @@ public async restoreSeatPlayStates(raw: unknown[], projectionGeneration: number)
             if (projectionGeneration !== this.host.publicProjectionGeneration) return;
             const action = this.host.record(value);
             if (!action) continue;
-            const entry = createSeatEntries(this.host.authoritativePlayerCount(), this.host.clientSeat())
+            const entry = createSeatEntries(this.host.authoritativeUserCount(), this.host.clientSeat())
                 .find((item) => item.dataSeat === Number(action.seat));
             if (!entry) continue;
             incomingSeats.add(entry.dataSeat);
@@ -910,7 +910,7 @@ public async restoreSeatPlayStates(raw: unknown[], projectionGeneration: number)
             // has actually landed; a canceled restore must never suppress its successor.
             const animate = this.host.authorityActionsInitialized && !this.host.seenOperationIds.has(actionKey);
             this.host.seenOperationIds.add(actionKey);
-            const path = `Players/Seat_${entry.physicalSlot}/Card/Out_Card`;
+            const path = `Users/Seat_${entry.physicalSlot}/Card/Out_Card`;
             await this.waitForPublicCardHold(entry.dataSeat);
             if (!this.isPublicSeatRenderCurrent(
                 entry.dataSeat, seatRevision, lease, projectionGeneration,
@@ -919,7 +919,7 @@ public async restoreSeatPlayStates(raw: unknown[], projectionGeneration: number)
             if (!this.isPublicSeatRenderCurrent(
                 entry.dataSeat, seatRevision, lease, projectionGeneration,
             )) return;
-            this.host.view.visible(`Players/Seat_${entry.physicalSlot}/Tip/Pass`, false);
+            this.host.view.visible(`Users/Seat_${entry.physicalSlot}/Tip/Pass`, false);
             const values = Array.isArray(action.cards) ? action.cards.map(Number) : [];
             if (animate) {
                 const actionType = String(action.action) === 'pass' ? 1
@@ -936,7 +936,7 @@ public async restoreSeatPlayStates(raw: unknown[], projectionGeneration: number)
             }
             if (String(action.action) === 'pass') {
                 this.host.publicCardShownAt.delete(entry.dataSeat);
-                this.host.view.visible(`Players/Seat_${entry.physicalSlot}/Tip/Pass`, true);
+                this.host.view.visible(`Users/Seat_${entry.physicalSlot}/Tip/Pass`, true);
                 this.host.renderedActionIds.set(entry.dataSeat, actionKey);
                 continue;
             }
@@ -1082,8 +1082,8 @@ public updateActionCardLayout(parent: Node | null, context?: {
 
 public async flyRemoteCards(physicalSlot: number, values: readonly number[]): Promise<void> {
         const root = this.flyingCardOverlay();
-        const source = this.host.view?.find(`Players/Seat_${physicalSlot}/Head`);
-        const target = this.host.view?.find(`Players/Seat_${physicalSlot}/Card/Out_Card`);
+        const source = this.host.view?.find(`Users/Seat_${physicalSlot}/Head`);
+        const target = this.host.view?.find(`Users/Seat_${physicalSlot}/Card/Out_Card`);
         const rootTransform = root?.getComponent(UITransform);
         const sourceTransform = source?.getComponent(UITransform);
         const targetTransform = target?.getComponent(UITransform);
@@ -1115,7 +1115,7 @@ public playOperationAnimationOnce(operationId: string, opType: number, physicalS
         this.host.animatedOperationIds.add(operationId);
         const animation = this.host.animations?.playOperation(opType, physicalSlot, {
             roomId: this.host.roomId(),
-            playerId: this.host.runtime.getPlayerId(),
+            playerId: this.host.runtime.getUserId(),
             operationId,
             stateVersion: Number(this.host.runtime.getRoom().GetRoomProperty('stateVersion') ?? -1),
         })
@@ -1128,7 +1128,7 @@ public buildCanonicalHandCompactionPlan(
         starts: ReadonlyMap<Node, Vec3>,
     ): Map<Node, Vec3> {
         const targets = new Map<Node, Vec3>();
-        const parent = this.host.view?.find('Players/Seat_0/Card/Hand_Cards');
+        const parent = this.host.view?.find('Users/Seat_0/Card/Hand_Cards');
         const layout = parent?.getComponent(Layout);
         if (!parent || !layout) {
             for (const card of cards) {
@@ -1255,10 +1255,10 @@ public clearPublicCardsForSeat(dataSeat: number, reason = 'UNSPECIFIED'): void {
         this.host.publicCardClearTimers.delete(dataSeat);
         this.host.publicCardShownAt.delete(dataSeat);
         this.host.publicSeatOperationIds.delete(dataSeat);
-        const entry = createSeatEntries(this.host.authoritativePlayerCount(), this.host.clientSeat())
+        const entry = createSeatEntries(this.host.authoritativeUserCount(), this.host.clientSeat())
             .find((item) => item.dataSeat === dataSeat);
         if (!entry || !this.host.view) return;
-        const path = `Players/Seat_${entry.physicalSlot}/Card/Out_Card`;
+        const path = `Users/Seat_${entry.physicalSlot}/Card/Out_Card`;
         const parent = this.host.view.find(path);
         this.host.tracePublicProjection('CLEAR_SEAT', {
             dataSeat,
@@ -1269,11 +1269,11 @@ public clearPublicCardsForSeat(dataSeat: number, reason = 'UNSPECIFIED'): void {
         });
         this.host.cards.clear(parent);
         this.setOutCardVisible(path, false);
-        this.host.view.visible(`Players/Seat_${entry.physicalSlot}/Tip/Pass`, false);
+        this.host.view.visible(`Users/Seat_${entry.physicalSlot}/Tip/Pass`, false);
     }
 
 public clearLatestPublicCards(): void {
-        for (const entry of createSeatEntries(this.host.authoritativePlayerCount(), this.host.clientSeat())) {
+        for (const entry of createSeatEntries(this.host.authoritativeUserCount(), this.host.clientSeat())) {
             this.clearPublicCardsForSeat(entry.dataSeat, 'TRICK_CLEAR');
         }
     }
@@ -1312,7 +1312,7 @@ public prepareOwnFlightCards(sourceCards: readonly Node[]): Node[] {
 
 public async flyCardsToOwnAction(flyingCards: readonly Node[]): Promise<void> {
         const root = this.host.flyingOverlay;
-        const target = this.host.view?.find('Players/Seat_0/Card/Out_Card');
+        const target = this.host.view?.find('Users/Seat_0/Card/Out_Card');
         const rootTransform = root?.getComponent(UITransform);
         const targetTransform = target?.getComponent(UITransform);
         if (!root || !rootTransform || !target || !targetTransform) {
@@ -1395,10 +1395,10 @@ public hasUnretainedLatestAuthorityPlay(setInfo: Record<string, unknown>): boole
             const operationId = String(action.operationId ?? action.id ?? '');
             const dataSeat = Number(action.seat ?? action.pos ?? action.opPos ?? -1);
             if (!operationId || dataSeat < 0) return false;
-            const entry = createSeatEntries(this.host.authoritativePlayerCount(), this.host.clientSeat())
+            const entry = createSeatEntries(this.host.authoritativeUserCount(), this.host.clientSeat())
                 .find((item) => item.dataSeat === dataSeat);
             if (!entry) return false;
-            const tableCards = this.host.view.find(`Players/Seat_${entry.physicalSlot}/Card/Table_Cards`);
+            const tableCards = this.host.view.find(`Users/Seat_${entry.physicalSlot}/Card/Table_Cards`);
             return !tableCards?.children.some((child: Node) => child.name === `Play_${operationId}`);
         }
         return false;

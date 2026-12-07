@@ -81,7 +81,7 @@ test('PDK room prefab gives every seat one shared card-pattern animation mount',
     const nodes = prefab.filter((entry) => entry?.__type__ === 'cc.Node');
     assert.equal(nodes.filter((entry) => entry._name === 'Play_CardSpine').length, 4);
     const resolver = readFileSync(join(runtimeRoot, 'PdkAnimationResolver.ts'), 'utf8');
-    assert.match(resolver, /Players\/Seat_\$\{physicalSlot\}\/Spine\/Play_CardSpine/);
+    assert.match(resolver, /Users\/Seat_\$\{physicalSlot\}\/Spine\/Play_CardSpine/);
     assert.doesNotMatch(resolver, /definition\.mountPath/);
 });
 

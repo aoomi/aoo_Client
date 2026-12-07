@@ -17,9 +17,9 @@ export interface ScjymjPlayRoomPort {
     GetRoomDataInfo(): { posList?: Array<{ trusteeship?: boolean }> };
     GetRoomPosMgr(): {
         GetClientPos(): number;
-        GetRoomAllPlayerInfo(): Record<string, unknown>;
+        GetRoomAllUserInfo(): Record<string, unknown>;
     };
-    GetClientPlayerSetPos(): unknown;
+    GetClientUserSetPos(): unknown;
 }
 
 export interface ScjymjRoomHeader {
@@ -89,7 +89,7 @@ export class ScjymjPlayStateController {
 
     public onPosGetCard(packet: ScjymjGetCardPacket): void {
         if (!this.room) return;
-        if (!this.room.GetClientPlayerSetPos()) {
+        if (!this.room.GetClientUserSetPos()) {
             this.events.emit(ScjymjPlayEvents.Error, new Error('SCJYMJ client set position is unavailable'));
             return;
         }
@@ -117,7 +117,7 @@ export class ScjymjPlayStateController {
 
     private emitHeader(): void {
         if (!this.room) return;
-        const players = this.room.GetRoomPosMgr().GetRoomAllPlayerInfo();
+        const players = this.room.GetRoomPosMgr().GetRoomAllUserInfo();
         const header: ScjymjRoomHeader = {
             roomId: String(this.room.GetRoomProperty('key') ?? ''),
             currentSet: Number(this.room.GetRoomProperty('setID') ?? 0),

@@ -165,8 +165,8 @@ export class CD299RoomViewComponent extends Component implements CD299RoomView {
     }
 
     private ensureSeatNode(seat: number, seatLimit: number): Node {
-        const parent = this.node.getChildByName('Players');
-        if (!parent) throw new Error('[CD299] Players node missing');
+        const parent = this.node.getChildByName('Users');
+        if (!parent) throw new Error('[CD299] Users node missing');
         if (this.seatNodes.length === 0) this.seatNodes = parent.children.slice();
         const template = this.seatNodes[0];
         if (!template) throw new Error('[CD299] seat template missing');

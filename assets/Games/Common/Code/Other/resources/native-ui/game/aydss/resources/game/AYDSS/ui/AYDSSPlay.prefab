@@ -2045,7 +2045,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "playerReady",
+    "_name": "userReady",
     "_objFlags": 0,
     "_parent": {
       "__id__": 1
@@ -18673,7 +18673,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "sitAllPlayer",
+    "_name": "sitAllUser",
     "_objFlags": 0,
     "_parent": {
       "__id__": 1

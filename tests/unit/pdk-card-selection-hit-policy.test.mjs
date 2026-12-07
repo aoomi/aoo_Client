@@ -46,7 +46,7 @@ function dragCommitProbe(hand, leading, chooseLegal) {
   probe.largestLegalDragCandidates = (cards) => chooseLegal(cards);
   probe.traceGesture = () => {};
   probe.traceOutCards = () => {};
-  probe.runtime = { getPlayerId: () => 1, getRoomSet: () => ({ GetRoomSetInfo: () => ({}) }) };
+  probe.runtime = { getUserId: () => 1, getRoomSet: () => ({ GetRoomSetInfo: () => ({}) }) };
   probe.record = () => null;
   probe.clearDragSelection = () => {};
   probe.resetPromptCycle = () => {};

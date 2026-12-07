@@ -325,31 +325,31 @@ export class LegacyAk159mjRoom {
 
 
 	//获取玩家setPos对象
-  public GetClientPlayerSetPos() {
+  public GetClientUserSetPos() {
 
 		let pos = this[this.app.subGameName.toUpperCase()+"RoomPosMgr"].GetClientPos();
 		if(pos < 0){
-			console.error("GetClientPlayerSetPos not enter room");
+			console.error("GetClientUserSetPos not enter room");
 			return
 		}
 		let setPos = this[this.app.subGameName.toUpperCase()+"RoomSet"].GetSetPosByPos(pos);
 		if(!setPos){
-			console.error("GetClientPlayerSetPos(%s) not find setPos", pos);
+			console.error("GetClientUserSetPos(%s) not find setPos", pos);
 			return
 		}
 		return setPos
   }
 
 	//获取客户端玩家信息
-  public GetClientPlayerInfo() {
+  public GetClientUserInfo() {
 		let pos = this[this.app.subGameName.toUpperCase()+"RoomPosMgr"].GetClientPos();
 		if(pos < 0){
-			console.error("GetClientPlayerInfo not enter room");
+			console.error("GetClientUserInfo not enter room");
 			return
 		}
-		let playerInfo = this[this.app.subGameName.toUpperCase()+"RoomPosMgr"].GetPlayerInfoByPos(pos);
+		let playerInfo = this[this.app.subGameName.toUpperCase()+"RoomPosMgr"].GetUserInfoByPos(pos);
 		if(!playerInfo){
-			console.error("GetClientPlayerInfo(%s) not find playerInfo", pos);
+			console.error("GetClientUserInfo(%s) not find playerInfo", pos);
 			return
 		}
 		return playerInfo

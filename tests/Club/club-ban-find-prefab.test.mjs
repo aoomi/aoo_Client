@@ -75,7 +75,7 @@ test('saved group row buttons survive member cleanup and reentry without duplica
  const click=(root,name)=>{const n=c.unique(root,name,Button);assert.equal(n.events.get('click')?.length,1);for(const fn of [...n.events.get('click')])fn();};
  c.showMain(f,{id:7,minister:2});await tick();
  let row=c.mainControls(f).content.children[0];assert.ok(row);
- const panel=c.unique(f.node,'AddPlay');assert.equal(panel.active,false);
+ const panel=c.unique(f.node,'AddUser');assert.equal(panel.active,false);
  click(row,'Btn_Add');assert.equal(panel.active,true);assert.equal(c.groupingId,42);assert.equal(shown.length,0);
  click(panel,'Btn_Close');assert.equal(panel.active,false);
  click(row,'Btn_Add');assert.equal(panel.active,true);
@@ -93,8 +93,8 @@ test('saved group row buttons survive member cleanup and reentry without duplica
 test('add group retains server action and ManageMember add releases listeners on reentry',async()=>{
  const requests=[], c=new Forbid({},{request:async(p)=>{requests.push(p);return [];}});
  const f=fixture('assets/Club/Prefab/ClubBanDeskMate.prefab');
- const manage=c.unique(f.node,'ManageMember'), panel=c.unique(f.node,'AddPlay');
- const list=c.unique(manage,'PlayerInfo',ScrollView), add=c.unique(manage,'Btn_Add',Button,list);
+ const manage=c.unique(f.node,'ManageMember'), panel=c.unique(f.node,'AddUser');
+ const list=c.unique(manage,'UserInfo',ScrollView), add=c.unique(manage,'Btn_Add',Button,list);
  const wrapper=new Node('moved-button');manage.addChild(wrapper);wrapper.addChild(add);
  const click=n=>{assert.equal(n.events.get('click')?.length,1);for(const fn of [...n.events.get('click')])fn();};
  for(let i=0;i<3;i++) {

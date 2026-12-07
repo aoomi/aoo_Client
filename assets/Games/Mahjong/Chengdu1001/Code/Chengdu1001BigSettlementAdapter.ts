@@ -2,7 +2,7 @@ import { Button, Component, Label, Node, Sprite, SpriteFrame, instantiate } from
 
 const LOG_PREFIX = '[chengdu1001BigSettlement]';
 
-export interface Chengdu1001BigSettlementPlayer {
+export interface Chengdu1001BigSettlementUser {
     readonly playerId: string;
     readonly displayName: string;
     readonly avatarUrl?: string;
@@ -24,8 +24,8 @@ export interface Chengdu1001BigSettlementData {
     readonly totalRounds: number;
     readonly endedAtText: string;
     readonly roomFinished: boolean;
-    readonly bestWinnerPlayerId?: string;
-    readonly players: readonly Chengdu1001BigSettlementPlayer[];
+    readonly bestWinnerUserId?: string;
+    readonly players: readonly Chengdu1001BigSettlementUser[];
 }
 
 export interface Chengdu1001BigSettlementActions {
@@ -43,7 +43,7 @@ type BoundButton = Readonly<{ button: Button; handler: () => void }>;
 
 export class Chengdu1001BigSettlementAdapter {
     private readonly boundButtons: BoundButton[] = [];
-    private readonly generatedPlayerItems: Node[] = [];
+    private readonly generatedUserItems: Node[] = [];
     private disposed = false;
 
     constructor(
@@ -71,7 +71,7 @@ export class Chengdu1001BigSettlementAdapter {
 
         await Promise.all([
             this.renderBestWinner(data),
-            this.renderPlayers(data),
+            this.renderUsers(data),
         ]);
 
     }
@@ -89,14 +89,14 @@ export class Chengdu1001BigSettlementAdapter {
             button.node.off('click', handler, this);
         }
         this.boundButtons.length = 0;
-        this.clearGeneratedPlayers();
+        this.clearGeneratedUsers();
         this.disposed = true;
     }
 
     private async renderBestWinner(data: Chengdu1001BigSettlementData): Promise<void> {
         const panel = this.node('FinalSettlementPanel/BestWinnerPanel');
-        const winner = data.bestWinnerPlayerId
-            ? data.players.find((player) => player.playerId === data.bestWinnerPlayerId)
+        const winner = data.bestWinnerUserId
+            ? data.players.find((player) => player.playerId === data.bestWinnerUserId)
             : undefined;
         panel.active = Boolean(winner);
         if (!winner) {
@@ -111,24 +111,24 @@ export class Chengdu1001BigSettlementAdapter {
         );
     }
 
-    private async renderPlayers(data: Chengdu1001BigSettlementData): Promise<void> {
-        const content = this.node('FinalSettlementPanel/PlayerList/PlayerListView/PlayerListContent');
-        const template = this.node('FinalSettlementPanel/PlayerList/PlayerListView/PlayerListContent/PlayerItemTemplate');
+    private async renderUsers(data: Chengdu1001BigSettlementData): Promise<void> {
+        const content = this.node('FinalSettlementPanel/UserList/UserListView/UserListContent');
+        const template = this.node('FinalSettlementPanel/UserList/UserListView/UserListContent/UserItemTemplate');
         template.active = false;
-        this.clearGeneratedPlayers();
+        this.clearGeneratedUsers();
 
         // 列表顺序就是名次：总分降序，同分保持权威消息中的座位顺序。
-        const rankedPlayers = data.players.map((player, index) => ({ player, index }))
+        const rankedUsers = data.players.map((player, index) => ({ player, index }))
             .sort((left, right) => right.player.totalScore - left.player.totalScore || left.index - right.index)
             .map(({ player }) => player);
-        await Promise.all(rankedPlayers.map(async (player, rank) => {
+        await Promise.all(rankedUsers.map(async (player, rank) => {
             const item = instantiate(template);
             item.name = `Rank_${rank + 1}_Player_${player.playerId}`;
             item.active = true;
             content.addChild(item);
-            this.generatedPlayerItems.push(item);
+            this.generatedUserItems.push(item);
 
-            this.setLabelFrom(item, 'Head/NickNameBackground/PlayerNameLabel', player.displayName);
+            this.setLabelFrom(item, 'Head/NickNameBackground/UserNameLabel', player.displayName);
             this.setLabelFrom(item, 'Statistics/WinCount/WinCountLabel', player.winCount === undefined ? '--' : String(player.winCount));
             this.setLabelFrom(item, 'Statistics/LoseCount/LoseCountLabel', player.loseCount === undefined ? '--' : String(player.loseCount));
             this.setLabelFrom(item, 'TotalScore/TotalWinScoreLabel', player.totalScore >= 0 ? this.formatScore(player.totalScore) : '');
@@ -190,16 +190,16 @@ export class Chengdu1001BigSettlementAdapter {
         if (playerIds.size !== data.players.length || [...playerIds].some((playerId) => !playerId)) {
             throw new Error(`${LOG_PREFIX} duplicate or empty playerId`);
         }
-        if (data.bestWinnerPlayerId && !playerIds.has(data.bestWinnerPlayerId)) {
-            throw new Error(`${LOG_PREFIX} bestWinnerPlayerId is absent from players`);
+        if (data.bestWinnerUserId && !playerIds.has(data.bestWinnerUserId)) {
+            throw new Error(`${LOG_PREFIX} bestWinnerUserId is absent from players`);
         }
     }
 
-    private clearGeneratedPlayers(): void {
-        for (const item of this.generatedPlayerItems) {
+    private clearGeneratedUsers(): void {
+        for (const item of this.generatedUserItems) {
             item.destroy();
         }
-        this.generatedPlayerItems.length = 0;
+        this.generatedUserItems.length = 0;
     }
 
     private setLabel(path: string, value: string): void {

@@ -17,7 +17,7 @@ export class CommonRoomMagicPanelController {
     private readonly assets = new AssetLoader();
     private form: CommonRoomFormHandle | null = null;
     private targetSeat = -1;
-    private targetPlayer: CommonRoomPublicSeat | null = null;
+    private targetUser: CommonRoomPublicSeat | null = null;
     private generation = 0;
     private closing = false;
     private sequence = 0;
@@ -39,7 +39,7 @@ export class CommonRoomMagicPanelController {
         if (!form?.node.isValid) throw new Error('COMMON_ROOM_MAGIC_PANEL_REQUIRED');
         this.form = form;
         this.targetSeat = targetSeat;
-        this.targetPlayer = target;
+        this.targetUser = target;
         this.closing = false;
         this.populate(target);
         this.bind(form);
@@ -59,7 +59,7 @@ export class CommonRoomMagicPanelController {
         this.unbind();
         this.form = null;
         this.targetSeat = -1;
-        this.targetPlayer = null;
+        this.targetUser = null;
     }
 
     public destroy(): void {
@@ -70,8 +70,8 @@ export class CommonRoomMagicPanelController {
     private bind(form: CommonRoomFormHandle): void {
         const close = form.find('Popup/Close');
         if (close?.getComponent(Button)) this.bindNode(close, () => this.close());
-        const copy = form.find('Player/Id/Copy');
-        if (copy?.getComponent(Button)) this.bindNode(copy, () => { void this.copyPlayerId(); });
+        const copy = form.find('User/Id/Copy');
+        if (copy?.getComponent(Button)) this.bindNode(copy, () => { void this.copyUserId(); });
         for (const button of form.find('MagicList')?.children ?? []) {
             const match = /^Magic(\d{2})$/.exec(button.name);
             if (!match) continue;
@@ -100,17 +100,17 @@ export class CommonRoomMagicPanelController {
         const form = this.form;
         if (!form) return;
         const pid = String(Number(player.playerId ?? 0));
-        this.text(form.find('Player/Gender/Name'), player.displayName ?? `玩家${pid}`);
-        this.text(form.find('Player/Id/IdText'), pid);
-        const input = form.find('Player/Id/IdInput')?.getComponent(EditBox);
+        this.text(form.find('User/Gender/Name'), player.displayName ?? `玩家${pid}`);
+        this.text(form.find('User/Id/IdText'), pid);
+        const input = form.find('User/Id/IdInput')?.getComponent(EditBox);
         if (input) input.string = pid;
-        this.text(form.find('Player/Ip/Text'), 'IP 未提供');
+        this.text(form.find('User/Ip/Text'), 'IP 未提供');
         this.text(form.find('Gps/Text'), '位置信息未提供');
     }
 
     private async mountHead(player: CommonRoomPublicSeat): Promise<void> {
         const form = this.form;
-        const mount = form?.find('Player/Head');
+        const mount = form?.find('User/Head');
         if (!form || !mount) return;
         const generation = ++this.generation;
         if (generation !== this.generation || !mount.isValid || !form.node.isValid) return;
@@ -118,8 +118,8 @@ export class CommonRoomMagicPanelController {
             () => generation === this.generation && !this.closing);
         if (generation !== this.generation || !mount.isValid || !form.node.isValid) return;
         const head = mounted.node;
-        this.setHeadText(head, 'Game/Head/PlayerInfo/Lb_PlayerName', player.displayName ?? '');
-        this.setHeadText(head, 'Game/Head/PlayerInfo/Lb_PlayerScore', String(player.score ?? 0));
+        this.setHeadText(head, 'Game/Head/UserInfo/Lb_UserName', player.displayName ?? '');
+        this.setHeadText(head, 'Game/Head/UserInfo/Lb_UserScore', String(player.score ?? 0));
         const controller = mounted.controller;
         controller.showReady(false);
         controller.hideTransientEffects();
@@ -149,8 +149,8 @@ export class CommonRoomMagicPanelController {
         }
     }
 
-    private async copyPlayerId(): Promise<void> {
-        const pid = String(Number(this.targetPlayer?.playerId ?? 0));
+    private async copyUserId(): Promise<void> {
+        const pid = String(Number(this.targetUser?.playerId ?? 0));
         if (pid === '0') return;
         try {
             const copied = await legacyPlatformBridge.writeClipboard(pid);

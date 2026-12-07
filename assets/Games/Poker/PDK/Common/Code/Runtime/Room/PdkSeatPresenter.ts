@@ -1,8 +1,8 @@
 import { Node } from 'cc';
 
-export type PdkPlayerCount = 2 | 3 | 4;
+export type PdkUserCount = 2 | 3 | 4;
 export interface PdkSeatEntry { readonly dataSeat: number; readonly physicalSlot: number; }
-export interface PdkSeatPlayer {
+export interface PdkSeatUser {
     readonly pid?: number;
     readonly headImageUrl?: string;
     readonly name?: string;
@@ -31,27 +31,27 @@ export interface PdkSeatPlayer {
 export interface PdkHeadContext { readonly ownerId?: number; readonly showReady?: boolean; }
 
 export interface PdkSeatLayoutProfile {
-    readonly playerCount: PdkPlayerCount;
+    readonly playerCount: PdkUserCount;
     readonly localDataSeat: number;
     readonly activePhysicalSlots: readonly number[];
     readonly entries: readonly PdkSeatEntry[];
     physicalSlotFor(dataSeat: number): number;
 }
 
-const ACTIVE_SLOTS: Readonly<Record<PdkPlayerCount, readonly number[]>> = Object.freeze({
+const ACTIVE_SLOTS: Readonly<Record<PdkUserCount, readonly number[]>> = Object.freeze({
     2: Object.freeze([0, 2]),
     3: Object.freeze([0, 1, 3]),
     4: Object.freeze([0, 1, 2, 3]),
 });
 
-export function requirePdkPlayerCount(value: unknown): PdkPlayerCount {
+export function requirePdkUserCount(value: unknown): PdkUserCount {
     const playerCount = Number(value);
     if (playerCount !== 2 && playerCount !== 3 && playerCount !== 4) throw new Error(`跑得快权威人数无效: ${String(value)}`);
     return playerCount;
 }
 
 export function createSeatEntries(playerCountValue: unknown, localSeatValue: unknown): readonly PdkSeatEntry[] {
-    const playerCount = requirePdkPlayerCount(playerCountValue);
+    const playerCount = requirePdkUserCount(playerCountValue);
     const localSeat = Number(localSeatValue);
     if (!Number.isInteger(localSeat) || localSeat < 0 || localSeat >= playerCount) throw new Error(`跑得快本地座位无效: ${localSeat}`);
     return Array.from({ length: playerCount }, (_, dataSeat) => ({
@@ -65,7 +65,7 @@ export function createSeatEntries(playerCountValue: unknown, localSeatValue: unk
  * 同一个玩家会在不同客户端落到不同方向，公开出牌区和倒计时也会随之错位。
  */
 export function createPdkSeatLayoutProfile(playerCountValue: unknown, localSeatValue: unknown): PdkSeatLayoutProfile {
-    const playerCount = requirePdkPlayerCount(playerCountValue);
+    const playerCount = requirePdkUserCount(playerCountValue);
     const localDataSeat = Number(localSeatValue);
     const entries = Object.freeze([...createSeatEntries(playerCount, localDataSeat)]);
     const physicalByDataSeat = new Map(entries.map((entry) => [entry.dataSeat, entry.physicalSlot]));
@@ -87,7 +87,7 @@ export class PdkSeatPresenter {
 
     public constructor(private readonly root: Node) {}
 
-    public apply(playerCount: PdkPlayerCount, localSeat: number, _players: Readonly<Record<number, PdkSeatPlayer>>): readonly PdkSeatEntry[] {
+    public apply(playerCount: PdkUserCount, localSeat: number, _players: Readonly<Record<number, PdkSeatUser>>): readonly PdkSeatEntry[] {
         const entries = createSeatEntries(playerCount, localSeat);
         this.physicalSlots.clear();
         for (const entry of entries) this.physicalSlots.set(entry.dataSeat, entry.physicalSlot);
@@ -112,10 +112,10 @@ export class PdkSeatPresenter {
      * Head; live CommonRoom is the sole owner of that lifecycle.
      */
     public async renderHead(_dataSeat: number, _physicalSlot: number,
-        _player: PdkSeatPlayer = {}, _context: PdkHeadContext = {}): Promise<Node | null> {
+        _player: PdkSeatUser = {}, _context: PdkHeadContext = {}): Promise<Node | null> {
         return null;
     }
-    public seat(slot: number): Node { return this.child(this.child(this.root, 'Players'), `Seat_${slot}`); }
+    public seat(slot: number): Node { return this.child(this.child(this.root, 'Users'), `Seat_${slot}`); }
 
     private child(parent: Node, name: string): Node {
         const node = parent.getChildByName(name)

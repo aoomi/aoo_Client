@@ -2,7 +2,7 @@ import { Button, Label, Node, Sprite, SpriteFrame, instantiate } from 'cc';
 
 const LOG_PREFIX = '[chengdu1001SmallSettlement]';
 
-export interface Chengdu1001RoundSettlementPlayer {
+export interface Chengdu1001RoundSettlementUser {
     readonly playerId: string;
     readonly displayName: string;
     readonly avatarUrl?: string;
@@ -19,7 +19,7 @@ export interface Chengdu1001RoundSettlementData {
     readonly totalRounds: number;
     readonly settledAtText: string;
     readonly ruleText: string;
-    readonly players: readonly Chengdu1001RoundSettlementPlayer[];
+    readonly players: readonly Chengdu1001RoundSettlementUser[];
 }
 
 export interface Chengdu1001SmallSettlementActions {
@@ -41,7 +41,7 @@ type BoundButton = Readonly<{ button: Button; handler: () => void }>;
  */
 export class Chengdu1001SmallSettlementAdapter {
     private readonly boundButtons: BoundButton[] = [];
-    private readonly generatedPlayerItems: Node[] = [];
+    private readonly generatedUserItems: Node[] = [];
     private disposed = false;
 
     constructor(
@@ -65,7 +65,7 @@ export class Chengdu1001SmallSettlementAdapter {
         this.setLabel('Small/Top/RoomID', `房号:${data.roomId}`);
         this.setLabel('Small/Bottom/PageTurning/Num', `${data.currentRound}/${data.totalRounds}`);
         this.setLabel('Small/Bottom/Rule/Label', data.ruleText);
-        await this.renderPlayers(data.players);
+        await this.renderUsers(data.players);
 
     }
 
@@ -87,22 +87,22 @@ export class Chengdu1001SmallSettlementAdapter {
             button.node.off('click', handler, this);
         }
         this.boundButtons.length = 0;
-        this.clearPlayers();
+        this.clearUsers();
         this.disposed = true;
     }
 
-    private async renderPlayers(players: readonly Chengdu1001RoundSettlementPlayer[]): Promise<void> {
-        const content = this.node('Small/Players/View/Content');
-        const template = this.node('Small/Players/View/Content/Clone');
+    private async renderUsers(players: readonly Chengdu1001RoundSettlementUser[]): Promise<void> {
+        const content = this.node('Small/Users/View/Content');
+        const template = this.node('Small/Users/View/Content/Clone');
         template.active = false;
-        this.clearPlayers();
+        this.clearUsers();
 
         await Promise.all(players.map(async (player) => {
             const item = instantiate(template);
             item.name = `Player_${player.playerId}`;
             item.active = true;
             content.addChild(item);
-            this.generatedPlayerItems.push(item);
+            this.generatedUserItems.push(item);
 
             this.setLabelFrom(item, 'Head/NickName/Name', player.displayName);
             const win = this.nodeFrom(item, 'Score/Win');
@@ -207,11 +207,11 @@ export class Chengdu1001SmallSettlementAdapter {
         return cursor;
     }
 
-    private clearPlayers(): void {
-        for (const item of this.generatedPlayerItems) {
+    private clearUsers(): void {
+        for (const item of this.generatedUserItems) {
             item.destroy();
         }
-        this.generatedPlayerItems.length = 0;
+        this.generatedUserItems.length = 0;
     }
 
     private ensureActive(): void {

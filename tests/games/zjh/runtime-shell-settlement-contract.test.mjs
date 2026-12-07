@@ -43,10 +43,10 @@ test('ZJH binds authoritative exit, realtime record and settlement lifecycle', a
 test('ZJH settlement and realtime record render authoritative scores into real prefab nodes', async () => {
     const source = await read('Games/Poker/ZJH/Common/Code/ZjhGameRuntimeEntry.ts');
     for (const path of [
-        'Score/Players/View/Content',
-        'Small/Players/View/Content',
+        'Score/Users/View/Content',
+        'Small/Users/View/Content',
         'Small/Bottom/Btns/Goon',
-        'FinalSettlementPanel/PlayerList/PlayerListView/PlayerListContent',
+        'FinalSettlementPanel/UserList/UserListView/UserListContent',
         'FinalSettlementPanel/BottomBar/FinishedActions/Btn_ReturnLobby',
     ]) assert.ok(source.includes(path), path);
     assert.match(source, /settlement\.cumulativeEntries\?\.find/);
@@ -66,11 +66,11 @@ test('RealTimeRecord serializes the Aoo StaticList instead of the removed XQP Cy
 });
 
 for (const [relative, rootName, nodes] of [
-    ['Games/Poker/ZJH/Prefab/ZJH_CommonRoom.prefab', 'ZJH_CommonRoom', ['ZjhContract', 'Players', 'OperateBtn']],
-    ['Games/Common/Prefab/CommonRoom.prefab', 'CommonRoom', ['Btn_Back', 'RealTimeRecord']],
-    ['Games/Poker/Common/Prefab/RealTimeRecord.prefab', 'RealTimeRecord', ['Players', 'Clone']],
+    ['Games/Poker/ZJH/Prefab/ZJH_CommonRoom.prefab', 'ZJH_CommonRoom', ['ZjhContract', 'Users', 'OperateBtn']],
+    ['Games/Common/Prefab/CommonRoom.prefab', 'CommonRoom', ['Btn_Back', 'Btn_RealTimeRecord']],
+    ['Games/Poker/Common/Prefab/RealTimeRecord.prefab', 'RealTimeRecord', ['Users', 'Clone']],
     ['Games/Poker/ZJH/Prefab/SmallSettlement.prefab', 'SmallSettlement', ['Goon', 'BigSettlement']],
-    ['Games/Poker/ZJH/Prefab/BigSettlement_0.prefab', 'BigSettlement_0', ['PlayerItemTemplate', 'FinishedActions']],
+    ['Games/Poker/ZJH/Prefab/BigSettlement_0.prefab', 'BigSettlement_0', ['UserItemTemplate', 'FinishedActions']],
 ]) {
     test(`${rootName} keeps the runtime node contract`, async () => {
         const data = await prefab(relative);

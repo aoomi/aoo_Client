@@ -16,11 +16,11 @@ const registry = readFileSync(new URL(
 ), 'utf8');
 
 test('seat actions resolve from the authored Head children', () => {
-  assert.match(controller, /Players\/Seat_\$\{physicalSlot\}\/Head\/Btn_CardSelection/);
-  assert.match(controller, /Players\/Seat_\$\{physicalSlot\}\/Head\/Btn_DealQuality/);
+  assert.match(controller, /Users\/Seat_\$\{physicalSlot\}\/Head\/Btn_CardSelection/);
+  assert.match(controller, /Users\/Seat_\$\{physicalSlot\}\/Head\/Btn_DealQuality/);
   assert.match(controller, /this\.openCardSelection\(target\.dataSeat\)/);
   assert.match(controller, /this\.openDealQuality\(target\.dataSeat\)/);
-  assert.doesNotMatch(controller, /Players\/Seat_\$\{physicalSlot\}\/CardSelection/);
+  assert.doesNotMatch(controller, /Users\/Seat_\$\{physicalSlot\}\/CardSelection/);
 });
 
 test('both head tools preload their authoritative popup and open on one action', () => {
@@ -32,13 +32,13 @@ test('both head tools preload their authoritative popup and open on one action',
   assert.match(coordinator, /name === 'Btn_Close' \? this\.onDealQualityClose : this\.onDealQualityAction/);
   assert.match(coordinator, /onDealQualityAction[\s\S]*this\.showMessage\('OK了'\)[\s\S]*this\.forms\.closeAfterPointer\(DEAL_QUALITY_FORM\)/);
   assert.match(coordinator, /onDealQualityClose[\s\S]*this\.forms\.closeAfterPointer\(DEAL_QUALITY_FORM\)/);
-  assert.match(coordinator, /this\.forms\.show\(DEAL_QUALITY_FORM, \{ targetPlayerId, targetSeat \}\)/);
-  assert.match(controller, /bindIfPresent\(`Players\/Seat_\$\{physicalSlot\}\/Head\/Btn_CardSelection`/);
-  assert.match(controller, /bindIfPresent\(`Players\/Seat_\$\{physicalSlot\}\/Head\/Btn_DealQuality`/);
+  assert.match(coordinator, /this\.forms\.show\(DEAL_QUALITY_FORM, \{ targetUserId, targetSeat \}\)/);
+  assert.match(controller, /bindIfPresent\(`Users\/Seat_\$\{physicalSlot\}\/Head\/Btn_CardSelection`/);
+  assert.match(controller, /bindIfPresent\(`Users\/Seat_\$\{physicalSlot\}\/Head\/Btn_DealQuality`/);
   assert.match(controller, /if \(target\) this\.openCardSelection\(target\.dataSeat\)/);
   assert.match(controller, /if \(target\) this\.openDealQuality\(target\.dataSeat\)/);
   assert.match(coordinator, /\(targetSeat\) => \{ void this\.openCardSelection\(targetSeat\); \}/);
   assert.match(coordinator, /\(targetSeat\) => \{ void this\.openDealQuality\(targetSeat\); \}/);
-  assert.match(coordinator, /forms\.show\(POKER_CARD_SELECTION_FORM,[\s\S]*targetPlayerId, targetSeat/);
-  assert.match(coordinator, /forms\.show\(DEAL_QUALITY_FORM, \{ targetPlayerId, targetSeat \}\)/);
+  assert.match(coordinator, /forms\.show\(POKER_CARD_SELECTION_FORM,[\s\S]*targetUserId, targetSeat/);
+  assert.match(coordinator, /forms\.show\(DEAL_QUALITY_FORM, \{ targetUserId, targetSeat \}\)/);
 });

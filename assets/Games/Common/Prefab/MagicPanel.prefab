@@ -642,7 +642,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "Player",
+    "_name": "User",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {

@@ -30,10 +30,10 @@ test('club runtime uses new display terms and leaves compatibility aliases centr
     const runtimeFiles = [
         'LegacyUnionCreateController.ts',
         'LegacyUnionInviteController.ts',
-        'LegacyUnionManagerController.ts',
+        'UnionMgrController.ts',
         'LegacyJoinUnionController.ts',
         'LegacyUnionInfoPopupController.ts',
-        'LegacyClubPromotionController.ts',
+        'UnionCaptainController.ts',
     ];
     for (const file of runtimeFiles) {
         const source = read(`assets/Club/Code/Runtime/${file}`);
@@ -47,12 +47,12 @@ test('club and alliance UI no longer display the generic creator title', () => {
         'assets/Club/Code/Runtime/ClubBusinessVocabulary.ts',
         'assets/Club/Code/Runtime/LegacyUnionZhongzhiManagerController.ts',
         'assets/Club/Code/Runtime/LegacyUnionInviteController.ts',
-        'assets/Club/Code/Runtime/LegacyUnionManagerController.ts',
+        'assets/Club/Code/Runtime/UnionMgrController.ts',
         'assets/Club/Code/Runtime/LegacyClubMainController.ts',
-        'assets/Club/Code/Runtime/LegacyClubMemberController.ts',
+        'assets/Club/Code/Runtime/ClubUsersController.ts',
         'assets/Lobby/Code/ClubList/LobbyClubListController.ts',
-        'assets/Club/Prefab/ClubPromoterSet.prefab',
-        'assets/Club/Prefab/ClubAllianceManager.prefab',
+        'assets/Club/Prefab/ClubBelong.prefab',
+        'assets/Club/Prefab/UnionMgr.prefab',
         'assets/Club/Prefab/UnionManager.prefab',
     ].map(read);
     for (const source of sources) assert.doesNotMatch(source, /创建者/);
@@ -61,7 +61,7 @@ test('club and alliance UI no longer display the generic creator title', () => {
 });
 
 // Hydrate real serialized node paths; this harness proves controller behavior, not Creator rendering.
-async function allianceHarness(prefab = 'ClubAllianceManager') {
+async function allianceHarness(prefab = 'UnionMgr') {
     const [{ default: vm }, { default: ts }] = await Promise.all([
         import('node:vm'), import('../../node_modules/typescript/lib/typescript.js'),
     ]);
@@ -99,7 +99,7 @@ async function allianceHarness(prefab = 'ClubAllianceManager') {
         }
     }
     const rootNode = [...nodes.values()].find(node => !node.parent);
-    const Controller = load('LegacyUnionManagerController').LegacyUnionManagerController;
+    const Controller = load('UnionMgrController').UnionMgrController;
     const controller = Object.create(Controller.prototype);
     const pages = ['Setting', 'Data', 'Member', 'MemberCheck', 'Wanfa', 'Message', 'RaceRank', 'ForbidTable', 'Management', 'ForbidGame', 'SetSkinType', 'RaceRankZhongzhi'];
     Object.assign(controller, { pages, disposers: [], rowDisposers: [], boundSettingToggles: new WeakSet(), form: { node: rootNode }, context: { clubId: 17, unionId: 23, unionPostType: 3, minister: 3 }, path: 'ui/club_2/UIUnionManager_2' });
@@ -186,7 +186,7 @@ test('alliance prefab relocated action buttons, close and destruction retain lif
     c.forms = { register: (path, value) => registrations.set(path, value), close: path => actions.push(path) };
     for (const key of ['roomFee', 'createUnion', 'joinUnion', 'infoPopups', 'unionInvite', 'zhongzhiManager', 'zhongzhiRank', 'memberDetails']) c[key] = { install() {}, dispose() {} };
     c.install();
-    const life = registrations.get('ui/club/ClubAllianceManager').lifecycle;
+    const life = registrations.get('ui/club/UnionMgr').lifecycle;
     c.saveSetting = () => actions.push('save'); c.confirmQuit = () => actions.push('quit'); c.confirmDissolve = () => actions.push('dissolve');
     life.onCreate(c.form);
     for (const [path, action] of [['Right/Set/Btn_SaveSet', 'save'], ['Right/Set/Btn_ExitAlliance', 'quit'], ['Right/Set/Btn_DissolveAlliance', 'dissolve']]) {
@@ -194,7 +194,7 @@ test('alliance prefab relocated action buttons, close and destruction retain lif
     }
     const help = rootNode.getChildByPath('Right/Set/Help/Node/helpNode');
     const before = help.active; rootNode.getChildByPath('Popup/Btns/btn_help').emit('click'); assert.equal(help.active, !before);
-    rootNode.getChildByPath('Popup/Btn_Close').emit('click'); assert.equal(actions.at(-1), 'ui/club/ClubAllianceManager');
+    rootNode.getChildByPath('Popup/Btn_Close').emit('click'); assert.equal(actions.at(-1), 'ui/club/UnionMgr');
     let cleared = false; c.rowDisposers.push(() => { cleared = true; }); life.onClose();
     assert.equal(c.form, null); assert.equal(cleared, true);
     const form = { node: rootNode }; c.show = () => {};

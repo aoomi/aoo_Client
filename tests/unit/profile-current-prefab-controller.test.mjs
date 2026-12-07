@@ -84,7 +84,7 @@ test('Profile controller renders and saves through exact current prefab paths', 
         module,
         require(name) {
             if (name === 'cc') return cc;
-            if (name.endsWith('/PlayerAvatarService')) return { PlayerAvatarService: { frame: async (playerId, url, headers) => { const frame = { playerId, url, headers }; avatarFrames.push(frame); return frame; } } };
+            if (name.endsWith('/UserAvatarService')) return { UserAvatarService: { frame: async (playerId, url, headers) => { const frame = { playerId, url, headers }; avatarFrames.push(frame); return frame; } } };
             return {};
         },
         console,

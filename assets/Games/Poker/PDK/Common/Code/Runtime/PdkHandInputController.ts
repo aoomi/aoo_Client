@@ -69,7 +69,7 @@ public async toggleCardAt(index: number, capturedPointer = false): Promise<void>
         this.host.refresh();
         const after = [...(this.host.logic.GetSelectCard() ?? [])].map(Number).sort((a, b) => a - b).join(',');
         this.host.traceOutCards('selection-tap', {
-            playerId: this.host.runtime.getPlayerId(),
+            playerId: this.host.runtime.getUserId(),
             operationId: String(this.host.record(
                 this.host.runtime.getRoomSet().GetRoomSetInfo()?.operationDeadline,
             )?.operationId ?? ''),
@@ -199,7 +199,7 @@ public bindGestureSurface(surface: Node | null): void {
 
 public installHandHitTest(hand: Node): void {
         const transform = hand.getComponent(UITransform);
-        const visualHand = this.host.view?.find('Players/Seat_0/Card/Hand_Cards');
+        const visualHand = this.host.view?.find('Users/Seat_0/Card/Hand_Cards');
         const visualTransform = visualHand?.getComponent(UITransform) ?? null;
         if (!transform || !visualTransform) return;
         this.host.handTransform = transform;
@@ -213,8 +213,8 @@ public restoreHandHitTest(): void {
     }
 
 public syncHandTouchArea(): void {
-        const hand = this.host.view?.find('Players/Seat_0/Card/Hand_TouchArea');
-        const visualHand = this.host.view?.find('Players/Seat_0/Card/Hand_Cards');
+        const hand = this.host.view?.find('Users/Seat_0/Card/Hand_TouchArea');
+        const visualHand = this.host.view?.find('Users/Seat_0/Card/Hand_Cards');
         const transform = hand?.getComponent(UITransform);
         const visualTransform = visualHand?.getComponent(UITransform);
         if (!hand || !visualHand || !transform || !visualTransform) return;
@@ -461,7 +461,7 @@ public buildPointerSample(base: Omit<HandPointerSample, 'handLocal' | 'cardLocal
             ? this.cardIndexAtUi(base.ui.x, base.ui.y)
             : this.cardIndexAtScreen(base.screen.x, base.screen.y, base.windowId);
         const world = new Vec3(base.ui.x, base.ui.y, 0);
-        const handTransform = this.host.view?.find('Players/Seat_0/Card/Hand_TouchArea')?.getComponent(UITransform);
+        const handTransform = this.host.view?.find('Users/Seat_0/Card/Hand_TouchArea')?.getComponent(UITransform);
         const handPoint = handTransform?.convertToNodeSpaceAR(world);
         const indexedCard = index >= 0 ? this.host.cardNodes[index] : null;
         const cardPoint = indexedCard?.isValid
@@ -634,7 +634,7 @@ public isInsideHandGestureArea(sample: HandPointerSample): boolean {
         const origin = view.getVisibleOrigin();
         const size = view.getVisibleSize();
         const transform = this.host.handCardsTransform
-            ?? this.host.view?.find('Players/Seat_0/Card/Hand_Cards')?.getComponent(UITransform);
+            ?? this.host.view?.find('Users/Seat_0/Card/Hand_Cards')?.getComponent(UITransform);
         if (!transform || !Number.isFinite(size.width) || size.width <= 0) return false;
         if (sample.ui.x < origin.x || sample.ui.x > origin.x + size.width) return false;
         const local = transform.convertToNodeSpaceAR(new Vec3(sample.ui.x, sample.ui.y, 0));
@@ -731,7 +731,7 @@ public commitSmartDragSelection(sample: HandPointerSample): void {
         const selected = legal.length > 0 ? legal : leading ? touched : [];
         this.traceGesture('commit', this.host.dragLastIndex, selected, sample);
         this.host.traceOutCards('selection-drag', {
-            playerId: this.host.runtime.getPlayerId(),
+            playerId: this.host.runtime.getUserId(),
             operationId: String(this.host.record(
                 this.host.runtime.getRoomSet().GetRoomSetInfo()?.operationDeadline,
             )?.operationId ?? ''),

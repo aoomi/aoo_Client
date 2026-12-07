@@ -7,7 +7,7 @@ export interface ZjhSeatState {
 }
 export interface ZjhSnapshot {
     gameCode: typeof ZJH_GAME_CODE; playVersion: typeof ZJH_PLAY_VERSION; roomId: number; ownerPlayerId: number;
-    seatLimit: 8 | 10; minimumPlayers: number; viewerRole: 'SPECTATOR' | 'SEATED';
+    seatLimit: 8 | 10; minimumUsers: number; viewerRole: 'SPECTATOR' | 'SEATED';
     stateVersion: number; state: ZjhPhase;
     roundNo: number; roundLimit: number; operatorSeat: number; winnerSeat: number;
     bettingRound: number; compareStartRound: number; mustBlindRounds: number;

@@ -1,7 +1,7 @@
 import { _decorator, assetManager, Button, Component, EventTouch, instantiate, Label, Node, Prefab, Sprite, SpriteAtlas, SpriteFrame, UITransform, Vec3, Widget } from 'cc';
-import { PlayerAvatarService } from '../../../../../Common/Code/UI/PlayerAvatarService';
+import { UserAvatarService } from '../../../../../Common/Code/UI/UserAvatarService';
 import { NnActionAvailability, NnRoomView } from './NnRoomPresenter';
-import { NnHistoryRecord, NnObserver, NnPhase, NnPlayerStats, NnSnapshot, playerName } from './NnRoomState';
+import { NnHistoryRecord, NnObserver, NnPhase, NnUserStats, NnSnapshot, playerName } from './NnRoomState';
 import { NnSnapshotRules } from './NnRules';
 
 const { ccclass, property } = _decorator;
@@ -42,7 +42,7 @@ export class NnRoomViewComponent extends Component implements NnRoomView {
 
     protected onLoad(): void {
         this.hydrateLegacyLandscapeBindings();
-        const seatInputLayer = this.node.getChildByName('Players-001');
+        const seatInputLayer = this.node.getChildByName('Users-001');
         if (seatInputLayer) seatInputLayer.active = true;
     }
 
@@ -85,7 +85,7 @@ export class NnRoomViewComponent extends Component implements NnRoomView {
             // no serialized handLabels. Bind that existing node as the input
             // surface so a real Canvas touch can select the local three cards.
             const handNode = this.handLabels[seat]?.node
-                ?? this.findPath(this.node, `Players/${seat}/HandPoker`);
+                ?? this.findPath(this.node, `Users/${seat}/HandPoker`);
             if (!handNode?.isValid) continue;
             const listener = (event: EventTouch): void => {
                 const index = this.cardIndexAt(handNode, event, this.handCardCounts.get(seat) ?? 0);
@@ -142,8 +142,8 @@ export class NnRoomViewComponent extends Component implements NnRoomView {
         seatNode.active = visible;
         const name = this.findPath(seatNode, 'Head/NickName/Name')?.getComponent(Label) ?? null;
         if (name) name.string = playerId === null ? '空位' : playerName ?? `玩家${playerId}`;
-        const landscapePlayer = this.findPath(this.node, `Players/${seat}`);
-        if (landscapePlayer?.isValid) landscapePlayer.active = visible;
+        const landscapeUser = this.findPath(this.node, `Users/${seat}`);
+        if (landscapeUser?.isValid) landscapeUser.active = visible;
         if (canSit) this.sitEnabled.add(seat); else this.sitEnabled.delete(seat);
         this.showSeatAvatar(seat, seatNode, playerId);
     }
@@ -174,7 +174,7 @@ export class NnRoomViewComponent extends Component implements NnRoomView {
             sprite.spriteFrame = this.seatAvatarDefaults.get(seat) ?? null;
             return;
         }
-        void PlayerAvatarService.assign(sprite, playerId).catch((error: unknown) => console.error(
+        void UserAvatarService.assign(sprite, playerId).catch((error: unknown) => console.error(
             '[NN] seat avatar assignment failed', {
                 seat, playerId, reason: error instanceof Error ? error.message : String(error),
             }));
@@ -187,14 +187,14 @@ export class NnRoomViewComponent extends Component implements NnRoomView {
     public showBanker(seat: number): void {
         this.bankerMarks.forEach((mark, index) => { if (mark?.isValid) mark.active = index === seat; });
     }
-    public showPlayerHand(seat: number, cards: readonly number[], revealed: boolean,
+    public showUserHand(seat: number, cards: readonly number[], revealed: boolean,
         selectedCards: ReadonlySet<number>): void {
         const label = this.handLabels[seat];
         this.handCardCounts.set(seat, cards.length);
         if (label) label.string = revealed ? cards.map(card => selectedCards.has(card)
             ? `▲${this.formatCard(card)}` : this.formatCard(card)).join('  ')
             : cards.map(() => '🂠').join('  ');
-        const hand = this.findPath(this.node, `Players/${seat}/HandPoker`);
+        const hand = this.findPath(this.node, `Users/${seat}/HandPoker`);
         if (hand) {
             const cardNodes = hand.children.filter(child => /^\d+$/.test(child.name));
             cardNodes.forEach((cardNode, index) => {
@@ -207,13 +207,13 @@ export class NnRoomViewComponent extends Component implements NnRoomView {
     public showRobResult(seat: number, multiplier: number): void {
         const label = this.robLabels[seat];
         if (label) label.string = multiplier > 0 ? `抢庄×${multiplier}` : '不抢';
-        const rob = this.findPath(this.node, `Players/${seat}/OperationDisplay/RobNode`);
+        const rob = this.findPath(this.node, `Users/${seat}/OperationDisplay/RobNode`);
         if (rob) rob.active = true;
     }
     public showBet(seat: number, multiplier: number): void {
         const label = this.betLabels[seat];
         if (label) label.string = multiplier > 0 ? `下注×${multiplier}` : '';
-        const bet = this.findPath(this.node, `Players/${seat}/BetArea`);
+        const bet = this.findPath(this.node, `Users/${seat}/BetArea`);
         if (bet) bet.active = multiplier > 0;
     }
     public showSplitState(seat: number, completed: boolean): void {
@@ -221,7 +221,7 @@ export class NnRoomViewComponent extends Component implements NnRoomView {
         if (mark?.isValid) mark.active = completed;
     }
     public showTotalScore(seat: number, score: number, roundDelta: number,
-        stats: NnPlayerStats | null, final: boolean): void {
+        stats: NnUserStats | null, final: boolean): void {
         const label = this.scoreLabels[seat];
         if (!label) return;
         if (final && stats) {
@@ -368,7 +368,7 @@ export class NnRoomViewComponent extends Component implements NnRoomView {
         if (!this.continueButton) this.continueButton = this.node.getChildByName('Auto')?.getComponent(Button) ?? null;
         if (this.scoreLabels.length === 0) {
             this.scoreLabels = Array.from({ length: 10 }, (_, seat) =>
-                this.findPath(this.node, `Players-001/${seat}/Head/Cent/Num`)?.getComponent(Label) ?? null)
+                this.findPath(this.node, `Users-001/${seat}/Head/Cent/Num`)?.getComponent(Label) ?? null)
                 .filter((label): label is Label => label !== null);
         }
         const ruleRoot = 'Middle/Rules/Rule';
@@ -379,16 +379,16 @@ export class NnRoomViewComponent extends Component implements NnRoomView {
         this.kanShunDouNode = this.findPath(this.node, `${ruleRoot}/KSD`);
         if (this.bankerMarks.length === 0) {
             this.bankerMarks = Array.from({ length: 10 }, (_, seat) =>
-                this.findPath(this.node, `Players-001/${seat}/AtateImg/Banker`)).filter((node): node is Node => node !== null);
+                this.findPath(this.node, `Users-001/${seat}/AtateImg/Banker`)).filter((node): node is Node => node !== null);
         }
         if (this.splitMarks.length === 0) {
             this.splitMarks = Array.from({ length: 10 }, (_, seat) =>
-                this.findPath(this.node, `Players/${seat}/OperationDisplay/ResultNode`)).filter((node): node is Node => node !== null);
+                this.findPath(this.node, `Users/${seat}/OperationDisplay/ResultNode`)).filter((node): node is Node => node !== null);
         }
     }
 
     private seatNode(seat: number): Node | null {
-        return this.findPath(this.node, `Players-001/${seat}`);
+        return this.findPath(this.node, `Users-001/${seat}`);
     }
 
     private setRoomRuleLabel(key: keyof NnSnapshotRules, value: number | undefined): void {
@@ -440,9 +440,9 @@ class NnSettlementView {
         this.big.setPosition(Vec3.ZERO);
         this.small.active = false;
         this.big.active = false;
-        this.rows = this.createRows(this.small, 'Small/Players/View/Content', 'Clone', 5);
+        this.rows = this.createRows(this.small, 'Small/Users/View/Content', 'Clone', 5);
         this.bigRows = this.createRows(this.big,
-            'FinalSettlementPanel/PlayerList/PlayerListView/PlayerListContent', 'PlayerItemTemplate', 10);
+            'FinalSettlementPanel/UserList/UserListView/UserListContent', 'UserItemTemplate', 10);
         this.bindClose(this.small, 'Mask');
         this.bindClose(this.small, 'Popup/Bg');
         this.bindClose(this.big, 'Mask');
@@ -539,7 +539,7 @@ class NnSettlementView {
         this.setLabel(this.big, 'FinalSettlementPanel/TopBar/EndTimeLabel',
             this.timeText(snapshot.roundSettlement.settledAtEpochMillis));
         const entries = Object.entries(snapshot.finalSettlement).sort(([a], [b]) => Number(a) - Number(b));
-        const winner = entries.reduce<[string, NnPlayerStats] | null>((best, entry) =>
+        const winner = entries.reduce<[string, NnUserStats] | null>((best, entry) =>
             !best || entry[1].totalScore > best[1].totalScore ? entry : best, null);
         this.setLabel(this.big,
             'FinalSettlementPanel/BestWinnerPanel/BestWinnerHead/NickNameBackground/BestWinnerNameLabel',
@@ -551,7 +551,7 @@ class NnSettlementView {
             const stats = entry?.[1];
             row.active = Boolean(stats);
             if (!stats) return;
-            this.setLabel(row, 'Head/NickNameBackground/PlayerNameLabel',
+            this.setLabel(row, 'Head/NickNameBackground/UserNameLabel',
                 entry ? playerName(snapshot, Number(entry[0])) ?? `玩家${stats.playerId}` : `玩家${stats.playerId}`);
             this.assignAvatar(row, 'Head/AvatarSquare/AvatarMask/AvatarImage', stats.playerId);
             this.setLabel(row, 'Statistics/WinCount/WinCountLabel', String(stats.winRounds));
@@ -603,7 +603,7 @@ class NnSettlementView {
     private assignAvatar(row: Node, path: string, playerId: number): void {
         const sprite = this.requireNode(row, path).getComponent(Sprite);
         if (!sprite) throw new Error(`[NN] settlement avatar sprite missing path=${path}`);
-        void PlayerAvatarService.assign(sprite, playerId).catch((error: unknown) => console.error(
+        void UserAvatarService.assign(sprite, playerId).catch((error: unknown) => console.error(
             '[NN] settlement avatar assignment failed', {
                 playerId, path, reason: error instanceof Error ? error.message : String(error),
             }));
@@ -719,7 +719,7 @@ class NnRealTimeRecordView {
         host.addChild(this.root);
         this.root.setPosition(Vec3.ZERO);
         this.root.active = false;
-        this.playerRows = this.createRows('Score/Players/View/Content', 'Clone', 10);
+        this.playerRows = this.createRows('Score/Users/View/Content', 'Clone', 10);
         this.observerRows = this.createRows('Score/Observers/View/Content', 'Clone', 10);
         this.bindClose('Mask');
         this.bindClose('Popup/Bg');

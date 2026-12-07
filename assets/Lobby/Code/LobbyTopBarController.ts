@@ -1,7 +1,7 @@
 import { Button, Label, Node } from 'cc';
 import { LegacyForm, LegacyFormManager } from '../../Common/Code/Runtime/ui/LegacyFormManager';
 
-export interface LegacyTopBarPlayer {
+export interface LegacyTopBarUser {
     playerId: number;
     name: string;
     roomCard: number;
@@ -15,7 +15,7 @@ export class LobbyTopBarController {
 
     public constructor(
         private readonly forms: LegacyFormManager,
-        private readonly player: LegacyTopBarPlayer,
+        private readonly user: LegacyTopBarUser,
     ) {}
 
     public install(): void {
@@ -45,21 +45,21 @@ export class LobbyTopBarController {
     }
 
     public setRoomCard(value: number): void {
-        this.player.roomCard = value;
+        this.user.roomCard = value;
         this.setLabel('img_syright_up/bgcreate/rightTop/fangka/label', String(value));
     }
 
     public getRoomCard(): number {
-        return this.player.roomCard;
+        return this.user.roomCard;
     }
 
     public setGold(value: number): void {
-        this.player.gold = value;
+        this.user.gold = value;
         this.setLabel('img_syright_up/bgcreate/rightTop/ledou/label', String(value));
     }
 
     public getGold(): number {
-        return Number(this.player.gold ?? 0);
+        return Number(this.user.gold ?? 0);
     }
 
     private bind(form: LegacyForm): void {
@@ -69,10 +69,10 @@ export class LobbyTopBarController {
 
     private show(formPath: string): void {
         if (formPath && this.closeStack.indexOf(formPath) === -1) this.closeStack.push(formPath);
-        this.setLabel('img_syright_up/bgcreate/userinfo/label_name', this.player.name);
-        this.setLabel('img_syright_up/bgcreate/userinfo/label_id', `ID:${this.player.playerId}`);
-        this.setLabel('img_syright_up/bgcreate/rightTop/fangka/label', String(this.player.roomCard));
-        this.setLabel('img_syright_up/bgcreate/rightTop/ledou/label', String(this.player.gold));
+        this.setLabel('img_syright_up/bgcreate/userinfo/label_name', this.user.name);
+        this.setLabel('img_syright_up/bgcreate/userinfo/label_id', `ID:${this.user.playerId}`);
+        this.setLabel('img_syright_up/bgcreate/rightTop/fangka/label', String(this.user.roomCard));
+        this.setLabel('img_syright_up/bgcreate/rightTop/ledou/label', String(this.user.gold));
         const gold = this.form?.find('img_syright_up/bgcreate/rightTop/ledou');
         if (gold) gold.active = true;
     }

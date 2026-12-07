@@ -167,25 +167,25 @@ export class LegacyAydssRoomPositionManager {
   }
 	//-------------------------获取接口---------------------
 	//获取客户端玩家准备状态
-  public GetPlayerReadyState(roomSetID) {
+  public GetUserReadyState(roomSetID) {
 		let ReadyState = "";
 		if (roomSetID > 0) {
 			ReadyState = "gameReady";
 		} else {
 			ReadyState = "roomReady";
 		}
-		return this.GetPlayerInfoByPos(this.clientPos)[ReadyState];
+		return this.GetUserInfoByPos(this.clientPos)[ReadyState];
   }
 
 	//设置玩家离线状态
-  public SetPlayerOfflineState(pos, isLostConnect) {
+  public SetUserOfflineState(pos, isLostConnect) {
 		if (!this.dataInfo.hasOwnProperty(pos)) {
-			this.ErrLog("SetPlayerOfflineState not find:%s", pos);
+			this.ErrLog("SetUserOfflineState not find:%s", pos);
 			return;
 		}
 		this.dataInfo[pos]["isLostConnect"] = isLostConnect;
   }
-  public GetPlayerOfflinePosByPid(pid) {
+  public GetUserOfflinePosByPid(pid) {
 		for (let pos in this.dataInfo) {
 			let playerInfo = this.dataInfo[pos];
 			if (playerInfo["pid"] == pid) {
@@ -196,11 +196,11 @@ export class LegacyAydssRoomPositionManager {
   }
 
 	//获取房间所有玩家信息
-  public GetRoomAllPlayerInfo() {
+  public GetRoomAllUserInfo() {
 		return this.dataInfo;
   }
 	//获取房间有几个玩家
-  public GetRoomPlayerCount() {
+  public GetRoomUserCount() {
 		let count = 0;
 		if (this.clientPos > -1) {
 			count++;
@@ -217,9 +217,9 @@ export class LegacyAydssRoomPositionManager {
 		return count;
   }
 	//获取房间指定位置玩家信息
-  public GetPlayerInfoByPos(pos) {
+  public GetUserInfoByPos(pos) {
 		if (!this.dataInfo.hasOwnProperty(pos)) {
-			this.ErrLog("GetPlayerInfoByPos(%s) not find", pos);
+			this.ErrLog("GetUserInfoByPos(%s) not find", pos);
 			return;
 		}
 		return this.dataInfo[pos];
@@ -252,18 +252,18 @@ export class LegacyAydssRoomPositionManager {
 		}
   }
 	//获取房间指定位置玩家信息
-  public GetPlayerClubCentByPos(pos) {
+  public GetUserClubCentByPos(pos) {
 		if (!this.dataInfo.hasOwnProperty(pos)) {
-			this.ErrLog("GetPlayerClubCentByPos(%s) not find", pos);
+			this.ErrLog("GetUserClubCentByPos(%s) not find", pos);
 			return;
 		}
 		return this.dataInfo[pos]["clubCent"];
   }
 
 	//获取房间指定位置玩家信息
-  public GetPlayerReadyByPos(pos) {
+  public GetUserReadyByPos(pos) {
 		if (!this.dataInfo.hasOwnProperty(pos)) {
-			this.ErrLog("GetPlayerInfoByPos(%s) not find", pos);
+			this.ErrLog("GetUserInfoByPos(%s) not find", pos);
 			return;
 		}
 		return this.dataInfo[pos]["roomReady"];
@@ -288,11 +288,11 @@ export class LegacyAydssRoomPositionManager {
   public GetClientFacePos() {
 		return this.facePos;
   }
-  public GetPlayerPidByPos(pos) {
+  public GetUserPidByPos(pos) {
 		return this.dataInfo[pos]["pid"];
   }
   public GetUIPosByDataPos(dataPos) {
-		let player = this.GetPlayerInfoByPos(dataPos);
+		let player = this.GetUserInfoByPos(dataPos);
 		let clientPos = this.GetClientPos();
 		let downPos = this.GetClientDownPos();
 		let facePos = this.GetClientFacePos();

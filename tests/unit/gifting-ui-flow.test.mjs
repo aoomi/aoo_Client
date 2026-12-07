@@ -41,8 +41,9 @@ function fixture() {
         console, Date, Number, Error, Promise,
     });
     const api = {
-        calls: [], destroyed: 0,
+        calls: [], destroyed: 0, ledgerCalls: 0, ledgerRows: [], ledgerError: null,
         send(...args) { this.calls.push(args); return Promise.resolve({ quantity: args[2] }); },
+        ledger() { this.ledgerCalls += 1; return this.ledgerError ? Promise.reject(this.ledgerError) : Promise.resolve(this.ledgerRows); },
         destroy() { this.destroyed += 1; },
     };
     const events = [];
@@ -65,9 +66,31 @@ test('lobby gift entry uses the current shared NumKey instead of the retired sta
         'legacy-gifting-sent',
     ]) assert.ok(controller.includes(token), token);
     assert.doesNotMatch(controller, /EventManager|CacheData|CommonHandler|HomeKeyboardWindow/);
-    assert.doesNotMatch(controller, /forms\.show\(['"]UILobbyGift|ledger\(\)|watchInbox/);
+    assert.doesNotMatch(controller, /forms\.show\(['"]UILobbyGift|watchInbox/);
+    assert.match(controller, /loadGiftHistory: \(\) => this\.loadGiftHistory\(\)/);
     assert.doesNotMatch(registry, /UILobbyGift|gift-room-card-ui|Prefab\/GiftRoomCard/);
     assert.match(lobby, /case 'GiftRoomCard':[\s\S]*?this\.giftingController\?\.open\(\)/);
+});
+
+test('production gift detail context loads only real room-card ledger rows and reports service errors', async () => {
+    const f = fixture();
+    f.api.ledgerRows = [
+        { sequence: 1, counterpartyId: 88, direction: 'OUT', asset: 'ROOM_CARD', quantity: 5, createdAt: 't1' },
+        { sequence: 2, counterpartyId: 99, direction: 'IN', asset: 'POINTS', quantity: 6, createdAt: 't2' },
+        { sequence: 3, counterpartyId: 77, direction: 'IN', asset: 'ROOM_CARD', quantity: 7, createdAt: 't3' },
+    ];
+    const opening = f.instance.open();
+    f.opens[0].pending.resolve({ dispose() {} });
+    await opening;
+    const rows = await f.opens[0].context.loadGiftHistory();
+    assert.equal(f.api.ledgerCalls, 1);
+    assert.deepEqual(JSON.parse(JSON.stringify(rows)), [
+        { sequence: 1, senderId: '42', recipientId: '88', quantity: 5, direction: 'OUT', createdAt: 't1' },
+        { sequence: 3, senderId: '77', recipientId: '42', quantity: 7, direction: 'IN', createdAt: 't3' },
+    ]);
+    const outage = new Error('测试服赠送服务当前不可用，请联系管理员检查后重试');
+    f.opens[0].context.reportGiftHistoryError(outage);
+    assert.equal(f.errors.at(-1), outage);
 });
 
 test('gift-room-card controller releases requests and the shared keyboard', () => {

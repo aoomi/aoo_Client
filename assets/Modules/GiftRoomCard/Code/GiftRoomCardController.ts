@@ -1,7 +1,11 @@
 import { Node } from 'cc';
 import { GiftingClient } from '../../../Common/Code/Runtime/Gifting/GiftingClient';
 import type { LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
-import { type NumKeyHandle, NumKeyService } from '../../../Common/Code/Runtime/ui/NumKeyService';
+import {
+    type NumKeyGiftHistoryEntry,
+    type NumKeyHandle,
+    NumKeyService,
+} from '../../../Common/Code/Runtime/ui/NumKeyService';
 
 /** The lobby gift entry is the authored Common/NumKey popup, never the retired standalone gift form. */
 export class GiftRoomCardController {
@@ -57,7 +61,12 @@ export class GiftRoomCardController {
                 value: () => this.quantity,
                 setValue: value => { this.quantity = value; },
             },
-        }, { title: '赠送房卡' }, { mode: 'gift-room-card', lookupPlayer: false });
+        }, { title: '赠送房卡' }, {
+            mode: 'gift-room-card',
+            lookupUser: false,
+            loadGiftHistory: () => this.loadGiftHistory(),
+            reportGiftHistoryError: this.reportError,
+        });
         if (!handle) return;
         if (!this.active(generation) || epoch !== this.keyboardEpoch) {
             handle.dispose();
@@ -93,6 +102,22 @@ export class GiftRoomCardController {
         } finally {
             this.sending = false;
         }
+    }
+
+    private async loadGiftHistory(): Promise<readonly NumKeyGiftHistoryEntry[]> {
+        const rows = await this.api.ledger();
+        return rows.filter(row => row.asset === 'ROOM_CARD').map(row => {
+            const counterparty = String(row.counterpartyId);
+            const self = String(this.playerId);
+            return {
+                sequence: row.sequence,
+                senderId: row.direction === 'OUT' ? self : counterparty,
+                recipientId: row.direction === 'OUT' ? counterparty : self,
+                quantity: row.quantity,
+                direction: row.direction,
+                createdAt: row.createdAt,
+            };
+        });
     }
 
     private closeKeyboard(): void {

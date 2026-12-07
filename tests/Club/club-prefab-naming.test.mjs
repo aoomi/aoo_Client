@@ -5,9 +5,9 @@ import test from 'node:test';
 const root = new URL('../../', import.meta.url);
 const renamed = {
     ClubFindRoom: 'ClubFind', ClubForbid: 'ClubBan', ClubManagerNew: 'ClubManage',
-    ClubMessage: 'ClubMsg', ClubPlayerRecord: 'ClubPlayerLog', ClubRoomList: 'ClubRooms',
-    ClubRoomWanFa: 'ClubRule', ClubUserList: 'ClubMembers',
-    PromoterAllManager: 'ClubPromoters', PromoterSet: 'ClubPromoterSet',
+    ClubMessage: 'ClubMsg', ClubPlayerRecord: 'ClubUserLog', ClubRoomList: 'ClubRooms',
+    ClubRoomWanFa: 'ClubRule', ClubUserList: 'ClubUsers',
+    PromoterAllManager: 'ClubPromoters',
     PromoterShowSetting: 'ClubPromoterView',
 };
 const forbiddenNodes = new Set([

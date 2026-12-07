@@ -1,12 +1,12 @@
 import { Label } from 'cc';
 
-export interface ClubPlayerIdentity {
+export interface ClubUserIdentity {
     pid?: number | string;
     displayId?: number | string;
 }
 
 /** pid is an internal account key; only displayId may be shown as the player's public ID. */
-export function clubPlayerDisplayId(player: ClubPlayerIdentity | null | undefined, fallback: number | string = ''): string {
+export function clubUserDisplayId(player: ClubUserIdentity | null | undefined, fallback: number | string = ''): string {
     return String(player?.displayId ?? player?.pid ?? fallback);
 }
 

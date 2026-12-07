@@ -36,7 +36,7 @@ assert.ok(entry.includes("from './LegacyClubLandscapeAdapter'"), 'club entry pag
 assert.ok((entry.match(/adaptClubModalLandscape\(form\.node\)/g) ?? []).length >= 6,
     'club entry pages must adapt on create/show so root input hit areas stay inside 1280x720');
 
-const member = read('assets/Club/Code/Runtime/LegacyClubMemberController.ts');
+const member = read('assets/Club/Code/Runtime/ClubUsersController.ts');
 assert.ok(member.includes("from './LegacyClubLandscapeAdapter'"), 'member list must import the landscape adapter');
 assert.ok((member.match(/adaptClubMemberLandscape\(form\.node\)/g) ?? []).length >= 2,
     'member list must adapt on bind and show');

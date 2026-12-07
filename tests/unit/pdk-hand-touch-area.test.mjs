@@ -19,7 +19,7 @@ test('the full-width gesture receiver follows Hand_Cards height and centre', () 
   assert.equal(serialized[touch._parent.__id__]._name, 'Card');
   assert.equal(visual._lpos.y, touch._lpos.y, 'authored surface and cards share the same baseline');
 
-  assert.match(controller, /const visualHand = this\.view\?\.find\('Players\/Seat_0\/Card\/Hand_Cards'\)/);
+  assert.match(controller, /const visualHand = this\.view\?\.find\('Users\/Seat_0\/Card\/Hand_Cards'\)/);
   assert.match(controller, /const visualHeight = visualTransform\.height \* visualWorldScaleY \/ worldScaleY/);
   assert.match(controller, /hand\.setWorldPosition\(visualPosition\)/);
   assert.match(controller, /transform\.setContentSize\(visibleWidth, visualHeight\)/);
@@ -41,7 +41,7 @@ test('gesture-band membership uses full visible width and only Hand_Cards vertic
 test('the hand receiver remains an input surface while card identity stays exact', () => {
   const controller = readFileSync(controllerPath, 'utf8').replaceAll('this.host.', 'this.');
   const coordinator = readFileSync(coordinatorPath, 'utf8');
-  assert.match(coordinator, /bindGestureSurface\(this\.view\.find\('Players\/Seat_0\/Card\/Hand_TouchArea'\)\)/);
+  assert.match(coordinator, /bindGestureSurface\(this\.view\.find\('Users\/Seat_0\/Card\/Hand_TouchArea'\)\)/);
   assert.match(controller, /surface\.on\(Node\.EventType\.TOUCH_START, this\.onHandTouchStart/);
   assert.match(controller, /surface\.on\(Node\.EventType\.MOUSE_DOWN, this\.onHandMouseDown/);
   assert.match(controller, /UITransform\.prototype\.hitTest\.call\(transform, screenPoint, windowId\)/);

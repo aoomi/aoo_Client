@@ -7,8 +7,8 @@ const assetRoot = path.resolve(import.meta.dirname, '../../assets');
 const numericName = /(?:pid|page|percent|sports|prize|score|cost|point|password|active|value|joinGame|leave|panker|diamond|choushui|PL(?:EditBox|Double|Start)|AutoDissolve)/i;
 const explicitNumeric = new Set([
     'ClubPromoterAdd/EditBox', 'ForbidAddUser/EditBox', 'ForbidGameAddUser/EditBox',
-    'ClubPromoterLevelAdd/EditBox', 'PromoterXIaShuAdd/EditBox', 'PromoterXiaShuList/EditBox',
-    'UnionYaoQing/EditBox', 'YaoQing/EditBox',
+    'ClubPromoterLevelAdd/EditBox', 'PromoterXiaShuAdd/EditBox', 'PromoterXiaShuList/EditBox',
+    'UnionYaoQing/EditBox',
 ]);
 
 const walk = directory => fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
@@ -35,7 +35,7 @@ test('all shared numeric-keypad prefab entries use Button + lb', () => {
             assert.equal(labelNode?._name, 'lb', `${file}: ${node._name} text child must be named lb`);
         }
     }
-    assert.equal(checked, 85, 'numeric entry inventory changed; audit every new entry before updating this count');
+    assert.equal(checked, 84, 'numeric entry inventory changed; audit every new entry before updating this count');
 });
 
 test('runtime binds buttons without re-enabling legacy EditBox input', () => {

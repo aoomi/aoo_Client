@@ -11,7 +11,7 @@ test('亲友圈模板桌加载 ClubDesk 并按权威类别、人数选择精确�
     assert.match(source, /CLUB_DESK_PREFAB = \{ bundle: 'club', path: 'Prefab\/ClubDesk' \}/,
         '模板桌必须从父级 club Bundle 的 Prefab 目录加载');
     assert.match(source, /metadata\.category === 'MAHJONG' \? 'Square' : normalizedCount <= 5 \? 'Round' : 'Long'/);
-    assert.match(source, /playersName: `Players_\$\{normalizedCount\}`/);
+    assert.match(source, /playersName: `Users_\$\{normalizedCount\}`/);
     assert.match(source, /for \(const value of \[room\.gameCode, room\.game_code, room\.gameId, room\.gameType, room\.gameName\]\)/);
     assert.match(source, /metadata\.gameId === gameId/);
     assert.match(source, /metadata\.displayName === text/);
@@ -25,7 +25,7 @@ test('亲友圈模板桌加载 ClubDesk 并按权威类别、人数选择精确�
     const nodeNames = prefab
         .filter((entry) => entry?.__type__ === 'cc.Node')
         .map((entry) => entry._name);
-    for (const name of ['ClubDesk', 'Square', 'Round', 'Long', 'Players_2', 'Players_3', 'Players_4']) {
+    for (const name of ['ClubDesk', 'Square', 'Round', 'Long', 'Users_2', 'Users_3', 'Users_4']) {
         assert.ok(nodeNames.includes(name), `ClubDesk 缺少节点 ${name}`);
     }
 
@@ -35,8 +35,8 @@ test('亲友圈模板桌加载 ClubDesk 并按权威类别、人数选择精确�
         .find(childId => prefab[childId]?._name === name);
     const variantsId = child(rootId, 'Variants');
     const roundId = child(variantsId, 'Round');
-    assert.ok(child(roundId, 'Players_2') !== undefined,
-        '凉山跑得快2人模板必须直接选中 ClubDesk/Variants/Round/Players_2');
+    assert.ok(child(roundId, 'Users_2') !== undefined,
+        '凉山跑得快2人模板必须直接选中 ClubDesk/Variants/Round/Users_2');
     assert.equal(catalogMetadataFromSource(catalog, 'LS201').category, 'POKER');
 });
 

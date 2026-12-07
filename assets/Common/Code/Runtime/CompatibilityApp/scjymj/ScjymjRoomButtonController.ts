@@ -45,7 +45,7 @@ export class ScjymjRoomButtonController {
         const roomId = this.runtime.getRoomManager().GetEnterRoomID();
         if (!roomId) return;
         const pos = this.runtime.getRoomPositionManager().GetClientPos();
-        const player = this.runtime.getRoomPositionManager().GetPlayerInfoByPos(pos);
+        const player = this.runtime.getRoomPositionManager().GetUserInfoByPos(pos);
         if (!player?.roomReady && !player?.gameReady) {
             this.runtime.getRoomManager().SendReady(roomId, pos);
             setTimeout(() => this.runtime.getRoomManager().SendStartRoomGame(roomId), 150);
@@ -59,7 +59,7 @@ export class ScjymjRoomButtonController {
         if (!room) return;
         const positions = this.runtime.getRoomPositionManager();
         const clientPos = positions.GetClientPos();
-        const client = positions.GetPlayerInfoByPos(clientPos);
+        const client = positions.GetUserInfoByPos(clientPos);
         const players = Object.values((positions as unknown as { dataInfo?: Record<string, unknown> }).dataInfo ?? {})
             .filter(Boolean) as Array<Record<string, unknown>>;
         const isOwner = Boolean(room.IsClientIsOwner?.());

@@ -57,7 +57,7 @@ import { ShareInviteGateway } from '../../Common/Code/Runtime/Share/ShareInviteG
 import { ShareInviteController } from '../../Common/Code/Runtime/Share/ShareInviteController';
 import { InviteDeepLinkRuntime } from '../../Common/Code/Runtime/DeepLink/InviteDeepLinkRuntime';
 import { RoomNetworkControllerMount } from '../../Games/Common/Code/Room/RoomNetworkControllerMount';
-import { PlayerAvatarService } from '../../Common/Code/UI/PlayerAvatarService';
+import { UserAvatarService } from '../../Common/Code/UI/UserAvatarService';
 import {
     BrowserVoiceRecorder, type VoiceClientContext, type VoiceRecorder,
 } from '../../Common/Code/Runtime/Voice/VoiceMediaClient';
@@ -207,8 +207,8 @@ export class LobbyScreenController {
                 onCreate: (form) => {
                     this.applyLegacyRuntimeVisibility(form.node);
                     if (this.startupOptions.restoreLastClubBeforeShow) form.node.active = false;
-                    this.setLobbyLabel(form.node, 'Top', ['Player', 'PlayerName'], this.role.displayName || this.account.displayName);
-                    this.setLobbyLabel(form.node, 'Top', ['Player', 'PlayerId'], `ID:${this.role.playerId}`);
+                    this.setLobbyLabel(form.node, 'Top', ['User', 'UserName'], this.role.displayName || this.account.displayName);
+                    this.setLobbyLabel(form.node, 'Top', ['User', 'UserId'], `ID:${this.role.playerId}`);
                     this.setLobbyLabel(form.node, 'Top', ['Balances', 'RoomCard', 'Value'], String(this.role.roomCard));
                     this.setLobbyLabel(form.node, 'Top', ['Balances', 'GoldBean', 'Value'], String(this.role.gold));
                     const clientVersion = globalThis.__aoo_RUNTIME_CONFIG__?.clientVersion?.trim() || '0.1.0';
@@ -431,7 +431,6 @@ export class LobbyScreenController {
         this.clubEntry = new LobbyClubEntryController(
             this.forms, this.client, hallRoomGateway, main.node, top, this.role.playerId,
             this.role.displayName || this.account.displayName, String(this.account.accountId),
-            assetId => new ProfileGateway(this.socialApi!).avatar(assetId),
         );
         this.clubEntry.install();
         let startupMessage = this.startupOptions.startupMessage ?? '';
@@ -569,7 +568,7 @@ export class LobbyScreenController {
             void this.forms?.show('UIMessage_Drift', null, null,
                 String(value?.message ?? '房间超过300秒未开始，已自动解散'));
         });
-        this.onNode(main.node, 'legacy-player-changed', (body) => this.applyPlayerChanged(main.node, top, body));
+        this.onNode(main.node, 'legacy-player-changed', (body) => this.applyUserChanged(main.node, top, body));
         this.onNode(main.node, 'subgame-returned', (payload) => {
             const reason = String((payload as { reason?: unknown })?.reason ?? '');
             if (reason !== 'reconnect-room-failed') this.clearRoomRecoveryIntent();
@@ -1794,7 +1793,7 @@ export class LobbyScreenController {
         void this.forms?.show('UIMessage_Drift', null, null, message);
     }
 
-    private applyPlayerChanged(root: Node, top: LobbyTopBarController, body: unknown): void {
+    private applyUserChanged(root: Node, top: LobbyTopBarController, body: unknown): void {
         if (!body || typeof body !== 'object') return;
         const packet = body as Record<string, unknown>;
         const property = String(packet.Property ?? packet.property ?? '');
@@ -1807,7 +1806,7 @@ export class LobbyScreenController {
             this.setLobbyLabel(root, 'Top', ['Balances', 'RoomCard', 'Value'], String(value ?? 0));
             top.setRoomCard(Number(value ?? 0));
         }
-        if (property === 'name') this.setLobbyLabel(root, 'Top', ['Player', 'PlayerName'], String(value ?? '').slice(0, 9));
+        if (property === 'name') this.setLobbyLabel(root, 'Top', ['User', 'UserName'], String(value ?? '').slice(0, 9));
         if (property === 'headimg') {
             const preferred = String(value ?? '').trim();
             if (preferred) this.role.headImageUrl = preferred;
@@ -1816,13 +1815,13 @@ export class LobbyScreenController {
     }
 
     private updateAvatar(root: Node, url: string): void {
-        const resolvedUrl = PlayerAvatarService.url(this.role.playerId, url);
+        const resolvedUrl = UserAvatarService.url(this.role.playerId, url);
         if (!resolvedUrl || resolvedUrl === this.avatarUrl) return;
         this.avatarUrl = resolvedUrl;
         const epoch = this.lifecycleEpoch;
         // Resolve the actual Sprite inside the saved AvatarMask hierarchy.
-        const sprite = this.lobbyNode(root, 'Top', 'Player', 'AvatarMask', 'Avatar').getComponent(Sprite);
-        void PlayerAvatarService.frame(this.role.playerId, url).then((frame) => {
+        const sprite = this.lobbyNode(root, 'Top', 'User', 'AvatarMask', 'Avatar').getComponent(Sprite);
+        void UserAvatarService.frame(this.role.playerId, url).then((frame) => {
             if (!sprite?.node.isValid || !this.isActiveEpoch(epoch) || this.avatarUrl !== resolvedUrl) return;
             sprite.spriteFrame = frame;
         }).catch(() => undefined);
@@ -1949,7 +1948,7 @@ export class LobbyScreenController {
             ['Left', 'Support'], ['Bottom', 'MoreMenu', 'CheckIn'],
             ['Bottom', 'Navigation', 'Records'], ['Bottom', 'Navigation', 'Share'],
             ['Bottom', 'Shop'], ['Top', 'Logout'],
-            ['Top', 'Player', 'AvatarMask', 'Avatar'],
+            ['Top', 'User', 'AvatarMask', 'Avatar'],
         ];
         for (const [region, ...path] of visibleNodePaths) this.lobbyNode(root, region, ...path).active = true;
         // The serialized legacy button remains in LobbyMain for layout stability,

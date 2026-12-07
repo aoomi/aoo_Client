@@ -58,7 +58,7 @@ test('deal-once games hide round-stage controls while staged games keep them', (
 });
 
 test('submitting emits target player, stage and selected cards as one payload', () => {
-  assert.match(source, /targetPlayerId: number/);
+  assert.match(source, /targetUserId: number/);
   assert.match(source, /targetSeat: number/);
   assert.match(source, /cards: Object\.freeze\(\[\.\.\.this\.selected\(\)\]\)/);
   assert.match(source, /this\.node\.emit\('poker-card-selection-submit', detail\)/);

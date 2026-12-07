@@ -51,7 +51,7 @@ test('Poker owns one complete family-default small settlement template', () => {
   const authority = join(pokerSmall, 'SmallSettlement.prefab');
   assert.equal(existsSync(authority), true);
   const names = nodeNames(authority);
-  for (const required of ['SmallSettlement', 'Lb_RoomId', 'Lb_Time', 'PlayerList',
+  for (const required of ['SmallSettlement', 'Lb_RoomId', 'Lb_Time', 'UserList',
     'Btn_Continue', 'Btn_Final', 'Btn_Return', 'Btn_Replay']) {
     assert.ok(names.includes(required), `missing Poker settlement node ${required}`);
   }

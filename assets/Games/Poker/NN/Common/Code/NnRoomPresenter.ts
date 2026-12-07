@@ -1,4 +1,4 @@
-import { acceptNnSnapshot, NnPhase, NnPlayerStats, NnSnapshot,
+import { acceptNnSnapshot, NnPhase, NnUserStats, NnSnapshot,
     playerName, roomRules } from './NnRoomState';
 import { NnSnapshotRules } from './NnRules';
 
@@ -7,13 +7,13 @@ export interface NnRoomView {
     showRoomRules(rules?: Readonly<NnSnapshotRules>): void;
     showPhase(phase: NnPhase, round: number, roundLimit: number): void;
     showBanker(seat: number): void;
-    showPlayerHand(seat: number, cards: readonly number[], revealed: boolean,
+    showUserHand(seat: number, cards: readonly number[], revealed: boolean,
         selectedCards: ReadonlySet<number>): void;
     showRobResult(seat: number, multiplier: number): void;
     showBet(seat: number, multiplier: number): void;
     showSplitState(seat: number, completed: boolean): void;
     showTotalScore(seat: number, score: number, roundDelta: number,
-        stats: NnPlayerStats | null, final: boolean): void;
+        stats: NnUserStats | null, final: boolean): void;
     showSettlement(snapshot: NnSnapshot): void;
     setActions(actions: Readonly<NnActionAvailability>): void;
 }
@@ -35,7 +35,7 @@ export class NnRoomPresenter {
     private snapshot: NnSnapshot | null = null;
     private readonly selectedSplitCards = new Set<number>();
 
-    constructor(private readonly view: NnRoomView, private readonly localPlayerId: number) {}
+    constructor(private readonly view: NnRoomView, private readonly localUserId: number) {}
 
     applySnapshot(incoming: NnSnapshot): boolean {
         const accepted = acceptNnSnapshot(this.snapshot, incoming);
@@ -84,7 +84,7 @@ export class NnRoomPresenter {
         }
         for (const [seatText, cards] of Object.entries(snapshot.hands)) {
             const seat = Number(seatText);
-            this.view.showPlayerHand(seat, cards, cards.some(card => card !== 0),
+            this.view.showUserHand(seat, cards, cards.some(card => card !== 0),
                 seat === localSeat ? this.selectedSplitCards : new Set<number>());
         }
         for (const [seat, multiplier] of Object.entries(snapshot.robs)) {
@@ -104,7 +104,7 @@ export class NnRoomPresenter {
     }
 
     private renderLocalSplitState(snapshot: NnSnapshot, localSeat: number, hand: readonly number[]): void {
-        this.view.showPlayerHand(localSeat, hand, true, this.selectedSplitCards);
+        this.view.showUserHand(localSeat, hand, true, this.selectedSplitCards);
         this.view.setActions(this.actions(snapshot, localSeat));
     }
 
@@ -131,7 +131,7 @@ export class NnRoomPresenter {
             return snapshot.viewerSeat;
         }
         return Number(Object.entries(snapshot.players)
-            .find(([, playerId]) => playerId === this.localPlayerId)?.[0] ?? -1);
+            .find(([, playerId]) => playerId === this.localUserId)?.[0] ?? -1);
     }
 }
 

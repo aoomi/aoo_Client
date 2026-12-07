@@ -22,7 +22,7 @@ import { presentationTransition } from '../../../Common/Code/Runtime/ui/Presenta
 import { NumKeyHandle, NumKeyService } from '../../../Common/Code/Runtime/ui/NumKeyService';
 import { hostRouteStore } from '../../../Common/Code/Runtime/navigation/HostRouteStore';
 
-interface ClubContext { clubId?: number; unionId?: number; gameIndex?: number; cfgData?: Record<string, unknown> | null; templateRoomMode?: boolean; onTemplateSaved?: (room?: unknown) => void | Promise<void>; }
+interface ClubContext { clubId?: number; unionId?: number; gameIndex?: number; cfgData?: Record<string, unknown> | null; templateRoomMode?: boolean; roomFeeMode?: 'union' | 'club'; onTemplateSaved?: (room?: unknown) => void | Promise<void>; }
 const FORM_PATH = 'UICreateRoom';
 const RULES_PATH = 'Create/Rules';
 const CLOSE_BUTTON_PATH = 'Create/Btn/Btn_Close';
@@ -129,7 +129,7 @@ export class PlaySelectorController {
         this.presenter = new CreateRoomRulePresenter(this.requireNode(form, RULES_PATH));
         this.onClick(this.requireNode(form, CLOSE_BUTTON_PATH), () => this.forms.close(FORM_PATH));
         this.onClick(this.requireNode(form, CREATE_BUTTON_PATH), () => { void this.submit(); }, form.node.scene ?? form.node);
-        this.onClick(this.requireNode(form, NEXT_BUTTON_PATH), () => { void this.openUnionSettings(); }, form.node.scene ?? form.node);
+        this.onClick(this.requireNode(form, NEXT_BUTTON_PATH), () => { void this.openRoomFeeSettings(); }, form.node.scene ?? form.node);
         this.onClick(this.requireNode(form, RESET_BUTTON_PATH), () => this.presenter?.reset());
         this.onClick(this.requireNode(form, BASE_SCORE_BUTTON_PATH), () => { void this.openBaseScoreNumKey(); });
         this.onClick(this.requireNode(form, 'Create/GamePlay/Btn_AddSubtractGame'), () => { void this.openAddGame(); });
@@ -495,7 +495,7 @@ export class PlaySelectorController {
             if (button) button.interactable = this.rulesReady && !busy;
         }
     }
-    private async openUnionSettings(): Promise<void> {
+    private async openRoomFeeSettings(): Promise<void> {
         if (this.club?.templateRoomMode !== true) {
             this.message('当前不是俱乐部模板房创建流程');
             return;
@@ -510,6 +510,10 @@ export class PlaySelectorController {
             this.message('俱乐部模板房上下文缺失，请返回俱乐部后重试');
             return;
         }
+        if (this.club.roomFeeMode !== 'union' && this.club.roomFeeMode !== 'club') {
+            this.message('房间配置入口身份缺失，请返回后重试');
+            return;
+        }
         const validation = this.presenter.validate();
         if (!validation.ok) { this.message(validation.message); return; }
         let rules: Record<string, unknown>;
@@ -520,7 +524,7 @@ export class PlaySelectorController {
             this.message(error instanceof Error ? error.message : '房间结束条件无效');
             return;
         }
-        await this.forms.show('ui/club/UIClubRoomFee', this.club, this.selectedGame.gameId, {
+        await this.forms.show('ui/club/UnionRoomFee', { ...this.club, mode: this.club.roomFeeMode }, this.selectedGame.gameId, {
             ...rules,
             gameId: this.selectedGame.gameId,
             gameCode: this.selectedGame.gameCode,

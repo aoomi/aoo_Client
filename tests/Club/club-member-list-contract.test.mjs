@@ -6,11 +6,12 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const source = fs.readFileSync(path.join(root,
-    'assets/Club/Code/Runtime/LegacyClubMemberController.ts'), 'utf8');
+    'assets/Club/Code/Runtime/ClubUsersController.ts'), 'utf8');
 
 test('成员列表使用公共无限滚动并移除手动分页', () => {
     assert.match(source, /UnifiedScroll\.ensure\([^;]+UnifiedScrollDirection\.Vertical\)/);
-    assert.match(source, /ScrollEvents\.onBottom/);
+    assert.match(source, /InfiniteScrollTrigger\.bind/);
+    assert.match(source, /rows\.length < 20/);
     assert.match(source, /bottom\/btn_next', false/);
     assert.match(source, /bottom\/btn_last', false/);
     assert.doesNotMatch(source, /this\.page \+= 1; void this\.load\(true\)/);

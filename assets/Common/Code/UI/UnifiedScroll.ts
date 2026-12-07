@@ -1,4 +1,5 @@
 import { _decorator, Component, Enum, EventHandler, EventMouse, EventTouch, input, Input, isValid, Node, PageView, ScrollView, tween, Tween, UITransform, Vec2, Vec3, ViewGroup } from 'cc';
+import { resistedOverscroll } from './ScrollResistance';
 
 const { ccclass, property } = _decorator;
 
@@ -12,15 +13,17 @@ export interface ScrollPolicy {
 
 export const DEFAULT_SCROLL_POLICY: Readonly<ScrollPolicy> = Object.freeze({
     inertia: true,
-    brake: 0.32,
+    // Lower than Creator's stock brake so a finger release keeps useful
+    // momentum, but high enough to stop before several pages are skipped.
+    brake: 0.28,
     elastic: true,
-    bounceDuration: 0.65,
+    bounceDuration: 0.5,
     cancelInnerEvents: true,
 });
 
 const HORIZONTAL_SCROLL_POLICY = Object.freeze({
-    brake: 0.32,
-    bounceDuration: 0.65,
+    brake: 0.28,
+    bounceDuration: 0.5,
     dragThresholdSquared: 25,
     buttonDuration: 0.16,
 });
@@ -56,7 +59,7 @@ export class UnifiedScroll extends Component {
     /** Underfilled content follows the pointer by this ratio; normal scroll physics are unaffected. */
     @property({ min: 0, max: 1 }) public underfilledDragFollowRatio = 1;
     /** Underfilled content needs a readable release animation instead of the native short edge snap. */
-    @property({ min: 0 }) public underfilledBounceDuration = 0.65;
+    @property({ min: 0 }) public underfilledBounceDuration = 0.5;
     private underfilled = false;
     private dragging = false;
     private nestedTouchActive = false;
@@ -125,11 +128,14 @@ export class UnifiedScroll extends Component {
         view.horizontal = this.direction !== UnifiedScrollDirection.Vertical;
         view.vertical = this.direction !== UnifiedScrollDirection.Horizontal;
         view.inertia = DEFAULT_SCROLL_POLICY.inertia;
+        this.brake = DEFAULT_SCROLL_POLICY.brake;
+        this.bounceDuration = DEFAULT_SCROLL_POLICY.bounceDuration;
+        this.underfilledBounceDuration = DEFAULT_SCROLL_POLICY.bounceDuration;
         view.brake = this.direction === UnifiedScrollDirection.Horizontal
-            ? HORIZONTAL_SCROLL_POLICY.brake : this.brake;
+            ? HORIZONTAL_SCROLL_POLICY.brake : DEFAULT_SCROLL_POLICY.brake;
         view.elastic = this.elastic;
         view.bounceDuration = this.direction === UnifiedScrollDirection.Horizontal
-            ? HORIZONTAL_SCROLL_POLICY.bounceDuration : this.bounceDuration;
+            ? HORIZONTAL_SCROLL_POLICY.bounceDuration : DEFAULT_SCROLL_POLICY.bounceDuration;
         view.cancelInnerEvents = DEFAULT_SCROLL_POLICY.cancelInnerEvents;
     }
 
@@ -258,9 +264,9 @@ export class UnifiedScroll extends Component {
         const extent = horizontal ? viewport.width : viewport.height;
         const origin = horizontal ? this.wheelBounceOrigin.x : this.wheelBounceOrigin.y;
         const current = horizontal ? content.position.x : content.position.y;
-        const limit = this.underfilledDragLimit(extent);
         const next = current - event.getScrollY() * UnifiedScroll.WHEEL_PRECISION;
-        const displaced = Math.max(-limit, Math.min(limit, next - origin));
+        const displaced = resistedOverscroll(next - origin, extent, this.underfilledMinDragDistance,
+            UnifiedScroll.UNDERFILLED_DRAG_LIMIT_RATIO, this.underfilledDragFollowRatio);
         this.pendingContentPosition.set(
             this.wheelBounceOrigin.x + (horizontal ? displaced : 0),
             this.wheelBounceOrigin.y + (horizontal ? 0 : displaced),
@@ -408,8 +414,11 @@ export class UnifiedScroll extends Component {
         }
         const horizontal = Boolean(view?.horizontal);
         const delta = horizontal ? dx : dy;
-        // 按住期间始终跟随手指，不在最小回弹距离处夹住；只有松手/取消才回弹。
-        const displaced = delta * this.underfilledDragFollowRatio;
+        // Rubber-band resistance grows with distance: a longer pull still moves
+        // forward, but each additional pixel contributes less than the previous one.
+        const extent = horizontal ? viewport.width : viewport.height;
+        const displaced = resistedOverscroll(delta, extent, this.underfilledMinDragDistance,
+            UnifiedScroll.UNDERFILLED_DRAG_LIMIT_RATIO, this.underfilledDragFollowRatio);
         this.pendingContentPosition.set(
             this.contentStart.x + (horizontal ? displaced : 0),
             this.contentStart.y + (horizontal ? 0 : displaced),

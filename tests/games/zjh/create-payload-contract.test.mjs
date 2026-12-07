@@ -13,7 +13,7 @@ test('ZJH create payload uses its canonical identity and workbook defaults', asy
     assert.match(rules, /ZJH_FAMILY = 'poker:compare-hand'/);
     assert.match(rules, /ZJH_PLAY_VERSION = 'zjh-v1\.0\.0'/);
     for (const expected of [
-        'totalRounds: 10', 'seatLimit: 8', 'minimumPlayers: 2', 'operationSeconds: 10',
+        'totalRounds: 10', 'seatLimit: 8', 'minimumUsers: 2', 'operationSeconds: 10',
         'compareStartRound: 5', 'maximumBet: 50', 'mustBlindRounds: 1', 'baseBet: 1',
         'aaaBonus: 20', 'leopardBonus: 10', 'straightFlushBonus: 5',
     ]) assert.ok(rules.includes(expected), expected);
@@ -26,7 +26,7 @@ test('ZJH validation mirrors every discrete workbook option', async () => {
     const rules = await source('ZjhRules.ts');
     for (const options of [
         '[10, 20, 30].includes(value.totalRounds)', '[8, 10].includes(value.seatLimit)',
-        '[2, 4, 6].includes(value.minimumPlayers)', '[10, 15, 20].includes(value.operationSeconds)',
+        '[2, 4, 6].includes(value.minimumUsers)', '[10, 15, 20].includes(value.operationSeconds)',
         '[1, 3, 5].includes(value.compareStartRound)', '[10, 20, 50].includes(value.maximumBet)',
         '[0, 1, 2].includes(value.mustBlindRounds)', '[1, 2, 5, 10].includes(value.baseBet)',
     ]) assert.ok(rules.includes(options), options);
@@ -115,10 +115,10 @@ test('ZJH settlement UI distinguishes small and final settlement and gates conti
 test('ZJH all action buttons are gated by authoritative state and published rules', async () => {
     const presenter = await source('ZjhRoomPresenter.ts');
     const state = await source('ZjhRoomState.ts');
-    assert.match(state, /minimumPlayers: number/);
+    assert.match(state, /minimumUsers: number/);
     assert.match(state, /mustBlindRounds: number/);
     assert.match(state, /minimumBet: number/);
-    assert.match(presenter, /Object\.keys\(snapshot\.seats\)\.length >= snapshot\.minimumPlayers/);
+    assert.match(presenter, /Object\.keys\(snapshot\.seats\)\.length >= snapshot\.minimumUsers/);
     assert.match(presenter, /snapshot\.bettingRound > snapshot\.mustBlindRounds/);
     assert.match(presenter, /canBet: ownTurn && !!local\?\.active/);
     assert.match(presenter, /canPreBet: snapshot\.state === 'PLAYING' && !!local\?\.active && !ownTurn/);

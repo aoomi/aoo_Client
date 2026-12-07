@@ -990,7 +990,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "MJPlayers",
+    "_name": "MJUsers",
     "_objFlags": 0,
     "_parent": {
       "__id__": 1

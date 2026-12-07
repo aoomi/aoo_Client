@@ -26,13 +26,13 @@ test('the room clock owns one pointer and one time label', () => {
   const rootNode = prefab.find((entry) => entry?.__type__ === 'cc.Node'
     && entry._name === 'PDK_CommonRoom' && entry._parent === null);
   const rootChildren = rootNode._children.map((child) => prefab[child.__id__]._name);
-  assert.ok(rootChildren.indexOf('Clock') < rootChildren.indexOf('Players'));
+  assert.ok(rootChildren.indexOf('Clock') < rootChildren.indexOf('Users'));
 });
 
 test('the authority seat rotates the central pointer from the artwork upward baseline toward its player', () => {
   const clock = controller.slice(controller.indexOf('private startClock(dataSeat'),
     controller.indexOf('private stopClock'));
-  assert.match(clock, /createSeatEntries\(this\.authoritativePlayerCount\(\), this\.clientSeat\(\)\)/);
+  assert.match(clock, /createSeatEntries\(this\.authoritativeUserCount\(\), this\.clientSeat\(\)\)/);
   assert.match(clock, /this\.view\?\.label\('Clock\/Time', String\(remaining\)\)/);
   assert.match(clock, /this\.view\?\.find\('Clock\/Pointer'\)/);
   assert.match(clock, /const rotationZ = entry \? \(180 \+ entry\.physicalSlot \* 90\) % 360 : 0/);
@@ -40,7 +40,7 @@ test('the authority seat rotates the central pointer from the artwork upward bas
   assert.match(clock, /\[PdkTurnPointer\]/);
   assert.match(clock, /traceKey !== this\.lastTurnPointerTraceKey/);
   assert.doesNotMatch(clock, /Clock\/Pointer\/\$\{slot\}/);
-  assert.match(clock, /Players\/Seat_\$\{slot\}\/Clock`, false/);
+  assert.match(clock, /Users\/Seat_\$\{slot\}\/Clock`, false/);
 });
 
 test('the first playing phase restores the authoritative clock after round reset', () => {

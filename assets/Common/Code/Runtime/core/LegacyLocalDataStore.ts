@@ -47,7 +47,7 @@ export class LegacyLocalDataStore {
         this.write(String(group), data);
     }
 
-    public initializePlayer(heroId: string | number): void {
+    public initializeUser(heroId: string | number): void {
         const data = this.read(String(heroId));
         const player = (data[this.server] as Record<string, unknown> | undefined) ?? {};
         if (!Array.isArray(player.EventIDList)) player.EventIDList = [];
@@ -56,12 +56,12 @@ export class LegacyLocalDataStore {
         this.write(String(heroId), data);
     }
 
-    public getPlayer<T extends LegacyConfigValue>(heroId: string | number, option: string, fallback?: T): T | undefined {
+    public getUser<T extends LegacyConfigValue>(heroId: string | number, option: string, fallback?: T): T | undefined {
         const player = this.read(String(heroId))[this.server] as Record<string, T> | undefined;
         return player?.[option] ?? fallback;
     }
 
-    public setPlayer(heroId: string | number, option: string, value: LegacyConfigValue): void {
+    public setUser(heroId: string | number, option: string, value: LegacyConfigValue): void {
         const data = this.read(String(heroId));
         const player = (data[this.server] as Record<string, LegacyConfigValue> | undefined) ?? {};
         player[option] = value;

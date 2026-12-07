@@ -76,7 +76,7 @@ export function mountCommonRoomShell(parent: Node): Promise<Node> {
 function placeShellInMiddle(host: Node, root: Node): void {
     if (!host.isValid || !root.isValid) return;
     const children = host.children.filter(child => child.isValid && child !== root);
-    const gameplayLayer = children.find(child => child.name === 'PlayerLayer'
+    const gameplayLayer = children.find(child => child.name === 'UserLayer'
         || child.name === 'OperationLayer' || child.name === 'EffectLayer'
         || child.name === 'PopupLayer' || child.name === 'ResultLayer');
     const authoritativeRoom = children.find(child => /AuthoritativeRoom$/i.test(child.name));

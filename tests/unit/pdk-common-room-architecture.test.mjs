@@ -64,8 +64,8 @@ test('PDK_CommonRoom keeps the saved Creator node contract for four physical sea
     'PDK_CommonRoom/Btn/Btn_CloseRoom',
     'PDK_CommonRoom/Btn/Btn_NoGrab',
     'PDK_CommonRoom/Btn/Btn_GrabDealer',
-    'PDK_CommonRoom/Players/Seat_0/Card/Hand_Cards',
-    ...[0, 1, 2, 3].map((slot) => `PDK_CommonRoom/Players/Seat_${slot}/Card/Out_Card`),
+    'PDK_CommonRoom/Users/Seat_0/Card/Hand_Cards',
+    ...[0, 1, 2, 3].map((slot) => `PDK_CommonRoom/Users/Seat_${slot}/Card/Out_Card`),
   ]) assert.ok(paths.has(path), `missing prefab contract path: ${path}`);
 });
 
@@ -138,7 +138,7 @@ test('Common owns the dissolve dialog while PDK exposes only the typed adapter',
   for (const path of [
     'Bg_Header/Btn_Close', 'Btn_Reject', 'Btn_Agree',
     'Content/Message/Label', 'Content/Countdown/Lb_Time',
-    'PlayerList/PlayerItem_', 'Icon_Agreed', 'Icon_Rejected',
+    'UserList/UserItem_', 'Icon_Agreed', 'Icon_Rejected',
   ]) assert.ok(controller.includes(path), `missing embedded dissolve path: ${path}`);
   assert.doesNotMatch(adapter, /from ['"]cc['"]|Button|Node|LegacyForm|DissolveRoom/);
 });
@@ -303,7 +303,7 @@ test('public PDK controller refreshes seats, public cards and deadline clock fro
   assert.match(commonRuntime, /renderPublicSeat/);
   assert.match(commonHeadMount, /mountCommonRoomHead/);
   assert.match(adapterController, /this\.setRemainingCardCount\(entry\.physicalSlot, count\)/);
-  assert.match(adapterController, /Players\/Seat_\$\{physicalSlot\}\/Head\/RemainingCount/);
+  assert.match(adapterController, /Users\/Seat_\$\{physicalSlot\}\/Head\/RemainingCount/);
   assert.match(adapterController, /restoreTableCards\(snapshot, snapshotPresentationLease\)/);
   assert.match(adapterController, /startClockFromSetInfo\(setInfo\)/);
   assert.match(adapterController, /serverEpochMillis/);

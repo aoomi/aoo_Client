@@ -1,9 +1,10 @@
-import { Node, Sprite, UITransform, Vec3, Widget } from 'cc';
+import { Node, Sprite, UITransform, Vec3, view, Widget } from 'cc';
 
 const DESIGN_WIDTH = 1280;
 const DESIGN_HEIGHT = 720;
 const HALF_WIDTH = DESIGN_WIDTH / 2;
 const HALF_HEIGHT = DESIGN_HEIGHT / 2;
+const VIEWPORT_MASK_OVERSCAN = 24;
 
 interface ScreenRect {
     x: number;
@@ -19,11 +20,29 @@ export function adaptClubMainLandscape(root: Node): void {
 
 export function adaptClubModalLandscape(root: Node): void {
     normalizeClubRoot(root);
-    coverLargeBackgrounds(root);
+    if (root.name === 'UnionNone') coverUnionNoneViewport(root);
+    coverLargeBackgrounds(root, root.name === 'UnionNone');
     updateWidgets(root);
     clampScreenButton(root, 'btn_close', 20);
     clampScreenButton(root, 'bg/btn_close', 20);
     clampScreenButton(root, 'bg/bg_create/btn_close', 20);
+}
+
+function coverUnionNoneViewport(root: Node): void {
+    const mask = root.getChildByName('Mask');
+    const transform = mask?.getComponent(UITransform);
+    if (!mask || !transform) return;
+    const visible = view.getVisibleSize();
+    const parent = root.parent?.getComponent(UITransform);
+    const width = Math.max(DESIGN_WIDTH, visible.width, parent?.width ?? 0)
+        + VIEWPORT_MASK_OVERSCAN * 2;
+    const height = Math.max(DESIGN_HEIGHT, visible.height, parent?.height ?? 0)
+        + VIEWPORT_MASK_OVERSCAN * 2;
+    disableWidget(mask);
+    const sprite = mask.getComponent(Sprite);
+    if (sprite) sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+    transform.setContentSize(width, height);
+    mask.setPosition(0, 0, mask.position.z);
 }
 
 export function adaptClubMemberLandscape(root: Node): void {
@@ -41,7 +60,7 @@ function normalizeClubRoot(root: Node): void {
     root.setScale(1, 1, 1);
 }
 
-function coverLargeBackgrounds(root: Node): void {
+function coverLargeBackgrounds(root: Node, preserveViewportMask = false): void {
     const visit = (node: Node, depth: number): void => {
         if (depth > 2) return;
         for (const child of node.children) {
@@ -50,7 +69,8 @@ function coverLargeBackgrounds(root: Node): void {
             const isLarge = Boolean(transform)
                 && transform!.width >= DESIGN_WIDTH * 0.9
                 && transform!.height >= DESIGN_HEIGHT * 0.85;
-            if (sprite && isLarge && looksLikeBackground(child.name)) {
+            const viewportMask = preserveViewportMask && child.name === 'Mask';
+            if (sprite && isLarge && looksLikeBackground(child.name) && !viewportMask) {
                 sprite.sizeMode = Sprite.SizeMode.CUSTOM;
                 transform!.setContentSize(DESIGN_WIDTH, DESIGN_HEIGHT);
                 child.setPosition(0, 0, child.position.z);

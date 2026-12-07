@@ -2,7 +2,7 @@ import { NN_GAME_CODE, NnSnapshotRules, parseNnSnapshotRules } from './NnRules';
 
 export type NnPhase = 'WAITING' | 'ROBBING' | 'BETTING' | 'SPLITTING' | 'SETTLEMENT' | 'FINISHED';
 
-export interface NnPlayerStats {
+export interface NnUserStats {
     playerId: number; totalScore: number; winRounds: number; lossRounds: number;
     bankerRounds: number; bullBullRounds: number; maxRoundWin: number;
 }
@@ -43,8 +43,8 @@ export interface NnSnapshot {
     hands: Readonly<Record<number, readonly number[]>>;
     totalScores: Readonly<Record<number, number>>;
     roundSettlement: Readonly<Partial<NnRoundSettlement>>;
-    playerStats: Readonly<Record<number, NnPlayerStats>>;
-    finalSettlement: Readonly<Record<number, NnPlayerStats>>;
+    playerStats: Readonly<Record<number, NnUserStats>>;
+    finalSettlement: Readonly<Record<number, NnUserStats>>;
     observers: readonly NnObserver[];
     historyRecords: readonly NnHistoryRecord[];
     rules?: Readonly<NnSnapshotRules>;
@@ -96,11 +96,11 @@ function freezeSnapshot(snapshot: NnSnapshot): NnSnapshot {
         observers: Object.freeze((snapshot.observers ?? []).map(observer => Object.freeze({ ...observer }))),
         historyRecords: Object.freeze((snapshot.historyRecords ?? []).map(record => Object.freeze({ ...record }))),
         rules: parseNnSnapshotRules(snapshot.rules),
-        playerNames: parsePlayerNames(snapshot.playerNames),
+        playerNames: parseUserNames(snapshot.playerNames),
     });
 }
 
-function parsePlayerNames(value: unknown): Readonly<Record<number, string>> | undefined {
+function parseUserNames(value: unknown): Readonly<Record<number, string>> | undefined {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
     const names = Object.fromEntries(Object.entries(value).flatMap(([seat, name]) => {
         const seatNumber = Number(seat);

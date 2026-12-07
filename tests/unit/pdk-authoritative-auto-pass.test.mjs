@@ -62,7 +62,7 @@ const authorityResponseHarness = ({ gameCode = 'liangshan2003', reordered = true
     autoPassInFlight: false, autoHintTurnKey: '', promptCycleKey: '', tipIndex: 0,
     hintCacheKey: '', hintCache: [], activeHintPlan: null,
     runtime: {
-      getPlayerId: () => 1, getGameCode: () => gameCode,
+      getUserId: () => 1, getGameCode: () => gameCode,
       getRoom: () => ({ GetRoomProperty: (key) => roomProperties[key] }),
       getRoomSet: () => ({ GetRoomSetInfo: () => setInfo }),
     },

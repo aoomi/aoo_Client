@@ -15,16 +15,16 @@ class Node {
 }
 const cc={Node,Button:{EventType:{CLICK:'click'}},Layout:class{},instantiate:node=>new Node(node.name)};
 function load(file,name){const source=fs.readFileSync(new URL(`../../assets/Club/Code/Runtime/${file}.ts`,import.meta.url),'utf8');const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});assert.equal(compiled.diagnostics?.length??0,0);const module={exports:{}};const require=path=>path==='cc'?cc:{};vm.runInNewContext(`(function(require,module,exports){${compiled.outputText}\n})(require,module,module.exports);`,{module,require,console});return module.exports[name];}
-const Management=load('LegacyClubManagementController','LegacyClubManagementController');
+const Management=load('ClubSetController','ClubSetController');
 test('ordinary management remains while retired asset form has no registration or action',()=>{
  const registrations=new Map(),requests=[];const forms={register:(path,config)=>registrations.set(path,config)};
  const controller=new Management(forms,{request:(...args)=>requests.push(args)},1);controller.install();
- assert.equal(registrations.has('ui/club/UIClubDiamond'),false);assert.equal(registrations.has('ui/club/ClubAdmin'),true);
+ assert.equal(registrations.has('ui/club/UIClubDiamond'),false);assert.equal(registrations.has('ui/club/ClubSet'),true);
  const close=new Node('btn_close'),exit=new Node('btn_outclub'),dissolve=new Node('btn_dissolveclub');const form={node:new Node('root',[close,exit,dissolve])};
- const life=registrations.get('ui/club/ClubAdmin').lifecycle;life.onShow(form,{id:1,minister:2});
+ const life=registrations.get('ui/club/ClubSet').lifecycle;life.onShow(form,{id:1,minister:2});
  assert.equal(close.listeners.has('click'),true);assert.equal(dissolve.listeners.has('click'),true);assert.equal(exit.active,false);assert.equal(requests.length,0);
 });
-const Union=load('LegacyUnionManagerController','LegacyUnionManagerController');
+const Union=load('UnionMgrController','UnionMgrController');
 test('union management does not bind retired asset configuration',async()=>{
  const controller=Object.create(Union.prototype),diamond=new Node('btn_diamond'),setting=new Node('btn_SettingNode',[diamond]);
  const form={node:new Node('root',[setting])};Object.assign(controller,{roomCardFields:new WeakMap(),settingSession:0,settingLoad:0,settingSaving:false,pages:[],disposers:[],context:{unionPostType:3,minister:3},form,client:{request:async()=>({})}});
@@ -41,10 +41,10 @@ test('report renders real room cards and ordinary scores while hiding retired ci
  assert.equal(labels.lb_fangka,'房卡：0张/8局');assert.equal(Object.hasOwn(labels,'lb_quanka'),false);assert.equal(active.lb_quanka,false);assert.equal(active.icon_qk,false);
  assert.equal(labels.lb_point,'-7');assert.equal(labels.lb_ClubCent,'俱乐部积分：+11');assert.equal(labels.lb_canyu,'参    与：8局');assert.equal(labels.lb_yingjia,'大赢家：2场');
 });
-const Promotion=load('LegacyClubPromotionController','LegacyClubPromotionController');
+const Promotion=load('UnionCaptainController','UnionCaptainController');
 test('promotion record zero room cards never falls back to retired balances or sports fees',()=>{
  const controller=Object.create(Promotion.prototype),demo=new Node('demo'),content=new Node('layout',[demo]),labels={},active={};let players;
- Object.assign(controller,{recordForm:{node:new Node('root',[content])},clearRows:()=>{},label:(_n,k,v)=>labels[k]=v,active:(_n,k,v)=>active[k]=v,rowClick:()=>{},renderRecordPlayers:(_n,value)=>players=value});
+ Object.assign(controller,{recordForm:{node:new Node('root',[content])},clearRows:()=>{},label:(_n,k,v)=>labels[k]=v,active:(_n,k,v)=>active[k]=v,rowClick:()=>{},renderRecordUsers:(_n,value)=>players=value});
  controller.renderRecords([{roomCard:0,clubCard:99,unionId:1,roomSportsConsume:88,playerList:[{pid:1,point:-7,clubCent:11}]}]);
  assert.equal(labels.lb_card,'X0');assert.equal(active.icon_fk,true);assert.equal(active.icon_qk,false);assert.equal(active.icon_ClubCent,false);assert.equal(active.lb_ClubCent,false);assert.equal(Object.hasOwn(labels,'lb_ClubCent'),false);
  assert.equal(players[0].point,-7);assert.equal(players[0].clubCent,11);

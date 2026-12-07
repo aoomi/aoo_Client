@@ -77,7 +77,7 @@ export class LegacyClubRoomManagementController {
     private toggleManage(node: Node, status: number): void { const opening = !Boolean(this.desc(node, 'btn_jiesan')?.active); this.active(node, 'btn_jiesan', opening); this.active(node, 'btn_xiugai', opening); this.active(node, 'btn_jinyong', opening && status === 0); this.active(node, 'btn_qiyong', opening && status !== 0); }
     private async change(gameIndex: number, status: number): Promise<void> { try { await this.client.request('club.CClubCreateGameSetChangge', { clubId: this.clubId(), gameIndex, status }); await this.load(); } catch (error: unknown) { await this.tip(error instanceof Error ? error.message : '修改房间配置失败'); } }
     /** Refresh display only after the server confirms the room-authority commit. */
-    public async kickPlayer(roomId: string, targetSeatId: number, playVersion: string, stateVersion: number): Promise<void> {
+    public async kickUser(roomId: string, targetSeatId: number, playVersion: string, stateVersion: number): Promise<void> {
         try { const result = await this.client.request<{ authorityCommitted?: boolean }>('club.room_kick', { action: 'room_kick', clubId: this.clubId(), roomId, targetSeatId, playVersion, stateVersion }); if (!result.authorityCommitted) throw new Error('ROOM_AUTHORITY_NOT_COMMITTED'); await this.load(); }
         catch (error: unknown) { await this.tip(error instanceof Error ? error.message : '踢人失败，可使用原请求重试'); }
     }
@@ -86,6 +86,17 @@ export class LegacyClubRoomManagementController {
     private openEditor(room?: ManagedRoom): void {
         const cfg = room?.bRoomConfigure;
         const unionId = Number(this.context.unionId ?? 0);
+        if (!room) {
+            void this.forms.show('ui/club/UnionRoom', {
+                ...this.context,
+                mode: unionId > 0 ? 'union' : 'club',
+                roomFeeMode: unionId > 0 ? 'union' : 'club',
+                clubId: this.clubId(),
+                unionId,
+                sourceRoute: 'ui/club/ClubRooms',
+            });
+            return;
+        }
         void this.forms.show('UICreateRoom', {
             // 新增模板必须展示权威目录中的全部可创建玩法。club.gameList 是已有模板
             // 派生出的旧兼容编号（例如跑得快会得到 201），它不是 Catalog gameId；
@@ -100,9 +111,9 @@ export class LegacyClubRoomManagementController {
             enableGameType: room?.gameType ?? '',
             cfgData: cfg ?? null,
             roomConfig: cfg ?? null,
-            // 只要从俱乐部房间管理进入，就必须先提交玩法规则，再进入联盟参数页。
-            // unionId 属于保存阶段的业务上下文，不能反向决定“下一步”按钮是否显示。
+            // 俱乐部房间管理显式进入 Club 配置树；身份不由共享表单或节点状态猜测。
             templateRoomMode: true,
+            roomFeeMode: 'club',
             onTemplateSaved: this.context.onTemplateSaved,
         });
     }

@@ -192,11 +192,11 @@ export class SceneRouter {
         const savedRoute = hostRouteStore.load(String(account.accountId));
         const activeRoomWithRound = activeRoom as (LegacySubgameTicket & { roundNo?: number }) | null;
         const waitingClubRoom = Number(activeRoomWithRound?.clubId ?? 0) > 0
-            && activeRoom?.gameName?.trim().toLowerCase() === 'liangshan2006'
+            && activeRoom?.gameName?.trim().toLowerCase() === 'liangshan2003'
             && Number(activeRoomWithRound?.roundNo ?? 0) <= 0
             && activeRoom.waitingFull !== true && activeRoom.state !== 'PLAYING';
         if (activeRoom && waitingClubRoom) {
-            // liangshan2006 owns a lobby-side waiting state. Refresh/restart must restore
+            // liangshan2003 owns a lobby-side waiting state. Refresh/restart must restore
             // ClubMain + RoomDetails; only a full-room event or an explicit second
             // desk tap is allowed to cross into GameRoom2D.
             this.roomRecovery.clear(String(account.accountId));

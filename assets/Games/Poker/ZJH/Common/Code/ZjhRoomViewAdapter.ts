@@ -55,20 +55,20 @@ export class ZjhRoomViewAdapter implements ZjhRoomView {
             });
         }
         for (let visual = 0; visual < 10; visual++) {
-            const player = this.require(`Players/${visual}`);
+            const player = this.require(`Users/${visual}`);
             const hitArea = player.getComponent(UITransform) ?? player.addComponent(UITransform);
             // XQP 的座位根节点原本没有 UITransform，浏览器真实触摸无法命中；
             // 明确的座位点击区只负责入座/比牌选择，不承载权威状态。
             hitArea.setContentSize(150, 150);
             this.bind(player, () => this.invokeSeat(this.authoritySeat(visual)));
-            this.bind(this.require(`Players/${visual}/CompareBtn`), () => this.invokeSeat(this.authoritySeat(visual)));
+            this.bind(this.require(`Users/${visual}/CompareBtn`), () => this.invokeSeat(this.authoritySeat(visual)));
         }
     }
 
     public configureLayout(seatLimit: 8 | 10, localSeat: number): void {
         this.seatLimit = seatLimit; this.localSeat = localSeat >= 0 && localSeat < seatLimit ? localSeat : -1;
         for (let visual = 0; visual < 10; visual++) {
-            const player = this.require(`Players/${visual}`);
+            const player = this.require(`Users/${visual}`);
             player.active = visual < seatLimit;
             const position = SEAT_POSITIONS[seatLimit][visual];
             if (position) player.setPosition(position[0], position[1], 0);
@@ -162,8 +162,8 @@ export class ZjhRoomViewAdapter implements ZjhRoomView {
         this.require('Effect').active = false;
         this.require('ZjhContract/Settlement').active = false;
         for (let visual = 0; visual < this.seatLimit; visual++) {
-            this.require(`Players/${visual}/Effect`).active = false;
-            this.require(`Players/${visual}/SmallSettlementCent`).active = false;
+            this.require(`Users/${visual}/Effect`).active = false;
+            this.require(`Users/${visual}/SmallSettlementCent`).active = false;
         }
         this.clearSelection();
     }
@@ -172,7 +172,7 @@ export class ZjhRoomViewAdapter implements ZjhRoomView {
         this.boundNodes.clear(); this.sittableSeats.clear(); this.compareTargets.clear(); this.optionNodes.clear();
     }
 
-    private seatPath(authority: number): string { return `Players/${this.visualSeat(authority)}`; }
+    private seatPath(authority: number): string { return `Users/${this.visualSeat(authority)}`; }
     private visualSeat(authority: number): number {
         return this.localSeat < 0 ? authority : (authority - this.localSeat + this.seatLimit) % this.seatLimit;
     }

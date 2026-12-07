@@ -23,7 +23,7 @@ export type PokerDealStage = 'INITIAL' | 'CURRENT_ROUND' | 'NEXT_ROUND';
 
 export interface PokerDeckSelectionContext {
     readonly gameCode: string;
-    readonly targetPlayerId: number;
+    readonly targetUserId: number;
     readonly targetSeat: number;
     readonly dealFlow: PokerDealFlow;
     readonly deckCards: readonly number[];
@@ -68,8 +68,8 @@ export class Poker_Deck_Presenter extends Component {
 
     /** Configure one target player before showing the shared selector. */
     public configure(context: PokerDeckSelectionContext): void {
-        if (!Number.isSafeInteger(context.targetPlayerId) || context.targetPlayerId <= 0) {
-            throw new Error('Poker card-selection targetPlayerId is invalid');
+        if (!Number.isSafeInteger(context.targetUserId) || context.targetUserId <= 0) {
+            throw new Error('Poker card-selection targetUserId is invalid');
         }
         if (!Number.isInteger(context.targetSeat) || context.targetSeat < 0) {
             throw new Error('Poker card-selection targetSeat is invalid');
@@ -260,7 +260,7 @@ export class Poker_Deck_Presenter extends Component {
         const selected = !this.selectedCards.has(rawCard);
         if (selected && this.selectedCards.size >= (this.context?.handLimit ?? 0)) {
             this.node.emit('poker-card-selection-limit', Object.freeze({
-                targetPlayerId: this.context?.targetPlayerId ?? 0,
+                targetUserId: this.context?.targetUserId ?? 0,
                 targetSeat: this.context?.targetSeat ?? -1,
                 handLimit: this.context?.handLimit ?? 0,
             }));

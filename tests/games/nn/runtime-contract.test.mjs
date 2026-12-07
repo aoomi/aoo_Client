@@ -101,7 +101,7 @@ test('NN split is driven by five-card UI touch selection and submits exactly thr
     assert.match(view, /event\.getUILocation\(\)/);
     assert.match(view, /convertToNodeSpaceAR/);
     assert.match(view, /actions\.toggleSplitCard\(seat, index\)/);
-    assert.match(view, /`Players\/\$\{seat\}\/HandPoker`/);
+    assert.match(view, /`Users\/\$\{seat\}\/HandPoker`/);
     assert.match(view, /`▲\$\{this\.formatCard\(card\)\}`/);
     assert.match(presenter, /this\.selectedSplitCards\.size === 3/);
     assert.match(presenter, /this\.selectedSplitCards\.clear\(\)/);
@@ -160,7 +160,7 @@ for (const [relative, rootName] of [['NN_CommonRoom.prefab', 'NN_CommonRoom']]) 
         const transform = root._components.map(ref => data[ref.__id__])
             .find(component => component.__type__ === 'cc.UITransform');
         assert.deepEqual(transform._contentSize, { __type__: 'cc.Size', width: 1280, height: 720 });
-        for (const required of ['Middle', 'OperateBtn', 'Players-001']) {
+        for (const required of ['Middle', 'OperateBtn', 'Users-001']) {
             assert.ok(nodes.some(item => item._name === required), required);
         }
     });

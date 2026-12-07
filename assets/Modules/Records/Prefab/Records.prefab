@@ -763,7 +763,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "Lb_Players",
+    "_name": "Lb_Users",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
@@ -3966,7 +3966,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "Lb_Players",
+    "_name": "Lb_Users",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {

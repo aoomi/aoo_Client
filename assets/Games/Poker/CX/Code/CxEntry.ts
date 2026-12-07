@@ -213,8 +213,8 @@ export class CxGameRuntimeEntry implements GameRuntimeEntry {
         node.setPosition(0, 0, 0);
         node.setScale(1, 1, 1);
 
-        const players = node.getChildByName('Players');
-        if (!players) throw new Error('[CX] landscape prefab missing Players');
+        const players = node.getChildByName('Users');
+        if (!players) throw new Error('[CX] landscape prefab missing Users');
         const playersWidget = players.getComponent(Widget);
         if (playersWidget) playersWidget.enabled = false;
         players.getComponent(UITransform)?.setContentSize(1280, 720);

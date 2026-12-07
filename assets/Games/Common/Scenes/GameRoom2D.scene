@@ -479,7 +479,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "PlayerLayer",
+    "_name": "UserLayer",
     "_objFlags": 0,
     "_parent": {
       "__id__": 2

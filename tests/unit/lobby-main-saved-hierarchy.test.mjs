@@ -48,7 +48,7 @@ class FixtureFormManager {
 const sandbox = { module: { exports: {} }, console, Date, require(name) {
     if (name === 'cc') return cc;
     if (name.endsWith('/LegacyFormManager')) return { LegacyFormManager: FixtureFormManager };
-    if (name.endsWith('/PlayerAvatarService')) return { PlayerAvatarService: { url: () => '' } };
+    if (name.endsWith('/UserAvatarService')) return { UserAvatarService: { url: () => '' } };
     // Imported domains are not instantiated: only the real controller's UI methods run.
     return new Proxy({}, { get: () => class UnusedDependency {} });
 } };
@@ -97,9 +97,9 @@ test('exact saved paths distinguish wrapper from button and resolve the actual a
         assert.ok(at(`Left/${name}`).getComponent(Button), 'semantic parent is the current actual Button');
         assert.equal(controller.lobbyNode(root, 'Left', name), at(`Left/${name}`));
     }
-    assert.ok(controller.lobbyNode(root, 'Top', 'Player', 'AvatarMask', 'Avatar').getComponent(Sprite));
-    controller.setLobbyLabel(root, 'Top', ['Player', 'PlayerName'], 'fixture-name');
-    assert.equal(at('Top/Player/PlayerName').getComponent(Label).string, 'fixture-name');
+    assert.ok(controller.lobbyNode(root, 'Top', 'User', 'AvatarMask', 'Avatar').getComponent(Sprite));
+    controller.setLobbyLabel(root, 'Top', ['User', 'UserName'], 'fixture-name');
+    assert.equal(at('Top/User/UserName').getComponent(Label).string, 'fixture-name');
 });
 
 test('missing exact child fails even when another same-name node exists elsewhere', () => {
@@ -165,7 +165,7 @@ test('real registered onCreate initializes every current saved label and binds B
     capturedMainLifecycle.onCreate({ node: root });
     assert.equal(at('Top/Balances/RoomCard/Value').getComponent(Label).string, '12');
     assert.equal(at('Top/Balances/Gold/Value').getComponent(Label).string, '34');
-    assert.equal(at('Top/Player/PlayerId').getComponent(Label).string, 'ID:7');
+    assert.equal(at('Top/User/UserId').getComponent(Label).string, 'ID:7');
     assert.equal(at('Top/Balances/ClubCard'), null);
     let opens = 0;
     controller.productionBridge = { store: { open() { opens++; return Promise.resolve(); } } };
@@ -181,7 +181,7 @@ test('real player update keeps the two balances independent and ignores removed 
     const { controller, root, at } = fixture();
     const calls = [];
     const top = { setGold: v => calls.push(['gold', v]), setRoomCard: v => calls.push(['roomCard', v]) };
-    for (const property of ['gold', 'roomCard', 'clubCard', 'diamond', 'crystal']) controller.applyPlayerChanged(root, top, { property, value: 8 });
+    for (const property of ['gold', 'roomCard', 'clubCard', 'diamond', 'crystal']) controller.applyUserChanged(root, top, { property, value: 8 });
     assert.equal(at('Top/Balances/RoomCard/Value').getComponent(Label).string, '8');
     assert.equal(at('Top/Balances/Gold/Value').getComponent(Label).string, '8');
     assert.deepEqual(calls, [['gold', 8], ['roomCard', 8]]);

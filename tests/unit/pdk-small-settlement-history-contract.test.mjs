@@ -39,7 +39,7 @@ test('in-progress round snapshots never become completed settlement pages', () =
 test('restored settlements survive missing live seat cache and preserve per-page metadata', () => {
     assert.match(source, /historicalSeatCount/);
     assert.match(source, /posInfo\[seat\]/);
-    assert.match(source, /historicalPlayers = this\.viewSetEnd\.posInfo/);
+    assert.match(source, /historicalUsers = this\.viewSetEnd\.posInfo/);
     assert.match(source, /const target = this\.viewSetEnd/);
     assert.match(source, /target !== this\.viewSetEnd/);
     assert.match(source, /target\.replayCode = code/);

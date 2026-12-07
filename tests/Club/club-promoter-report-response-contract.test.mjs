@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const source = readFileSync(
-    new URL('../../assets/Club/Code/Runtime/LegacyClubPromotionController.ts', import.meta.url),
+    new URL('../../assets/Club/Code/Runtime/UnionCaptainController.ts', import.meta.url),
     'utf8',
 );
 
@@ -31,9 +31,11 @@ test('closing a captain child form only clears dynamic listeners owned by that f
     assert.doesNotMatch(source, /onClose: \(\) => \{ this\.(?:form|recordForm|activeForm) = null; this\.clearRows\(\); \}/);
 });
 
-test('the first captain row is always self and remains data-only', () => {
+test('captain self row is identified by account identity and remains data-only', () => {
     assert.match(source, /for \(const \[index, row\] of rows\.entries\(\)\)/);
-    assert.match(source, /const isSelf = index === 0 \|\| pid === this\.playerId/);
+    assert.match(source, /Number\(left\.pid \?\? 0\) === this\.playerId/);
+    assert.match(source, /const isSelf = pid === this\.playerId/);
+    assert.doesNotMatch(source, /const isSelf = index === 0/);
     assert.match(source, /if \(isSelf\) \{[\s\S]*?btn_ShowBtn'[\s\S]*?btn_control'[\s\S]*?continue;/);
     assert.match(source, /\[ClubPromotion\] manager-list-render/);
 });

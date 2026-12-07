@@ -2470,7 +2470,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "playerNode",
+    "_name": "userNode",
     "_objFlags": 0,
     "_parent": {
       "__id__": 1

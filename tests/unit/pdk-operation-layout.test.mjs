@@ -50,7 +50,7 @@ test('PDK four play areas adapt against the room boundary without changing autho
         assert.deepEqual([node._lpos.x, node._lpos.y], rule.position, `${name} authored coordinates must stay unchanged`);
         assert.ok(widget, `${name} must own a Widget`);
         assert.equal(widget._alignFlags, rule.flags);
-        assert.equal(widget._target?.__id__, roomIndex, `${name} must adapt against PDK_CommonRoom, not the 100x100 Players node`);
+        assert.equal(widget._target?.__id__, roomIndex, `${name} must adapt against PDK_CommonRoom, not the 100x100 Users node`);
         if ('horizontalCenter' in rule) assert.equal(widget._horizontalCenter, rule.horizontalCenter);
         if ('verticalCenter' in rule) assert.equal(widget._verticalCenter, rule.verticalCenter);
         if ('right' in rule) assert.equal(widget._right, rule.right);
@@ -67,7 +67,7 @@ test('local player head keeps its authored position and adapts to the room left-
         if (entry?.__type__ !== 'cc.Node' || entry._name !== 'Head') return false;
         const play = prefab[entry._parent?.__id__];
         const players = prefab[play?._parent?.__id__];
-        return play?._name === 'Seat_0' && players?._name === 'Players' && index > 0;
+        return play?._name === 'Seat_0' && players?._name === 'Users' && index > 0;
     });
     const head = prefab[headIndex];
     const widget = prefab.find((entry) => entry?.__type__ === 'cc.Widget' && entry.node?.__id__ === headIndex);

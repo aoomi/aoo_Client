@@ -79,15 +79,15 @@ export class CD299RoomPresenter {
             ...snapshot.splitSeats,
             ...snapshot.droppedSeats,
         ]);
-        const displayPlayerIds = new Map<number, number>();
-        Object.entries(snapshot.players).forEach(([seat, playerId]) => displayPlayerIds.set(Number(seat), playerId));
-        const livePlayerIds = new Set(Object.values(snapshot.players));
-        const departedPlayerIds = Object.keys(snapshot.lastDelta).map(Number)
-            .filter(playerId => !livePlayerIds.has(playerId));
-        snapshot.roundSeats.filter(seat => !displayPlayerIds.has(seat))
+        const displayUserIds = new Map<number, number>();
+        Object.entries(snapshot.players).forEach(([seat, playerId]) => displayUserIds.set(Number(seat), playerId));
+        const liveUserIds = new Set(Object.values(snapshot.players));
+        const departedUserIds = Object.keys(snapshot.lastDelta).map(Number)
+            .filter(playerId => !liveUserIds.has(playerId));
+        snapshot.roundSeats.filter(seat => !displayUserIds.has(seat))
             .forEach((seat, index) => {
-                const playerId = departedPlayerIds[index];
-                if (playerId !== undefined) displayPlayerIds.set(seat, playerId);
+                const playerId = departedUserIds[index];
+                if (playerId !== undefined) displayUserIds.set(seat, playerId);
             });
         const displayDealOrder = Array.from({ length: snapshot.rules.maxPlayers }, (_, offset) =>
             (Math.max(-1, snapshot.bankerSeat) + 1 + offset) % snapshot.rules.maxPlayers)
@@ -120,7 +120,7 @@ export class CD299RoomPresenter {
         for (let seat = 0; seat < snapshot.rules.maxPlayers; seat += 1) {
             const visualSeat = this.visualSeat(seat, localSeat, snapshot.rules.maxPlayers);
             const playerId = snapshot.players[seat] ?? null;
-            const displayPlayerId = displayPlayerIds.get(seat) ?? null;
+            const displayUserId = displayUserIds.get(seat) ?? null;
             this.view.showSeat(visualSeat, seat, playerId,
                 snapshot.viewerRole === 'SPECTATOR' && playerId === null
                     && (snapshot.phase === 'WAITING' || snapshot.phase === 'ROUND_SETTLEMENT'),
@@ -165,11 +165,11 @@ export class CD299RoomPresenter {
                     settledScore: snapshot.scores[seat] ?? 0, availableScore,
                 }));
             }
-            const roundDelta = this.deltaForPlayer(snapshot, displayPlayerId);
+            const roundDelta = this.deltaForUser(snapshot, displayUserId);
             this.view.showRoundDelta(visualSeat, animateSettlement ? 0 : Math.max(0, roundDelta));
-            if (settlementVisible && displayPlayerId !== null && displaySeats.has(seat)) {
+            if (settlementVisible && displayUserId !== null && displaySeats.has(seat)) {
                 settlementChips.push(Object.freeze({
-                    visualSeat, authoritativeSeat: seat, playerId: displayPlayerId, wager, delta: roundDelta,
+                    visualSeat, authoritativeSeat: seat, playerId: displayUserId, wager, delta: roundDelta,
                     finalScore: availableScore,
                     terminalAction: snapshot.allInSeats.includes(seat) ? 'ALL_IN'
                         : snapshot.lastBetActions[seat] ?? null,
@@ -223,7 +223,7 @@ export class CD299RoomPresenter {
         }));
     }
 
-    private deltaForPlayer(snapshot: CD299Snapshot, playerId: number | null): number {
+    private deltaForUser(snapshot: CD299Snapshot, playerId: number | null): number {
         if ((snapshot.phase !== 'ROUND_SETTLEMENT' && snapshot.phase !== 'FINISHED') || playerId === null) return 0;
         return snapshot.lastDelta[playerId] ?? 0;
     }

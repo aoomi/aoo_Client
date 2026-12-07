@@ -53,7 +53,7 @@ export class LegacyBdjhmjRoomSet {
 		let biaoShiList = this.dataInfo["biaoShiList"];
 		if (0 == biaoShiList.length) {	// 初始化为默认值
 			this.RoomPosMgr = this.app[this.app.subGameName.toUpperCase() + "RoomPosMgr"]();
-			let count = this.RoomPosMgr.GetRoomPlayerCount();
+			let count = this.RoomPosMgr.GetRoomUserCount();
 			for (let i = 0; i < count; i++) {
 				biaoShiList[i] = {};
 			}
@@ -70,7 +70,7 @@ export class LegacyBdjhmjRoomSet {
 		this.dataInfo["biaoShiList"] = this.dataInfo["biaoShiList"] || [];
 		let biaoShiList = this.dataInfo["biaoShiList"];
 		this.RoomPosMgr = this.app[this.app.subGameName.toUpperCase() + "RoomPosMgr"]();
-		let count = this.RoomPosMgr.GetRoomPlayerCount();
+		let count = this.RoomPosMgr.GetRoomUserCount();
 		for (let i = 0; i < count; i++) {
 			biaoShiList[i] = biaoShiList[i] || {};
 			biaoShiList[i][name] = -1;
@@ -83,7 +83,7 @@ export class LegacyBdjhmjRoomSet {
 		let piaoFenList = this.dataInfo["piaoFenList"];
 		if (0 == piaoFenList.length) {	// 初始化为默认值
 			this.RoomPosMgr = this.app[this.app.subGameName.toUpperCase() + "RoomPosMgr"]();
-			let count = this.RoomPosMgr.GetRoomPlayerCount();
+			let count = this.RoomPosMgr.GetRoomUserCount();
 			for (let i = 0; i < count; i++) {
 				piaoFenList[i] = -1;
 			}
@@ -98,7 +98,7 @@ export class LegacyBdjhmjRoomSet {
   public ReSetPiaoFenList() {
 		this.dataInfo["piaoFenList"] = [];
 		this.RoomPosMgr = this.app[this.app.subGameName.toUpperCase() + "RoomPosMgr"]();
-		let count = this.RoomPosMgr.GetRoomPlayerCount();
+		let count = this.RoomPosMgr.GetRoomUserCount();
 		for (let i = 0; i < count; i++) {
 			this.dataInfo["piaoFenList"][i] = -1;
 		}
@@ -110,7 +110,7 @@ export class LegacyBdjhmjRoomSet {
 		let maiList = this.dataInfo["maiList"];
 		if (0 == maiList.length) {	// 初始化为默认值
 			this.RoomPosMgr = this.app[this.app.subGameName.toUpperCase() + "RoomPosMgr"]();
-			let count = this.RoomPosMgr.GetRoomPlayerCount();
+			let count = this.RoomPosMgr.GetRoomUserCount();
 			for (let i = 0; i < count; i++) {
 				maiList[i] = -1;
 			}
@@ -125,7 +125,7 @@ export class LegacyBdjhmjRoomSet {
   public ReSetMaiList() {
 		this.dataInfo["maiList"] = [];
 		this.RoomPosMgr = this.app[this.app.subGameName.toUpperCase() + "RoomPosMgr"]();
-		let count = this.RoomPosMgr.GetRoomPlayerCount();
+		let count = this.RoomPosMgr.GetRoomUserCount();
 		for (let i = 0; i < count; i++) {
 			this.dataInfo["maiList"][i] = -1;
 		}

@@ -15,15 +15,15 @@ const authoritySources = fs.existsSync(authorityDirectory)
     ? fs.readdirSync(authorityDirectory).filter((name) => name.endsWith('Controller.ts')).sort()
     : [];
 assert.deepEqual(authoritySources, [
-    'ClubRoomFeeController.ts',
+    'ClubAddUserController.ts',
+    'ClubDynamicController.ts',
+    'ClubUsersController.ts',
+    'ClubSelectController.ts',
+    'ClubSetController.ts',
     'LegacyClubCentController.ts',
     'LegacyClubForbidController.ts',
     'LegacyClubMainController.ts',
-    'LegacyClubManagementController.ts',
-    'LegacyClubMemberController.ts',
-    'LegacyClubMessageController.ts',
-    'LegacyClubPlayerRecordController.ts',
-    'LegacyClubPromotionController.ts',
+    'LegacyClubUserRecordController.ts',
     'LegacyClubRecordListController.ts',
     'LegacyClubRecordUserController.ts',
     'LegacyClubRecordUserDayController.ts',
@@ -33,13 +33,16 @@ assert.deepEqual(authoritySources, [
     'LegacyJoinUnionController.ts',
     'LegacyRecordAllResultController.ts',
     'LegacyUnionClubReportController.ts',
-    'LegacyUnionClubUserListController.ts',
     'LegacyUnionCreateController.ts',
     'LegacyUnionInfoPopupController.ts',
     'LegacyUnionInviteController.ts',
-    'LegacyUnionManagerController.ts',
     'LegacyUnionZhongzhiManagerController.ts',
     'LegacyUnionZhongzhiRankController.ts',
+    'UnionCaptainController.ts',
+    'UnionMemberListController.ts',
+    'UnionMgrController.ts',
+    'UnionRoomController.ts',
+    'UnionRoomFeeController.ts',
 ], 'Club must own exactly the current controller set');
 assert.ok(!fs.existsSync(path.join(authorityDirectory, 'LegacyClubCreateRoomController.ts')),
     'retired Club room-create controller must not return beside the unified Hall flow');
@@ -73,6 +76,8 @@ expectAll(entry, [
     'this.top.setRoomCard(balance)',
     "forms.show('UIMessage_Drift'",
 ], 'create/join/entry feedback');
+assert.match(entry, /new LegacyClubMainController\([\s\S]*Number\(this\.accountId\),/,
+    'club runtime must inject authenticated accountId separately from the public display playerId');
 assert.doesNotMatch(entry, /Popup\/Tag\/Close/, 'retired create-popup close hierarchy must not return');
 assert.doesNotMatch(entry, /forms\.register\('ui\/club\/UIClubCreate'/,
     'create-club popup must use LobbyClubList/CreatecCub instead of the retired standalone form');
@@ -103,8 +108,11 @@ const join = read('Club/Code/Runtime/LegacyJoinClubController.ts');
 expectAll(join, ["forms.register('ui/club/UIJoinClub'", "'club.CClubJoin'", "'加入失败,当前俱乐部已满'"], 'join');
 
 const main = read('Club/Code/Runtime/LegacyClubMainController.ts');
+assert.match(main, /private readonly internalAccountId: number = playerId/);
+assert.match(main, /new UnionCaptainController\(this\.forms, this\.client, this\.internalAccountId, this\.mainNode\)/,
+    'UnionCaptain self identity must consume the authenticated internal account id');
 expectAll(main, [
-    "forms.show('ui/club/ClubMembers'",
+    "forms.show('ui/club/ClubUsers'",
     "if (path === 'ui/club/UIUnionNone') this.bindUnionNone(form);",
     "forms.show('ui/club/UIUnionCreate', {",
     "clubId: this.clubId()",
@@ -112,21 +120,21 @@ expectAll(main, [
     "forms.show('ui/club/UIJoinUnion', this.clubId())",
     "'ui/club/ClubRooms'",
     "forms.show('ui/club/ClubMsg'",
-    "forms.show('ui/club/ClubAdmin'",
+    "forms.show('ui/club/ClubSet'",
     "this.openClubRecord()",
     "mainNode.emit('legacy-open-records'",
     "'SClub_RoomStatusChange'",
     "'SClub_RoomPlayerChange'",
     "'club.CClubRoomConfigItemList'",
     'hallRoomGateway.leave',
-    "'club.CClubFindPIDInfo'",
-    "'club.CClubFindPIDAdd'",
     "'legacy-club-rooms-refreshed'",
 ], 'club navigation, templates, tables, records and room exit');
+assert.doesNotMatch(main, /UIYaoQing|CClubFindPIDAdd/,
+    'retired Club invitation form must not return after Btn_Invite moved to ClubDynamic');
 assert.doesNotMatch(main, /openClubRecord\(\): void \{[^}]*UIClubRecord(?:List|UserDay)/,
     'club record buttons must open the shared Records module prefab');
 
-const member = read('Club/Code/Runtime/LegacyClubMemberController.ts');
+const member = read('Club/Code/Runtime/ClubUsersController.ts');
 expectAll(member, [
     "'club.CClubSetMinister'",
     "'club.CClubSetPromotionMinister'",
@@ -135,13 +143,13 @@ expectAll(member, [
     "'成员状态修改失败'",
 ], 'member permissions and feedback');
 
-const management = read('Club/Code/Runtime/LegacyClubManagementController.ts');
+const management = read('Club/Code/Runtime/ClubSetController.ts');
 expectAll(management, [
     "'club.CClubChangePlayerStatus'",
     "'club.CClubClose'",
 ], 'leave and dissolve club');
 
-const unionManagement = read('Club/Code/Runtime/LegacyUnionManagerController.ts');
+const unionManagement = read('Club/Code/Runtime/UnionMgrController.ts');
 expectAll(unionManagement, [
     "'union.CUnionDissolve'",
     "'联盟解散失败'",

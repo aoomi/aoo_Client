@@ -236,20 +236,20 @@ export class LegacyBdjhmjRoomPositionManager {
 
 	//-------------------------获取接口---------------------
 	//获取客户端玩家准备状态
-  public GetPlayerReadyState(roomSetID) {
+  public GetUserReadyState(roomSetID) {
 		let ReadyState = "";
 		if (roomSetID > 0) {
 			ReadyState = "gameReady";
 		} else {
 			ReadyState = "roomReady";
 		}
-		return this.GetPlayerInfoByPos(this.clientPos)[ReadyState];
+		return this.GetUserInfoByPos(this.clientPos)[ReadyState];
   }
 
 	//设置玩家离线状态
-  public SetPlayerOfflineState(pos, isLostConnect, isShowLeave) {
+  public SetUserOfflineState(pos, isLostConnect, isShowLeave) {
 		if (!this.dataInfo.hasOwnProperty(pos)) {
-			//this.ErrLog("SetPlayerOfflineState not find:%s", pos);
+			//this.ErrLog("SetUserOfflineState not find:%s", pos);
 			return
 		}
 		this.dataInfo[pos]["isLostConnect"] = isLostConnect;
@@ -257,12 +257,12 @@ export class LegacyBdjhmjRoomPositionManager {
   }
 
 	//获取房间所有玩家信息
-  public GetRoomAllPlayerInfo() {
+  public GetRoomAllUserInfo() {
 		return this.dataInfo
   }
 
 	//获取房间有几个玩家
-  public GetRoomPlayerCount() {
+  public GetRoomUserCount() {
 		let count = 0;
 		if (this.clientPos > -1) {
 			count++;
@@ -280,9 +280,9 @@ export class LegacyBdjhmjRoomPositionManager {
   }
 
 	//获取房间指定位置玩家信息
-  public GetPlayerInfoByPos(pos) {
+  public GetUserInfoByPos(pos) {
 		if (!this.dataInfo.hasOwnProperty(pos)) {
-			//this.ErrLog("GetPlayerInfoByPos(%s) not find", pos);
+			//this.ErrLog("GetUserInfoByPos(%s) not find", pos);
 			return
 		}
 		return this.dataInfo[pos];
@@ -335,7 +335,7 @@ export class LegacyBdjhmjRoomPositionManager {
   }
 
   public GetUIPosByDataPos(dataPos) {
-		let player = this.GetPlayerInfoByPos(dataPos);
+		let player = this.GetUserInfoByPos(dataPos);
 		if (!player || !player["pid"]) {
 			return -1;
 		}

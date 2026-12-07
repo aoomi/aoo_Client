@@ -10,7 +10,7 @@ function record(value: unknown): RoomEntryFailureLike | null {
     return value !== null && typeof value === 'object' ? value as RoomEntryFailureLike : null;
 }
 
-/** Player-facing explanation for a failed Hall entry. Never converts a failure to success. */
+/** User-facing explanation for a failed Hall entry. Never converts a failure to success. */
 export function roomEntryFailureMessage(reason: unknown): string {
     const failure = record(reason);
     const data = record(failure?.data);

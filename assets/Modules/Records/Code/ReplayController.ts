@@ -38,7 +38,7 @@ export class ReplayController {
     private historyRoundIndex = -1;
     private historyDetail: HistoryDetail | null = null;
     private historyReplayTarget: PdkReplayTarget | null = null;
-    private readonly replayPlayer: PdkReplayController;
+    private readonly replayUser: PdkReplayController;
     private historyClubId = 0;
     private historyUnionId = 0;
     private readonly historyCards = new PdkCardPresenter();
@@ -49,11 +49,11 @@ export class ReplayController {
     public constructor(private readonly forms: LegacyFormManager, private readonly node: Node,
         private readonly api: ReplayGateway, private readonly playerId: string,
         private readonly error: (error: unknown) => void) {
-        this.replayPlayer = new PdkReplayController(forms, api, playerId, error);
+        this.replayUser = new PdkReplayController(forms, api, playerId, error);
     }
 
     public install(): void {
-        this.replayPlayer.install();
+        this.replayUser.install();
         this.forms.register('UILobbyRecords', { zOrder: 10, lifecycle: {
             onCreate: form => this.bindRecords(form), onShow: form => {
                 this.form = form; this.armRecordsOpeningInputGate();
@@ -225,7 +225,7 @@ export class ReplayController {
         this.clickAt(form.node, 'Bottom/Page/Btn_Previous', () => { void this.shiftHistoryRound(form, -1); });
         this.clickAt(form.node, 'Bottom/Page/Btn_Next', () => { void this.shiftHistoryRound(form, 1); });
         this.click(form.node, 'Btn_Replay', () => {
-            if (this.historyReplayTarget) void this.replayPlayer.open(this.historyReplayTarget);
+            if (this.historyReplayTarget) void this.replayUser.open(this.historyReplayTarget);
             else this.error(new Error('当前小局回放码不可用'));
         });
     }
@@ -280,7 +280,7 @@ export class ReplayController {
         this.selectedReplay = null;
         const totalCount = Math.max(0, Number(page.totalCount ?? rows.length));
         const bigWinnerCount = Math.max(0, Number(page.bigWinnerCount ?? 0));
-        this.textAt(form.node, 'Top/Lb_Players', `大赢家次数:${bigWinnerCount}`);
+        this.textAt(form.node, 'Top/Lb_Users', `大赢家次数:${bigWinnerCount}`);
         if (!rows.length) { this.renderState(form, '暂无战绩', new Color(225, 235, 242, 255)); return; }
         const template = form.find('Right/View/Dome');
         if (!template) throw new Error('Records/Right/View/Dome contract is missing');
@@ -293,7 +293,7 @@ export class ReplayController {
             const own = entries.find(entry => String(entry.playerId ?? '') === this.playerId);
             const score = Number(own?.scoreDelta ?? 0), played = this.date(row.playedAt);
             this.label(item, 'Lb_Date', played.date); this.label(item, 'Lb_Time', played.time);
-            this.label(item, 'Lb_Players', entries.length ? entries.map(entry => `ID:${entry.playerId ?? ''}`).join('  ') : '对局成员');
+            this.label(item, 'Lb_Users', entries.length ? entries.map(entry => `ID:${entry.playerId ?? ''}`).join('  ') : '对局成员');
             this.label(item, 'Lb_Version', `版本 ${row.playVersion ?? settlement.playVersion ?? '-'}`);
             this.label(item, 'Lb_Score', score > 0 ? `+${score}` : '');
             this.label(item, 'Lb_Detail', score < 0 ? String(score) : score === 0 ? '0' : '');
@@ -562,7 +562,7 @@ export class ReplayController {
         this.interactable(form.node, 'Btn_Replay', false);
         this.replayButtonLabel(form, '正在加载…');
         try {
-            await this.replayPlayer.open(target);
+            await this.replayUser.open(target);
             this.node.emit('legacy-authoritative-replay-opened', target);
         } catch (failure: unknown) {
             await this.forms.show('UIMessage_Drift', null, null, this.message(failure, '回放加载失败，请稍后重试'));

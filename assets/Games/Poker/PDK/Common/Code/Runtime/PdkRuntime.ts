@@ -194,7 +194,7 @@ export class PdkRuntime {
         return this.room;
     }
 
-    public getPlayerId(): number {
+    public getUserId(): number {
         return this.options.playerId;
     }
 
@@ -399,17 +399,17 @@ export class PdkRuntime {
         });
         listen('CommonPdk_PosDealVote', (body) => emit('PosDealVote', this.room.OnPosDealVote(body.pos, body.agreeDissolve)));
         listen('CommonPdk_LostConnect', (body) => {
-            const players = this.roomPos.GetRoomAllPlayerInfo();
+            const players = this.roomPos.GetRoomAllUserInfo();
             for (const key of Object.keys(players)) {
                 if (Number(players[key]?.pid) === Number(body.pid)) {
-                    this.roomPos.SetPlayerOfflineState(key, body.isLostConnect, body.isShowLeave);
+                    this.roomPos.SetUserOfflineState(key, body.isLostConnect, body.isShowLeave);
                     break;
                 }
             }
             emit('PlayerOffline', body);
         });
         listen('CommonPdk_Trusteeship', (body) => {
-            const players = this.roomPos.GetRoomAllPlayerInfo();
+            const players = this.roomPos.GetRoomAllUserInfo();
             const player = players[body.pos];
             if (player && (!body.pid || Number(player.pid) === Number(body.pid))) player.trusteeship = Boolean(body.trusteeship);
             emit('SPlayer_Trusteeship', body);
@@ -713,9 +713,9 @@ export class PdkRuntime {
             ? raw.votes as Record<string, unknown> : {};
         const rejected = String(view.dissolveReason ?? '') === 'VOTE_REJECTED';
         if (rejected) {
-            const rejectedPlayer = Object.entries(votes).find(([, approved]) => !Boolean(approved));
-            const rejectedSeat = rejectedPlayer && Object.entries(view.seats).find(([, value]) =>
-                Number((value as Record<string, unknown>)?.playerId) === Number(rejectedPlayer[0]))?.[0];
+            const rejectedUser = Object.entries(votes).find(([, approved]) => !Boolean(approved));
+            const rejectedSeat = rejectedUser && Object.entries(view.seats).find(([, value]) =>
+                Number((value as Record<string, unknown>)?.playerId) === Number(rejectedUser[0]))?.[0];
             this.options.onEvent?.('CommonPdk_DissolveVoteRejected', {
                 roomId: view.roomId,
                 stateVersion: view.stateVersion,

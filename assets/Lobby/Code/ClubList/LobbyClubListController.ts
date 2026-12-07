@@ -1,6 +1,6 @@
 import { Button, Label, Layout, Node, Sprite, instantiate } from 'cc';
 import { UnifiedScroll, UnifiedScrollDirection } from '../../../Common/Code/UI/UnifiedScroll';
-import { PlayerAvatarService } from '../../../Common/Code/UI/PlayerAvatarService';
+import { UserAvatarService } from '../../../Common/Code/UI/UserAvatarService';
 import type { LobbyClubListSource, LobbyClubSummary } from './LobbyClubListGateway';
 
 export interface LobbyClubListActions {
@@ -79,8 +79,8 @@ export class LobbyClubListController {
             this.setLabel(row, 'Id', this.displayClubId(club));
             this.setLabel(row, 'Name', String(club.name ?? ''));
             this.setLabel(row, 'Role', this.positionName(club));
-            const avatarPlayerId = Number(club.curatorId ?? club.player?.pid ?? club.player?.id ?? club.id ?? 0);
-            this.loadAvatar(row.getChildByPath('Photo/FrameBox/Mask/Avatar'), avatarPlayerId,
+            const avatarUserId = Number(club.curatorId ?? club.player?.pid ?? club.player?.id ?? club.id ?? 0);
+            this.loadAvatar(row.getChildByPath('Photo/FrameBox/Mask/Avatar'), avatarUserId,
                 String(club.curatorAvatarUrl ?? club.player?.iconUrl ?? club.player?.headImageUrl ?? ''));
             this.bindClick(row.getChildByPath('Actions/Pin'), () => this.pin(club), this.rowDisposers);
             this.bindClick(row.getChildByPath('Actions/Enter'), () => this.enter(club), this.rowDisposers);
@@ -122,7 +122,7 @@ export class LobbyClubListController {
     private loadAvatar(node: Node | null, playerId: number, url: string): void {
         if (!node || playerId <= 0) return;
         const epoch = this.avatarEpoch;
-        void PlayerAvatarService.frame(playerId, url).then((frame) => {
+        void UserAvatarService.frame(playerId, url).then((frame) => {
             if (this.disposed || epoch !== this.avatarEpoch || !node.isValid) return;
             const sprite = node.getComponent(Sprite);
             if (sprite) sprite.spriteFrame = frame;

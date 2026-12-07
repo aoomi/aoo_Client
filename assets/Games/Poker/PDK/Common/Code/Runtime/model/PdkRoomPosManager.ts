@@ -1,7 +1,7 @@
 // @ts-nocheck
 // Generated from Creator 2.4.8 by tools/migrate-pdk-models.mjs.
 // Legacy method bodies are preserved; only the BaseClass container is replaced.
-import { requirePdkPlayerCount } from '../Room/PdkSeatPresenter';
+import { requirePdkUserCount } from '../Room/PdkSeatPresenter';
 export type PdkAppContext = Record<string, any>;
 
 export class PdkRoomPosManager {
@@ -52,10 +52,10 @@ export class PdkRoomPosManager {
 		this.posCount = -1;
 		let heroImageUrlDict = {};
 		let heroID = this.app[this.app.subGameName+"_HeroManager"]().GetHeroID();
-		const declaredPlayerCount = roomPosInfoList.find((entry) => entry?.playerCount || entry?.seatLimit)?.playerCount
+		const declaredUserCount = roomPosInfoList.find((entry) => entry?.playerCount || entry?.seatLimit)?.playerCount
 			?? roomPosInfoList.find((entry) => entry?.seatLimit)?.seatLimit
 			?? roomPosInfoList.length;
-		this.posCount = requirePdkPlayerCount(Number(declaredPlayerCount));
+		this.posCount = requirePdkUserCount(Number(declaredUserCount));
 
 		for(let index=0; index<roomPosInfoList.length; index++){
 			let roomPosInfo = roomPosInfoList[index];
@@ -83,7 +83,7 @@ export class PdkRoomPosManager {
 		this.Log("OnInitRoomPosData:", this.dataInfo)
 	}
 	//获取房间有几个玩家
-    public GetRoomPlayerCount(){
+    public GetRoomUserCount(){
         return this.posCount;
     }
     public UpdateOwnerID(ownerID){
@@ -181,22 +181,22 @@ export class PdkRoomPosManager {
 	//-------------------------获取接口---------------------
 	//获取客户端玩家准备状态
 	//设置玩家离线状态
-	public SetPlayerOfflineState(pos, isLostConnect, isShowLeave){
+	public SetUserOfflineState(pos, isLostConnect, isShowLeave){
 		if(!this.dataInfo.hasOwnProperty(pos)){
-			this.ErrLog("SetPlayerOfflineState not find:%s", pos);
+			this.ErrLog("SetUserOfflineState not find:%s", pos);
 			return
 		}
 		this.dataInfo[pos]["isLostConnect"] = isLostConnect;
 		this.dataInfo[pos]["isShowLeave"] = isShowLeave;
     }
 	//获取房间所有玩家信息
-	public GetRoomAllPlayerInfo(){
+	public GetRoomAllUserInfo(){
 		return this.dataInfo
 	}
 	//获取房间指定位置玩家信息
-	public GetPlayerInfoByPos(pos){
+	public GetUserInfoByPos(pos){
 		if(!this.dataInfo.hasOwnProperty(pos)){
-			this.ErrLog("GetPlayerInfoByPos(%s) not find", pos);
+			this.ErrLog("GetUserInfoByPos(%s) not find", pos);
 			return
 		}
 		return this.dataInfo[pos];
@@ -212,8 +212,8 @@ export class PdkRoomPosManager {
 	public GetPosCount(){
 		return this.posCount;
 	}
-	public SetAuthoritativePlayerCount(playerCount){
-		this.posCount = requirePdkPlayerCount(playerCount);
+	public SetAuthoritativeUserCount(playerCount){
+		this.posCount = requirePdkUserCount(playerCount);
 	}
 	//服务端位置转客户端位置
 }

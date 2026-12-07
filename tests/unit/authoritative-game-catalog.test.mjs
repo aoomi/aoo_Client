@@ -9,7 +9,7 @@ const [catalog, selector, gateway, screen, club, union] = await Promise.all([
   read('../../assets/Lobby/Code/HallRoomGateway.ts'),
   read('../../assets/Lobby/Code/LobbyScreenController.ts'),
   read('../../assets/Club/Code/Runtime/LegacyClubMainController.ts'),
-  read('../../assets/Club/Code/Runtime/LegacyUnionManagerController.ts'),
+  read('../../assets/Club/Code/Runtime/UnionMgrController.ts'),
 ]);
 test('lobby and club consume the authoritative catalog without retired resource paths', () => {
   const production = [catalog, selector, gateway, screen, club, union].join('\n');

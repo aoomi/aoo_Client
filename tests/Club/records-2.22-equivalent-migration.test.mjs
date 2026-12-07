@@ -6,7 +6,7 @@ const root = new URL('../../', import.meta.url);
 const read = (path) => fs.readFileSync(new URL(path, root), 'utf8');
 
 test('active 2.22 records screens are owned by the Records bundle', () => {
-    for (const name of ['Records', 'ClubStats', 'UserRecord', 'ClubPlayerLog']) {
+    for (const name of ['Records', 'ClubStats', 'UserRecord', 'ClubUserLog']) {
         assert.equal(fs.existsSync(new URL(`assets/Modules/Records/Prefab/${name}.prefab`, root)), true, name);
     }
     const registry = read('assets/Common/Code/Runtime/ui/ModulePrefabRegistry.ts');
@@ -22,9 +22,9 @@ test('ClubStats has no copied XQP script component and uses authoritative data',
     assert.match(controller, /for \(let pageNum = 1; pageNum <= totalPages; pageNum \+= 1\)/);
 });
 
-test('club record statistics button enters ClubPlayerLog with club context', () => {
+test('club record statistics button enters ClubUserLog with club context', () => {
     const controller = read('assets/Modules/Records/Code/ReplayController.ts');
     assert.match(controller, /click\(form\.node, 'Btn_Stats'/);
-    assert.match(controller, /forms\.show\(\s*'ui\/club\/ClubPlayerLog', this\.historyClubId, this\.historyUnionId/);
+    assert.match(controller, /forms\.show\(\s*'ui\/club\/ClubUserLog', this\.historyClubId, this\.historyUnionId/);
     assert.doesNotMatch(controller, /Btn_Stats'[\s\S]{0,180}forms\.show\('UIClubStats'/);
 });

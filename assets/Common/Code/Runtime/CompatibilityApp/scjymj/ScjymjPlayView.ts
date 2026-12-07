@@ -75,7 +75,7 @@ export class ScjymjPlayView extends Component {
         this.syncElapsed += deltaTime;
         if (this.syncElapsed < 0.5) return;
         this.syncElapsed = 0;
-        const setPos = this.runtime.getRoom().GetClientPlayerSetPos();
+        const setPos = this.runtime.getRoom().GetClientUserSetPos();
         const cards = [...(setPos?.GetSetPosProperty('shouCard') ?? [])] as number[];
         const handCard = Number(setPos?.GetSetPosProperty('handCard') ?? 0);
         if (handCard > 0) cards.push(handCard);
@@ -104,7 +104,7 @@ export class ScjymjPlayView extends Component {
     }
 
     public renderHand(): void {
-        const setPos = this.runtime?.getRoom().GetClientPlayerSetPos();
+        const setPos = this.runtime?.getRoom().GetClientUserSetPos();
         const cards = [...(setPos?.GetSetPosProperty('shouCard') ?? [])] as number[];
         const handCard = Number(setPos?.GetSetPosProperty('handCard') ?? 0);
         if (handCard > 0) cards.push(handCard);

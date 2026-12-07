@@ -38,9 +38,9 @@ test('authoritative replay keeps the selected round terminal cards visible', () 
     assert.match(replay, /phase: 'PLAYING'/);
     assert.match(replay, /scheduleStep\(1200\)/);
     assert.doesNotMatch(replay, /setInterval/);
-    assert.match(replay, /Players\/Seat_\$\{ui\}\/Card\/Out_Card/);
-    assert.match(replay, /Players\/Seat_0\/Card\/Hand_Cards/);
-    assert.doesNotMatch(replay, /Players\/Sp_Seat_/);
+    assert.match(replay, /Users\/Seat_\$\{ui\}\/Card\/Out_Card/);
+    assert.match(replay, /Users\/Seat_0\/Card\/Hand_Cards/);
+    assert.doesNotMatch(replay, /Users\/Sp_Seat_/);
     assert.match(replay, /createSeatEntries\(seatEntries\.length, clientSeat\)/);
     assert.match(replay, /changeRound\(-1\)/);
     assert.match(replay, /changeRound\(1\)/);
@@ -51,7 +51,7 @@ test('authoritative replay keeps the selected round terminal cards visible', () 
     assert.match(replay, /renderTableCards\(snapshot, layout/);
     assert.match(replay, /PdkAnimationResolver/);
     assert.match(replay, /renderTurnCountdown\(snapshot, layout/);
-    assert.match(replay, /Players\/Seat_\$\{slot\}\/Clock\/Num/);
+    assert.match(replay, /Users\/Seat_\$\{slot\}\/Clock\/Num/);
     assert.match(replay, /addPlayCount\(hand, index\)/);
     assert.match(replay, /PlayCount_\$\{playIndex\}/);
     assert.match(replay, /clearExcept\(parent, \['Count'\]\)/);
@@ -163,7 +163,7 @@ test('record date navigation and big-winner summary use their unique prefab path
     const history = read('Modules/Records/Code/ReplayController.ts');
     const recordsPrefab = read('Modules/Records/Prefab/Records.prefab');
     assert.match(history, /DateFilter\/Page\/Date/);
-    assert.match(history, /DateFilter\/Lb_Players', `大赢家次数:\$\{bigWinnerCount\}`/);
+    assert.match(history, /DateFilter\/Lb_Users', `大赢家次数:\$\{bigWinnerCount\}`/);
     assert.match(history, /readonly bigWinnerCount\?: number/);
     assert.doesNotMatch(recordsPrefab, /大赢家次数:1245/);
     assert.match(recordsPrefab, /大赢家次数:0/);
