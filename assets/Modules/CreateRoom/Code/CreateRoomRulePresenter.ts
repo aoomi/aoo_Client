@@ -197,7 +197,7 @@ export class CreateRoomRulePresenter {
             const index = current.findIndex(value => String(value) === String(optionValue));
             if (index >= 0) current.splice(index, 1); else current.push(optionValue); this.values.set(field.key, current);
         } else this.values.set(field.key, optionValue);
-        this.reconcileDependencies();
+        this.reconcileDependencies(field.key);
         this.render();
     }
     private defaultValue(field: HallRoomRuleField): unknown {
@@ -238,7 +238,21 @@ export class CreateRoomRulePresenter {
         this.reconcileDependencies();
     }
     /** 成都三人局固定使用 48 张标准牌组；“去掉3、4”只适用于两人局。 */
-    private reconcileDependencies(): void {
+    private reconcileDependencies(changedKey?: string): void {
+        const referenceGame = this.fields.find(field => field.referenceGameId !== undefined)?.referenceGameId;
+        if (Number(referenceGame) === 2001) {
+            const cut = this.values.get('cutPoker');
+            if (Number(this.values.get('playerCount')) === 3 && Array.isArray(cut) && cut.includes(true)) {
+                if (changedKey === 'cutPoker') this.values.set('playerCount', 2);
+                else this.values.set('cutPoker', []);
+            }
+            return;
+        }
+        if (Number(referenceGame) === 1001) {
+            if (Number(this.values.get('suitCount')) === 1 && Number(this.values.get('cardsPerPlayer')) === 13
+                    && Number(this.values.get('playerNum')) > 2) this.values.set('playerNum', 2);
+            return;
+        }
         if (Number(this.values.get('playerCount')) !== 3) return;
         const playRule = this.values.get('playRule');
         if (!Array.isArray(playRule)) return;

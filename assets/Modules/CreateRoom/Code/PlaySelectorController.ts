@@ -199,7 +199,7 @@ export class PlaySelectorController {
                 schemaHash: String(configuration.ui?.roomRuleSourceHash ?? ''),
             });
             if (!publishedFields.length) throw new Error('该玩法尚未发布创建房间规则');
-            const fields = createRoomRuleFields(game.gameCode, publishedFields);
+            const fields = createRoomRuleFields(game.gameCode, publishedFields, configuration.ui?.configurationSource);
             const schemaHash = String(configuration.ui?.roomRuleSourceHash ?? '');
             this.activeSchemaHash = schemaHash;
             this.activeConfiguration = configuration;
@@ -243,10 +243,11 @@ export class PlaySelectorController {
             if (this.disposed || selectionGeneration !== this.selectionGeneration
                 || Number(this.selectedGame?.gameId) !== Number(game.gameId)) return;
             const publishedFields = Array.isArray(configuration.ui?.fields) ? configuration.ui.fields : [];
-            const fields = publishedFields.length ? createRoomRuleFields(game.gameCode, publishedFields) : [];
+            const fields = publishedFields.length ? createRoomRuleFields(game.gameCode, publishedFields, configuration.ui?.configurationSource) : [];
             const schemaHash = String(configuration.ui?.roomRuleSourceHash ?? '');
             if (fields.length && schemaHash && schemaHash !== this.activeSchemaHash) {
                 this.activeSchemaHash = schemaHash;
+                this.activeConfiguration = configuration;
                 this.preferenceIdentity = { accountId: this.accountId, gameId: Number(game.gameId),
                     playVersion: game.playVersion, schemaHash };
                 const savedRules = this.preferences.load(this.preferenceIdentity);
@@ -281,14 +282,14 @@ export class PlaySelectorController {
         }
         // 场景交接会销毁大厅 Presenter；成功记忆必须使用发请求前冻结的同一份规则，
         // 不能在 onCreated 返回后读取已清理的 UI 状态。
-        if (!this.isValidBaseScore(this.baseScore)) {
+        if (!this.isXmlConfiguration() && !this.isValidBaseScore(this.baseScore)) {
             this.showCreateFeedback('房间底分必须是正数，最多保留两位小数');
             return;
         }
-        const draftRules = { ...this.presenter.snapshot(), baseScore: this.baseScore };
+        const draftRules = this.roomDraftRules();
         let submittedRules: Record<string, unknown>;
         try {
-            submittedRules = normalizeCreateRoomRules(selectedGame.gameCode, draftRules);
+            submittedRules = normalizeCreateRoomRules(selectedGame.gameCode, draftRules, this.activeConfiguration?.ui?.configurationSource);
         } catch (error: unknown) {
             this.showCreateFeedback(error instanceof Error ? error.message : '房间结束条件无效');
             return;
@@ -519,7 +520,8 @@ export class PlaySelectorController {
         let rules: Record<string, unknown>;
         try {
             rules = normalizeCreateRoomRules(this.selectedGame.gameCode,
-                { ...this.presenter.snapshot(), baseScore: this.baseScore });
+                this.roomDraftRules(),
+                this.activeConfiguration?.ui?.configurationSource);
         } catch (error: unknown) {
             this.message(error instanceof Error ? error.message : '房间结束条件无效');
             return;
@@ -790,9 +792,19 @@ export class PlaySelectorController {
     }
 
     private renderBaseScore(): void {
+        const legacyBaseScore = this.form?.find('Create/Btn/Ante');
+        if (legacyBaseScore) legacyBaseScore.active = !this.isXmlConfiguration();
+        if (this.isXmlConfiguration()) return;
         const label = this.form?.find(BASE_SCORE_LABEL_PATH)?.getComponent(Label);
         if (!label) throw new Error(`创建房间预制体节点缺失: ${BASE_SCORE_LABEL_PATH}`);
         label.string = String(this.baseScore);
+    }
+    private isXmlConfiguration(): boolean {
+        return this.activeConfiguration?.ui?.configurationSource === 'NEWSERVER_XML';
+    }
+    private roomDraftRules(): Record<string, unknown> {
+        const values = this.presenter?.snapshot() ?? {};
+        return this.isXmlConfiguration() ? { ...values } : { ...values, baseScore: this.baseScore };
     }
 
     private readBaseScore(savedRules: Record<string, unknown> | null): number {

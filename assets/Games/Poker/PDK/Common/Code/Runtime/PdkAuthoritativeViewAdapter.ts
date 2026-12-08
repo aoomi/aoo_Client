@@ -171,7 +171,7 @@ export function projectPdkOperationClock(deadline: Record<string, unknown>, serv
 }
 
 /** Projects the authoritative V2 room view into the migrated 2.4.8 model shape. */
-export function projectPdkAuthoritativeView(packet: unknown, localUserId: number): {
+export function projectPdkAuthoritativeView(packet: unknown, localPlayerId: number): {
     view: PdkAuthoritativeRoomView;
     snapshot: Record<string, unknown>;
 } {
@@ -201,6 +201,7 @@ export function projectPdkAuthoritativeView(packet: unknown, localUserId: number
     const currentSeat = integer(source.currentSeat) ? source.currentSeat : -1;
     const seats = record(source.seats);
     const ruleOptions = record(source.ruleOptions);
+    const scoreScale = source.scoreScale === 100 ? 100 : 1;
     if (typeof ruleOptions.mustBeatWhenPossible !== 'boolean') {
         throw new Error('CommonPdk 权威不出规则缺失');
     }
@@ -236,11 +237,11 @@ export function projectPdkAuthoritativeView(packet: unknown, localUserId: number
             trusteeship: Boolean(seat.hosting),
             cards,
             cardCount: integer(seat.cardCount) ? seat.cardCount : cards.length,
-            totalScore: typeof seat.totalScore === 'number' ? seat.totalScore : 0,
-            isSelf: playerId === localUserId,
+            totalScore: typeof seat.totalScore === 'number' ? seat.totalScore / scoreScale : 0,
+            isSelf: playerId === localPlayerId,
         });
-        pointList.push(typeof seat.roundScore === 'number' ? seat.roundScore : 0);
-        totalPointList.push(typeof seat.totalScore === 'number' ? seat.totalScore : 0);
+        pointList.push(typeof seat.roundScore === 'number' ? seat.roundScore / scoreScale : 0);
+        totalPointList.push(typeof seat.totalScore === 'number' ? seat.totalScore / scoreScale : 0);
         surplusCardList.push(cardValues(seat.remainingCards ?? cards));
         playedCardList.push(cardValues(seat.playedCards));
         specialHandList.push(Array.isArray(seat.initialPatterns)
@@ -249,7 +250,7 @@ export function projectPdkAuthoritativeView(packet: unknown, localUserId: number
             pos,
             playerId,
             pid: playerId,
-            point: typeof seat.totalScore === 'number' ? seat.totalScore : 0,
+            point: typeof seat.totalScore === 'number' ? seat.totalScore / scoreScale : 0,
             winCount: integer(seat.winCount) ? seat.winCount : 0,
             loseCount: integer(seat.loseCount) ? seat.loseCount : 0,
         });

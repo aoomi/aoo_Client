@@ -4,6 +4,12 @@ export interface PdkRuleField { readonly key: string; readonly label?: string; r
 /** Formats only published, player-visible selections, in the create-room schema order. */
 export function formatPdkRuleSummary(snapshot: unknown, schema: unknown): string {
     const values = record(snapshot);
+    const reference = record(values.chengduReferenceRules);
+    if (reference.source === 'NEWSERVER_CHENGDU_V1' && Number(reference.gameId) === 2001
+            && Array.isArray(values.referenceRuleSummary)) {
+        const labels = values.referenceRuleSummary.filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
+        if (labels.length) return labels.join(' ');
+    }
     const fields = Array.isArray(schema) ? schema.filter(isField)
         .filter((field) => field.visible !== false && !field.disabled)
         .sort((left, right) => Number(left.order ?? 0) - Number(right.order ?? 0)) : [];

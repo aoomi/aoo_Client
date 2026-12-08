@@ -27,12 +27,19 @@ export interface Chengdu1001GangCandidate {
 }
 
 export interface Chengdu1001RoomSnapshot {
+    readonly scoreScale?: number;
     readonly roomId: number;
     readonly gameId: number;
     readonly gameCode: string;
     readonly phase: 'LOBBY' | 'PLAYING' | 'SETTLED';
     readonly stateVersion: number;
     readonly lastDiscard?: number;
+    readonly lastDiscardSeat?: number;
+    readonly wallRemaining?: number;
+    readonly lastDrawnTile?: number;
+    readonly winningOrder?: readonly number[];
+    readonly discardedTiles?: Readonly<Record<string, readonly number[]>>;
+    readonly melds?: Readonly<Record<string, readonly { readonly operation: string; readonly tiles: readonly number[]; readonly sourceSeat: number }[]>>;
     readonly currentSeatHasDrawn?: boolean;
     readonly legalActions?: readonly string[];
     readonly gangCandidates: readonly Chengdu1001GangCandidate[];
@@ -120,28 +127,61 @@ export class Chengdu1001RoomView {
     }
 
     private renderSeats(snapshot: Chengdu1001RoomSnapshot): void {
-        for (let seat = 0; seat < 4; seat += 1) {
-            const player = this.requireNode(this.requireTable(), this.seatPath(seat));
+        for (let physical = 0; physical < 4; physical += 1) {
+            const player = this.requireNode(this.requireTable(), this.seatPath(physical));
+            const seat = this.authoritySeat(snapshot, physical);
             const data = snapshot.seats[String(seat)];
+            const revealed = snapshot.finished || snapshot.winners.includes(seat);
             this.requireNode(player, 'PutCard').active = Boolean(data);
             this.requireNode(player, 'PileCard').active = Boolean(data);
             const cover = this.requireNode(player, 'HandCardCover');
-            cover.active = Boolean(data && seat !== this.localSeat);
+            cover.active = Boolean(data && seat !== this.localSeat && !revealed);
             for (const child of cover.children) {
                 const index = Number(child.name);
                 child.active = Boolean(data && Number.isSafeInteger(index) && index < data.cardCount);
             }
             const out = this.requireNode(player, 'OutCard');
             const lastDiscard = Number(snapshot.lastDiscard);
-            out.active = Boolean(data && seat === snapshot.currentSeat
+            out.active = Boolean(data && seat === (snapshot.lastDiscardSeat ?? snapshot.currentSeat)
                 && Number.isSafeInteger(lastDiscard) && lastDiscard > 0);
             if (out.active && Number.isSafeInteger(lastDiscard) && lastDiscard > 0) this.setTile(out, lastDiscard);
+            if (seat !== this.localSeat) {
+                const openHand = this.requireNode(player, 'HandCard');openHand.active = Boolean(data && revealed);
+                for (const child of openHand.children) child.active = false;
+                if (data && revealed) [...data.cards].sort((a, b) => a - b).forEach((tile, index) => {
+                    const child = this.requireNode(openHand, index === 13 ? 'Touch' : String(index));
+                    child.active = tile > 0;if (tile > 0) this.setTile(child, tile);
+                });
+            }
+            const discards = snapshot.discardedTiles?.[String(seat)] ?? [];
+            for (const child of this.requireNode(player, 'PileCard').children) {
+                const index = Number(child.name);child.active = Number.isSafeInteger(index) && index < discards.length;
+                if (child.active) this.setTile(child, discards[index]);
+            }
+            const melds = snapshot.melds?.[String(seat)] ?? [];
+            for (const group of this.requireNode(player, 'PutCard').children) {
+                const meld = melds[Number(group.name)];group.active = Boolean(meld);
+                if (!meld) continue;
+                for (const tileNode of group.children) {
+                    if (tileNode.name === 'paibei') { tileNode.active = meld.tiles.every(tile => tile === 0);continue; }
+                    const tile = meld.tiles[Number(tileNode.name)];tileNode.active = typeof tile === 'number' && tile > 0;
+                    if (tileNode.active) this.setTile(tileNode, tile);
+                }
+            }
         }
         const direction = this.requireNode(this.requireTable(), 'Direction');
-        for (let seat = 0; seat < 4; seat += 1) this.requireNode(direction, String(seat)).active = seat === snapshot.currentSeat;
+        for (let seat = 0; seat < 4; seat += 1) this.requireNode(direction, String(seat)).active = this.authoritySeat(snapshot, seat) === snapshot.currentSeat;
         this.requireLabel(this.requireTable(), 'Direction/Time').string = `${snapshot.phase} · v${snapshot.stateVersion}`;
         const visibleCards = Object.values(snapshot.seats).reduce((sum, seat) => sum + seat.cardCount, 0);
-        this.requireLabel(this.requireTable(), 'ResidueCard/Num').string = String(Math.max(0, 108 - visibleCards));
+        this.requireLabel(this.requireTable(), 'ResidueCard/Num').string = String(snapshot.wallRemaining ?? Math.max(0, 108 - visibleCards));
+    }
+    private authoritySeat(snapshot: Chengdu1001RoomSnapshot, physical: number): number {
+        const configured = Number(snapshot.createRules?.playerNum);
+        const count = [2, 3, 4].includes(configured) ? configured
+            : Math.max(2, ...Object.keys(snapshot.seats).map(seat => Number(seat) + 1));
+        const positions = count === 2 ? [0, 2] : count === 3 ? [0, 1, 3] : [0, 1, 2, 3];
+        const offset = positions.indexOf(physical);if (offset < 0) return -1;
+        return (Math.max(0, this.localSeat) + offset) % count;
     }
 
     private renderHand(snapshot: Chengdu1001RoomSnapshot): void {
@@ -155,8 +195,19 @@ export class Chengdu1001RoomView {
         touchArea.active = Boolean(own?.cards.length);
         cover.active = Boolean(own && own.cards.length === 0 && own.cardCount > 0);
         for (const child of hand.children) child.active = false;
-        (own?.cards ?? []).forEach((tile, index) => {
-            const card = this.requireNode(hand, index === 13 ? 'Touch' : String(index));
+        const cards = (own?.cards ?? []).map((tile, index) => ({ tile, index }));
+        const drawnIndex = snapshot.currentSeat === this.localSeat && Number(snapshot.lastDrawnTile) > 0
+            ? cards.map(card => card.tile).lastIndexOf(Number(snapshot.lastDrawnTile)) : -1;
+        cards.sort((left, right) => (left.index === drawnIndex ? 1 : 0) - (right.index === drawnIndex ? 1 : 0)
+            || left.tile - right.tile || left.index - right.index);
+        cards.forEach(({ tile, index }, displayIndex) => {
+            const drawn = index === drawnIndex || displayIndex === 13;
+            const card = this.requireNode(hand, drawn ? 'Touch' : String(displayIndex));
+            if (drawn) {
+                const first = this.requireNode(hand, '0'), second = this.requireNode(hand, '1');
+                card.setPosition(first.position.x + (second.position.x - first.position.x) * displayIndex + 12,
+                    card.position.y, card.position.z);
+            }
             const selected = this.selectedTiles.has(index);
             card.active = true;
             // The authority uses -1 for a concealed/undisclosed tile in a

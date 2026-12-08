@@ -446,6 +446,8 @@ export class Chengdu1001RuntimeEntry implements GameRuntimeEntry {
         // follows the same path first; only its subsequent snapshot may pass the
         // all-ready gate and issue the start command.
         if (!readySeats.has(localSeat)) {
+            // Reference type54=0 is manual ready; the CommonRoom ready button owns this action.
+            if (snapshot.createRules?.chengduReferenceRules && snapshot.createRules.autoReady !== true) return;
             this.autoStartPending = true;
             try { await this.run('ready'); }
             catch (error: unknown) {
@@ -499,7 +501,7 @@ export class Chengdu1001RuntimeEntry implements GameRuntimeEntry {
                 occupied: true,
                 playerId,
                 displayName,
-                score: Number.isFinite(rawScore) ? rawScore : 0,
+                score: Number.isFinite(rawScore) ? rawScore / (snapshot.scoreScale === 100 ? 100 : 1) : 0,
                 ...(avatarUrl ? { avatarUrl } : {}),
             });
         });
@@ -518,8 +520,10 @@ export class Chengdu1001RuntimeEntry implements GameRuntimeEntry {
         }
         const nextVisible = !this.roomRuleVisible;
         if (nextVisible) {
-            const description = Object.entries(rules).map(([key, value]) =>
-                `${key}: ${typeof value === 'object' ? JSON.stringify(value) : String(value)}`).join('\n');
+            const description = Array.isArray(rules.referenceRuleSummary)
+                ? rules.referenceRuleSummary.map(String).join('\n')
+                : Object.entries(rules).map(([key, value]) =>
+                    `${key}: ${typeof value === 'object' ? JSON.stringify(value) : String(value)}`).join('\n');
             view.setLabel('RulePanel/Label', description);
         }
         view.setVisible('RulePanel', nextVisible);
@@ -562,7 +566,7 @@ export class Chengdu1001RuntimeEntry implements GameRuntimeEntry {
             settledAtText: '--', ruleText: '成都麻将 · 服务器权威结算',
             players: Object.values(snapshot.seats).map(seat => ({
                 playerId: String(seat.playerId), displayName: `玩家 ${seat.playerId}`,
-                scoreDelta: Number(delta[String(seat.playerId)] ?? 0), detailLines: [],
+                scoreDelta: Number(delta[String(seat.playerId)] ?? 0) / (snapshot.scoreScale === 100 ? 100 : 1), detailLines: [],
             })),
         };
     }
@@ -570,7 +574,7 @@ export class Chengdu1001RuntimeEntry implements GameRuntimeEntry {
     private bigSettlementData(snapshot: Chengdu1001RoomSnapshot): Chengdu1001BigSettlementData {
         const players = Object.values(snapshot.seats).map(seat => ({
             playerId: String(seat.playerId), displayName: `玩家 ${seat.playerId}`,
-            totalScore: Number(snapshot.totalScore[String(seat.playerId)] ?? 0),
+            totalScore: Number(snapshot.totalScore[String(seat.playerId)] ?? 0) / (snapshot.scoreScale === 100 ? 100 : 1),
         }));
         const winner = players.reduce<(typeof players)[number] | undefined>((best, player) =>
             !best || player.totalScore > best.totalScore ? player : best, undefined);

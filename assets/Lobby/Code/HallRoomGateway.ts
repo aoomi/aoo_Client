@@ -22,6 +22,7 @@ export interface HallRoomConfiguration {
     gameId: number; classificationRegionCode: string; playVersion: string;
     releaseId: number; indexGeneration: number;
     rules: Record<string, unknown>; ui: {
+        configurationSource?: 'NEWSERVER_XML';
         fields?: HallRoomRuleField[];
         roomRuleSourceHash?: string;
         smallSettleTemplate?: string;
@@ -91,7 +92,8 @@ const CD299_DURATION_MINUTES = new Set([30, 45, 60]);
  * CD299 的结束条件是一个选择，而不是两个可同时存在的规则字段。发布仍保持
  * fail-closed 时，由共享建房页把旧的固定维度字段投影成同一个六选一控件。
  */
-export function createRoomRuleFields(gameCode: string, fields: readonly HallRoomRuleField[]): HallRoomRuleField[] {
+export function createRoomRuleFields(gameCode: string, fields: readonly HallRoomRuleField[], configurationSource?: string): HallRoomRuleField[] {
+    if (configurationSource === 'NEWSERVER_XML') return fields.map(field => ({ ...field }));
     if (gameCode.trim().toLowerCase() !== 'chengdu2999') return fields.map(field => ({ ...field }));
     const endKeys = new Set([CD299_ROOM_END_SELECTION_KEY, 'roundCount', 'roomDurationMinutes']);
     const retained = fields.filter(field => !endKeys.has(field.key)).map(field => ({ ...field }));
@@ -120,8 +122,9 @@ export function createRoomRuleFields(gameCode: string, fields: readonly HallRoom
 }
 
 /** Convert the one CD299 selection into exactly one canonical request dimension. */
-export function normalizeCreateRoomRules(gameCode: string, rules: Record<string, unknown>): Record<string, unknown> {
+export function normalizeCreateRoomRules(gameCode: string, rules: Record<string, unknown>, configurationSource?: string): Record<string, unknown> {
     const normalized = { ...rules };
+    if (configurationSource === 'NEWSERVER_XML') return normalized;
     if (gameCode.trim().toLowerCase() !== 'chengdu2999') return normalized;
 
     const selected = normalized[CD299_ROOM_END_SELECTION_KEY];
@@ -177,7 +180,7 @@ export class HallRoomGateway implements RoomLifecycleGateway {
         if (this.pending) return this.pending;
         let normalizedRules: Record<string, unknown>;
         try {
-            normalizedRules = normalizeCreateRoomRules(gameCode, rules);
+            normalizedRules = normalizeCreateRoomRules(gameCode, rules, configurationRevision?.ui.configurationSource);
         } catch (error: unknown) {
             return Promise.reject(error);
         }
