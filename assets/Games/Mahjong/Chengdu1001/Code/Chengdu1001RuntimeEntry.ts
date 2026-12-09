@@ -355,6 +355,25 @@ export class Chengdu1001RuntimeEntry implements GameRuntimeEntry {
         const projection = value as Record<string, unknown>;
         const current = this.snapshot;
         const merged: Record<string, unknown> = { ...current, ...projection };
+        if (projection.seats && typeof projection.seats === 'object') {
+            const seats: Record<string, unknown> = {};
+            for (const [seatId, raw] of Object.entries(projection.seats)) {
+                if (!raw || typeof raw !== 'object') continue;
+                const incoming = raw as Record<string, unknown>;
+                const previous = current.seats[seatId];
+                const samePlayer = previous && String(previous.playerId) === String(incoming.playerId);
+                // Membership/ready pushes may contain only public profiles.
+                // Preserve private cards only while this exact player owns the seat.
+                const cards = Array.isArray(incoming.cards) ? incoming.cards : samePlayer ? previous.cards : [];
+                seats[seatId] = { ...(samePlayer ? previous : {}), ...incoming, cards,
+                    cardCount: Number.isSafeInteger(incoming.cardCount) ? incoming.cardCount
+                        : samePlayer ? previous.cardCount : cards.length };
+            }
+            merged.seats = seats;
+        }
+        if (projection.phase !== undefined && !['LOBBY', 'PLAYING', 'SETTLED'].includes(String(projection.phase))) {
+            merged.phase = current.phase;
+        }
         // CommonRoom owns only the public seat projection.  It must never be
         // allowed to erase gameplay fields that are intentionally private or
         // absent from a public broadcast.
@@ -369,6 +388,7 @@ export class Chengdu1001RuntimeEntry implements GameRuntimeEntry {
 
     private async applySnapshot(snapshot: Chengdu1001RoomSnapshot): Promise<void> {
         if (!this.view) return;
+        if (this.snapshot && snapshot.stateVersion < this.snapshot.stateVersion) return;
         this.snapshot = snapshot;
         const localSeat = this.findLocalSeat(snapshot);
         if (localSeat < 0) console.error('[chengdu1001] local-seat-unresolved', {
@@ -385,7 +405,7 @@ export class Chengdu1001RuntimeEntry implements GameRuntimeEntry {
         const roundSettlement = snapshot.roundScored ? this.smallSettlementData(snapshot) : null;
         if (roundSettlement) {
             this.recordCommonRoomHistory({
-                identity: `${roundSettlement.roomId}:${roundSettlement.currentRound}:${roundSettlement.stateVersion}`,
+                identity: `${roundSettlement.roomId}:${roundSettlement.currentRound}`,
                 payload: roundSettlement,
             });
         }
@@ -560,12 +580,15 @@ export class Chengdu1001RuntimeEntry implements GameRuntimeEntry {
 
     private smallSettlementData(snapshot: Chengdu1001RoomSnapshot): Chengdu1001RoundSettlementData {
         const delta = snapshot.roundScoreDelta ?? {};
+        const summary = snapshot.createRules?.referenceRuleSummary;
         return {
             roomId: String(snapshot.roomId), stateVersion: snapshot.stateVersion,
             currentRound: snapshot.roundNo, totalRounds: snapshot.totalRounds,
-            settledAtText: '--', ruleText: '成都麻将 · 服务器权威结算',
+            settledAtText: '--', ruleText: Array.isArray(summary) ? summary.map(String).join(' · ') : '成都麻将',
+            canContinue: !snapshot.roomFinished && !snapshot.continueSeats.includes(this.findLocalSeat(snapshot)),
             players: Object.values(snapshot.seats).map(seat => ({
-                playerId: String(seat.playerId), displayName: `玩家 ${seat.playerId}`,
+                playerId: String(seat.playerId), displayName: seat.displayName?.trim() || `玩家 ${seat.playerId}`,
+                avatarUrl: seat.avatarUrl,
                 scoreDelta: Number(delta[String(seat.playerId)] ?? 0) / (snapshot.scoreScale === 100 ? 100 : 1), detailLines: [],
             })),
         };
@@ -573,7 +596,8 @@ export class Chengdu1001RuntimeEntry implements GameRuntimeEntry {
 
     private bigSettlementData(snapshot: Chengdu1001RoomSnapshot): Chengdu1001BigSettlementData {
         const players = Object.values(snapshot.seats).map(seat => ({
-            playerId: String(seat.playerId), displayName: `玩家 ${seat.playerId}`,
+            playerId: String(seat.playerId), displayName: seat.displayName?.trim() || `玩家 ${seat.playerId}`,
+            avatarUrl: seat.avatarUrl,
             totalScore: Number(snapshot.totalScore[String(seat.playerId)] ?? 0) / (snapshot.scoreScale === 100 ? 100 : 1),
         }));
         const winner = players.reduce<(typeof players)[number] | undefined>((best, player) =>

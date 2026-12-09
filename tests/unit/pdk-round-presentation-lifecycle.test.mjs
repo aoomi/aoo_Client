@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { PdkRoundPresentationLifecycle } from '../../assets/Games/Poker/PDK/Common/Code/Runtime/Room/PdkRoundPresentationLifecycle.ts';
+import { loadTypeScript } from '../helpers/load-typescript.mjs';
+const { PdkRoundPresentationLifecycle } = loadTypeScript(new URL(
+  '../../assets/Games/Poker/PDK/Common/Code/Runtime/Room/PdkRoundPresentationLifecycle.ts', import.meta.url));
 
 const round = (roundNo, shuffleSequence) => ({
   roomId: 927550,

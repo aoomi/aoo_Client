@@ -9,6 +9,7 @@ import {
     RenderRoot2D,
     Sprite,
     SpriteAtlas,
+    sp,
     UITransform,
     Widget,
 } from 'cc';
@@ -100,7 +101,14 @@ export class Chengdu1001RoomView {
     }
 
     public render(snapshot: Chengdu1001RoomSnapshot, localUserId: number): void {
-        this.selectedTiles.clear();
+        const previous = this.snapshot;
+        const previousHand = previous?.seats[String(this.localSeat)]?.cards;
+        const nextSeat = this.findLocalSeat(snapshot, localUserId);
+        const nextHand = snapshot.seats[String(nextSeat)]?.cards;
+        if (!previous || nextSeat !== this.localSeat || previous.roundNo !== snapshot.roundNo
+            || previous.openingPhase !== snapshot.openingPhase || !previousHand || !nextHand
+            || previousHand.length !== nextHand.length
+            || previousHand.some((tile, index) => tile !== nextHand[index])) this.selectedTiles.clear();
         this.snapshot = snapshot;
         this.localUserId = localUserId;
         this.localSeat = this.findLocalSeat(snapshot, localUserId);
@@ -139,41 +147,53 @@ export class Chengdu1001RoomView {
             for (const child of cover.children) {
                 const index = Number(child.name);
                 child.active = Boolean(data && Number.isSafeInteger(index) && index < data.cardCount);
+                if (child.active) this.setTile(child, 0, physical === 0 ? '1/down' : `${physical + 1}/hand`);
             }
             const out = this.requireNode(player, 'OutCard');
             const lastDiscard = Number(snapshot.lastDiscard);
             out.active = Boolean(data && seat === (snapshot.lastDiscardSeat ?? snapshot.currentSeat)
                 && Number.isSafeInteger(lastDiscard) && lastDiscard > 0);
-            if (out.active && Number.isSafeInteger(lastDiscard) && lastDiscard > 0) this.setTile(out, lastDiscard);
+            if (out.active && Number.isSafeInteger(lastDiscard) && lastDiscard > 0) this.setTile(out, lastDiscard, this.facePrefix(physical));
             if (seat !== this.localSeat) {
                 const openHand = this.requireNode(player, 'HandCard');openHand.active = Boolean(data && revealed);
                 for (const child of openHand.children) child.active = false;
                 if (data && revealed) [...data.cards].sort((a, b) => a - b).forEach((tile, index) => {
                     const child = this.requireNode(openHand, index === 13 ? 'Touch' : String(index));
-                    child.active = tile > 0;if (tile > 0) this.setTile(child, tile);
+                    child.active = tile > 0;if (tile > 0) this.setTile(child, tile, this.facePrefix(physical));
                 });
             }
             const discards = snapshot.discardedTiles?.[String(seat)] ?? [];
             for (const child of this.requireNode(player, 'PileCard').children) {
                 const index = Number(child.name);child.active = Number.isSafeInteger(index) && index < discards.length;
-                if (child.active) this.setTile(child, discards[index]);
+                if (child.active) this.setTile(child, discards[index], this.facePrefix(physical));
             }
             const melds = snapshot.melds?.[String(seat)] ?? [];
             for (const group of this.requireNode(player, 'PutCard').children) {
                 const meld = melds[Number(group.name)];group.active = Boolean(meld);
                 if (!meld) continue;
                 for (const tileNode of group.children) {
-                    if (tileNode.name === 'paibei') { tileNode.active = meld.tiles.every(tile => tile === 0);continue; }
+                    if (tileNode.name === 'paibei') {
+                        tileNode.active = meld.tiles.every(tile => tile === 0);
+                        if (tileNode.active) for (const back of tileNode.children) {
+                            back.active = Number(back.name) < meld.tiles.length;
+                            if (back.active) this.setTile(back, 0, this.facePrefix(physical));
+                        }
+                        continue;
+                    }
                     const tile = meld.tiles[Number(tileNode.name)];tileNode.active = typeof tile === 'number' && tile > 0;
-                    if (tileNode.active) this.setTile(tileNode, tile);
+                    if (tileNode.active) this.setTile(tileNode, tile, this.facePrefix(physical));
                 }
             }
         }
         const direction = this.requireNode(this.requireTable(), 'Direction');
         for (let seat = 0; seat < 4; seat += 1) this.requireNode(direction, String(seat)).active = this.authoritySeat(snapshot, seat) === snapshot.currentSeat;
-        this.requireLabel(this.requireTable(), 'Direction/Time').string = `${snapshot.phase} · v${snapshot.stateVersion}`;
-        const visibleCards = Object.values(snapshot.seats).reduce((sum, seat) => sum + seat.cardCount, 0);
-        this.requireLabel(this.requireTable(), 'ResidueCard/Num').string = String(snapshot.wallRemaining ?? Math.max(0, 108 - visibleCards));
+        const phaseText = snapshot.phase === 'LOBBY' ? '等待准备'
+            : snapshot.phase === 'SETTLED' ? '本局结束'
+                : snapshot.openingPhase === 'EXCHANGE' ? '请选择换出的三张牌'
+                    : snapshot.openingPhase === 'DINGQUE' ? '请选择定缺花色'
+                        : snapshot.currentSeat === this.localSeat ? '轮到您操作' : '等待其他玩家';
+        this.requireLabel(this.requireTable(), 'Direction/Time').string = phaseText;
+        this.requireLabel(this.requireTable(), 'ResidueCard/Num').string = String(snapshot.wallRemaining ?? '--');
     }
     private authoritySeat(snapshot: Chengdu1001RoomSnapshot, physical: number): number {
         const configured = Number(snapshot.createRules?.playerNum);
@@ -229,24 +249,32 @@ export class Chengdu1001RoomView {
 
     private renderOperationButtons(snapshot: Chengdu1001RoomSnapshot): void {
         const bar = this.requireNode(this.requireTable(), 'OperateBtn');
-        for (const child of bar.children) child.active = false;
+        for (const child of [...bar.children]) {
+            child.active = false;
+            if (child.name.startsWith('ChengduGang_')) { child.removeFromParent(); child.destroy(); }
+        }
         const available = new Set(snapshot.legalActions ?? []);
         const actions: Array<{ name: string; run: () => Promise<void>; candidate?: Chengdu1001GangCandidate }> = [];
         if (this.localSeat >= 0 && snapshot.openingPhase === 'EXCHANGE'
             && !this.hasSubmittedOpening(snapshot, 'exchanges')) {
-            actions.push({ name: 'ExchangeCard', run: () => this.actions.exchange(this.selectedCardValues(snapshot)) });
+            actions.push({ name: 'ExchangeCard', run: () => this.actions.exchange(this.exchangeTiles(snapshot)) });
         } else if (this.localSeat >= 0 && snapshot.openingPhase === 'DINGQUE'
             && !this.hasSubmittedOpening(snapshot, 'missingSuits')) {
             const lack = this.requireNode(bar, 'Lack');
-            const suits: readonly ('WAN' | 'TIAO' | 'TONG')[] = ['WAN', 'TIAO', 'TONG'];
-            suits.forEach((suit, index) => this.bindNativeButton(this.requireNode(lack, String(index)),
-                () => this.actions.dingque(suit)));
+            // Reference prefab slots are tong/tiao/wan; initialise every Spine
+            // explicitly because the saved prefab animation is only a placeholder.
+            const suits = ['TONG', 'TIAO', 'WAN'] as const;
+            const animations = ['tong2', 'tiao2', 'wan2'];
+            suits.forEach((suit, index) => {
+                const node = this.requireNode(lack, String(index));
+                node.getComponent(sp.Skeleton)?.setAnimation(0, animations[index], true);
+                this.bindNativeButton(node, () => this.actions.dingque(suit));
+            });
             lack.active = true;
         } else if (snapshot.phase === 'PLAYING') {
             if (available.has('PENG')) actions.push({ name: 'Peng', run: () => this.actions.peng(this.pairTiles(snapshot, 2)) });
-            if (available.has('GANG') && snapshot.gangCandidates[0]) actions.push({ name: 'Gang',
-                candidate: snapshot.gangCandidates[0],
-                run: () => this.actions.gang(snapshot.gangCandidates[0], snapshot.stateVersion) });
+            if (available.has('GANG')) snapshot.gangCandidates.forEach(candidate => actions.push({ name: 'Gang',
+                candidate, run: () => this.actions.gang(candidate, snapshot.stateVersion) }));
             if (available.has('HU')) {
                 const selfDraw = snapshot.currentSeat === this.localSeat && snapshot.currentSeatHasDrawn;
                 actions.push({ name: selfDraw ? 'ZiMo' : 'Hu', run: this.actions.hu });
@@ -256,8 +284,14 @@ export class Chengdu1001RoomView {
                 actions.push({ name: 'Play', run: () => this.actions.discard(this.selectedCardValues(snapshot)[0]) });
             }
         }
+        let gangIndex = 0;
         actions.forEach(({ name, run, candidate }) => {
-            const node = this.requireNode(bar, name);
+            let node = this.requireNode(bar, name);
+            if (candidate && gangIndex++ > 0) {
+                node = instantiate(node);
+                node.name = `ChengduGang_${candidate.type}_${candidate.mahjongId}`;
+                bar.addChild(node);
+            }
             if (candidate) {
                 const tileNode = node.getChildByName('Mahjong');
                 if (!tileNode) throw new Error('[chengdu1001] MJ_CommonRoom_2D missing OperateBtn/Gang/Mahjong');
@@ -266,6 +300,8 @@ export class Chengdu1001RoomView {
             }
             const buttonNode = this.findButtonTemplate(node) ?? node;
             this.bindNativeButton(buttonNode, run);
+            if (name === 'Play') buttonNode.getComponent(Button)!.interactable = this.selectedCardValues(snapshot).length === 1;
+            if (name === 'ExchangeCard') buttonNode.getComponent(Button)!.interactable = this.selectedCardValues(snapshot).length === 3;
             node.active = true;
         });
         bar.active = bar.children.some(child => child.active);
@@ -285,6 +321,19 @@ export class Chengdu1001RoomView {
     private mountMahjongRoomPrefab(presentationPrefab: Prefab): void {
         const table = instantiate(presentationPrefab);
         this.setLayerRecursively(table);
+        // Authored animation samples are visible in the prefab. They are not
+        // gameplay events; leave them hidden until an authority event owns them.
+        for (const name of ['OutCardHint', 'PengGangHint', 'HuTips', 'ExchangeSpine', 'BaoZi']) {
+            const node = table.getChildByName(name);
+            if (node) node.active = false;
+        }
+        for (let physical = 0; physical < 4; physical += 1) {
+            const seat = table.getChildByPath(this.seatPath(physical));
+            for (const name of ['DanceShow', 'OperationDisplay', 'Spine', 'DAGangSpine', 'LackSpine', 'OperationTipSpine']) {
+                const node = seat?.getChildByName(name);
+                if (node) node.active = false;
+            }
+        }
         const operationBar = table.getChildByName('OperateBtn');
         if (operationBar) {
             operationBar.active = false;
@@ -316,8 +365,28 @@ export class Chengdu1001RoomView {
     }
 
     private toggleTile(index: number): void {
-        if (this.selectedTiles.has(index)) this.selectedTiles.delete(index);
-        else if (this.selectedTiles.size < 3) this.selectedTiles.add(index);
+        const snapshot = this.snapshot;
+        const tile = snapshot?.seats[String(this.localSeat)]?.cards[index];
+        if (!snapshot || typeof tile !== 'number' || !Number.isSafeInteger(tile) || tile <= 0) return;
+        const exchange = snapshot.openingPhase === 'EXCHANGE'
+            && !this.hasSubmittedOpening(snapshot, 'exchanges');
+        if (!exchange && !(snapshot.phase === 'PLAYING' && snapshot.legalActions?.includes('DISCARD'))) return;
+        if (this.selectedTiles.has(index)) { this.selectedTiles.delete(index); return; }
+        if (!exchange) this.selectedTiles.clear();
+        if (this.selectedTiles.size < (exchange ? 3 : 1)) this.selectedTiles.add(index);
+    }
+
+    private exchangeTiles(snapshot: Chengdu1001RoomSnapshot): readonly number[] {
+        const tiles = this.selectedCardValues(snapshot);
+        if (tiles.length !== 3) throw new Error('请选择三张手牌');
+        const reference = snapshot.createRules?.chengduReferenceRules as {
+            valuesByType?: Readonly<Record<string, { array?: readonly number[] }>>;
+        } | undefined;
+        const sameSuit = reference?.valuesByType?.['3']?.array?.[1] !== 1;
+        if (sameSuit && new Set(tiles.map(tile => Math.floor(tile / 10))).size !== 1) {
+            throw new Error('换三张必须选择相同花色');
+        }
+        return tiles;
     }
 
     private selectedCardValues(snapshot: Chengdu1001RoomSnapshot): readonly number[] {
@@ -370,14 +439,19 @@ export class Chengdu1001RoomView {
         node.on(Button.EventType.CLICK, () => this.run(action), this);
     }
 
-    private setTile(node: Node, tile: number): void {
+    private facePrefix(physical: number): string {
+        return physical === 1 ? '2/out' : physical === 3 ? '4/out' : '1/down';
+    }
+
+    private setTile(node: Node, tile: number, prefix = '1/hand'): void {
         const sprite = node.getComponent(Sprite);
         const icon = node.getChildByName('Icon')?.getComponent(Sprite);
         const target = sprite ?? icon;
         if (!target) throw new Error(`[chengdu1001] ${node.name} missing native tile Sprite`);
-        const frame = this.tileAtlas.getSpriteFrame(`1/hand/${tile}`);
-        if (!frame) throw new Error(`[chengdu1001] tile atlas missing 1/hand/${tile}`);
+        const frame = this.tileAtlas.getSpriteFrame(`${prefix}/${tile}`);
+        if (!frame) throw new Error(`[chengdu1001] tile atlas missing ${prefix}/${tile}`);
         target.spriteFrame = frame;
+        if (sprite && icon) icon.node.active = false;
     }
 
     private validateNativeTree(): void {

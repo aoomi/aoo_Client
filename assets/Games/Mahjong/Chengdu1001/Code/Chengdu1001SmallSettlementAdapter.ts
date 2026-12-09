@@ -19,6 +19,7 @@ export interface Chengdu1001RoundSettlementData {
     readonly totalRounds: number;
     readonly settledAtText: string;
     readonly ruleText: string;
+    readonly canContinue?: boolean;
     readonly players: readonly Chengdu1001RoundSettlementUser[];
 }
 
@@ -65,6 +66,8 @@ export class Chengdu1001SmallSettlementAdapter {
         this.setLabel('Small/Top/RoomID', `房号:${data.roomId}`);
         this.setLabel('Small/Bottom/PageTurning/Num', `${data.currentRound}/${data.totalRounds}`);
         this.setLabel('Small/Bottom/Rule/Label', data.ruleText);
+        const continueButton = this.node('Small/Bottom/Btns/Goon').getComponent(Button);
+        if (continueButton) continueButton.interactable = data.canContinue !== false;
         await this.renderUsers(data.players);
 
     }

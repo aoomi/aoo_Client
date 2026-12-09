@@ -128,9 +128,13 @@ for (const { file } of serializedFiles.filter(item => item.file.endsWith('.prefa
 const prefabEdges = new Map();
 for (const { file, records } of serializedFiles.filter(item => item.file.endsWith('.prefab'))) {
     const edges = new Set();
-    visit(records, value => {
+    for (const record of records) visit(record, value => {
         if (typeof value.__uuid__ !== 'string') return;
         const target = prefabUuidToFile.get(value.__uuid__.split('@')[0]);
+        // A prefab's own PrefabInfo asset reference is serialization ownership,
+        // rather than a nested prefab instance. Keep genuine instance edges.
+        if (target === file && record?.__type__ === 'cc.PrefabInfo'
+            && value === record.asset && !record.instance) return;
         if (target) edges.add(target);
     });
     prefabEdges.set(file, edges);
@@ -147,7 +151,7 @@ function inspectPrefab(file, stack) {
 }
 for (const file of prefabEdges.keys()) inspectPrefab(file, []);
 
-if (failures.length) {
+if (failures.size) {
     console.error(`Creator native asset gate failed (${failures.size} blocking findings):`);
     for (const failure of failures) console.error(`- ${failure}`);
     process.exit(1);
