@@ -235,10 +235,10 @@ export async function applyLoadingEnvironment(
     const apiBaseUrl = selection.isTestEnvironment
         ? testPreviewGatewayOrigin(configuredGateway, platform.location ?? globalThis.location)
         : configuredGateway;
-    const previewLocation = platform.location ?? globalThis.location;
-    const avatarBaseUrl = selection.isTestEnvironment && previewLocation?.hostname
-        ? `http://${previewLocation.hostname}:8765/`
-        : currentConfig.avatarBaseUrl;
+    // Avatar hosting is optional and explicitly configured. Local Creator
+    // preview must not invent a second service and retry a closed port on
+    // every room-state update; authored default avatars remain available.
+    const avatarBaseUrl = currentConfig.avatarBaseUrl;
     const runtimeConfig: RuntimePublicConfig = {
         ...currentConfig,
         environment,

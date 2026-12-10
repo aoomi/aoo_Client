@@ -195,8 +195,12 @@ export class PdkPlayController {
         // reaching the shared Button nodes. Child card/hand transforms remain
         // enabled and continue to own gameplay input.
         const gameplayRootTransform = this.view?.root.getComponent(UITransform);
-        const gameplayRootTransformEnabled = gameplayRootTransform?.enabled;
-        if (gameplayRootTransform) gameplayRootTransform.enabled = false;
+        const gameplayRootHitTest = gameplayRootTransform?.hitTest;
+        // UITransform.enabled=false does not disable Creator 3.8's event hit
+        // test. This root has room-level mouse listeners and otherwise wins
+        // every empty pixel above CommonRoom. Only its own rectangle is
+        // transparent; child buttons/cards keep their native hit tests.
+        if (gameplayRootTransform) gameplayRootTransform.hitTest = () => false;
         // Card-play controls belong to PDK_CommonRoom. CommonRoom has no
         // generic turn-action group; the shared shell owns only room chrome.
         const waiting = this.waitingActionsVisibility;
@@ -204,8 +208,8 @@ export class PdkPlayController {
         this.refresh();
         return () => {
             if (gameplayRootTransform && gameplayRootTransform.isValid
-                && gameplayRootTransformEnabled !== undefined) {
-                gameplayRootTransform.enabled = gameplayRootTransformEnabled;
+                && gameplayRootHitTest) {
+                gameplayRootTransform.hitTest = gameplayRootHitTest;
             }
             if (this.commonRoomMountedView === view) this.commonRoomMountedView = null;
         };

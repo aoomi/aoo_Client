@@ -23,6 +23,7 @@ export interface ScopedPreferenceIdentity {
     readonly gameId: number;
     readonly playVersion: string;
     readonly schemaHash: string;
+    readonly selectionFormat?: 'XML_GROUP_INDEX_V1';
 }
 
 /** 统一客户端偏好存储：业务只提供完整作用域和 JSON 快照，不直接拼接 localStorage 键。 */
@@ -42,6 +43,7 @@ export class ScopedPreferenceStore {
             || identity.gameId <= 0 || !identity.playVersion.trim() || !/^[0-9a-f]{64}$/.test(identity.schemaHash)) {
             throw new Error('用户偏好作用域无效');
         }
-        return `preferences.scoped.v1.${identity.accountId}.${identity.gameId}.${identity.playVersion}.${identity.schemaHash}`;
+        const revision = identity.selectionFormat === 'XML_GROUP_INDEX_V1' ? 'xml-group-indices-v1' : identity.schemaHash;
+        return `preferences.scoped.v1.${identity.accountId}.${identity.gameId}.${identity.playVersion}.${revision}`;
     }
 }

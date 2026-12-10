@@ -1,4 +1,4 @@
-import { assetManager, instantiate, Node, Prefab, SpriteAtlas } from 'cc';
+import { assetManager, instantiate, Node, Prefab, SpriteAtlas, sp } from 'cc';
 import type { LegacySubgameTicket } from '../../../../Common/Code/Runtime/subgame/AuthoritativeSubgameHandoff';
 import { createOwnedGameClient } from '../../../../Common/Code/Runtime/network/ConnectionOwnership';
 import { ProtocolClient } from '../../../../Common/Code/Runtime/network/ProtocolClient';
@@ -22,6 +22,7 @@ import { Chengdu1001RoomView, type Chengdu1001GangCandidate, type Chengdu1001Roo
 import { Chengdu1001ProtocolAdapter } from './Chengdu1001ProtocolAdapter';
 import { Chengdu1001RuleAdapter } from './Chengdu1001RuleAdapter';
 
+// Creator assigns these nested Common assets to the parent Mahjong bundle.
 const BUNDLE = 'games-mahjong';
 const MAHJONG_ROOM_PRESENTATION = 'Common/Prefab/MJ_CommonRoom_2D';
 const TILE_ATLAS = 'Common/Atlas/CDXZ_JDZ2D/mjAtlas';
@@ -48,7 +49,7 @@ export interface Chengdu1001RuntimeEntryOptions {
 /** Dedicated Chengdu1001 runtime with only the catalog-authority protocol. */
 export class Chengdu1001RuntimeEntry implements GameRuntimeEntry {
     public readonly id = 'chengdu1001';
-    public readonly canonicalGameCodes = Object.freeze(['chengdu1001']);
+    public readonly canonicalGameCodes = Object.freeze(['CHENGDU1001']);
     public readonly families = Object.freeze([] as string[]);
     public supportsPlayVersion(playVersion: string): boolean { return playVersion === 'chengdu1001-v1.0.0'; }
     private readonly protocol = new Chengdu1001ProtocolAdapter();
@@ -83,6 +84,7 @@ export class Chengdu1001RuntimeEntry implements GameRuntimeEntry {
             this.loadPrefab(SMALL_SETTLEMENT), this.loadPrefab(BIG_SETTLEMENT),
             this.loadPrefab(MAHJONG_ROOM_PRESENTATION),
             this.loadTileAtlas(),
+            this.loadActionSpines(),
         ]);
     }
 
@@ -112,13 +114,14 @@ export class Chengdu1001RuntimeEntry implements GameRuntimeEntry {
             await client.connect(authorityRoute);
             this.assertCurrent(generation);
             const [smallPrefab, bigPrefab, mahjongRoomPresentationPrefab,
-                tileAtlas] = await Promise.all([
+                tileAtlas, actionSpines] = await Promise.all([
                 this.loadPrefab(SMALL_SETTLEMENT), this.loadPrefab(BIG_SETTLEMENT),
                 this.loadPrefab(MAHJONG_ROOM_PRESENTATION),
                 this.loadTileAtlas(),
+                this.loadActionSpines(),
             ]);
             this.assertCurrent(generation);
-            this.mountUi(smallPrefab, bigPrefab, mahjongRoomPresentationPrefab, tileAtlas);
+            this.mountUi(smallPrefab, bigPrefab, mahjongRoomPresentationPrefab, tileAtlas, actionSpines);
             const initial = await this.dispatch('state', {}, 0);
             this.assertCurrent(generation);
             const localSeat = this.findLocalSeat(initial);
@@ -211,7 +214,7 @@ export class Chengdu1001RuntimeEntry implements GameRuntimeEntry {
     }
 
     private mountUi(smallPrefab: Prefab, bigPrefab: Prefab,
-        mahjongRoomPresentationPrefab: Prefab, tileAtlas: SpriteAtlas): void {
+        mahjongRoomPresentationPrefab: Prefab, tileAtlas: SpriteAtlas, actionSpines: ReadonlyMap<string, sp.SkeletonData>): void {
         const view = new Chengdu1001RoomView({
             draw: () => this.run('draw'),
             discard: tile => this.run('discard', { tile: this.requireTile(tile) }),
@@ -220,7 +223,7 @@ export class Chengdu1001RuntimeEntry implements GameRuntimeEntry {
             gang: (candidate, stateVersion) => this.runGang(candidate, stateVersion),
             exchange: tiles => this.run('exchange', { tiles: this.requireExchange(tiles) }),
             dingque: suit => this.run('dingque', { suit }), refresh: () => this.run('state'),
-        }, mahjongRoomPresentationPrefab, tileAtlas);
+        }, mahjongRoomPresentationPrefab, tileAtlas, actionSpines);
         this.options.parent.addChild(view.root);
         this.view = view;
 
@@ -650,6 +653,16 @@ export class Chengdu1001RuntimeEntry implements GameRuntimeEntry {
         const bundle = await this.loadBundle(BUNDLE);
         return new Promise<SpriteAtlas>((resolve, reject) => bundle.load(TILE_ATLAS, SpriteAtlas, (error, loaded) =>
             error || !loaded ? reject(error ?? new Error(`[chengdu1001] tile atlas unavailable path=${TILE_ATLAS}`)) : resolve(loaded)));
+    }
+    private async loadActionSpines(): Promise<ReadonlyMap<string, sp.SkeletonData>> {
+        const bundle = await this.loadBundle('games-mahjong');
+        const loaded = await Promise.all(['peng', 'gang', 'zimo', 'diaopao'].map(async name => {
+            const data = await new Promise<sp.SkeletonData>((resolve, reject) => bundle.load(
+                `Chengdu1001/Reference/NewClient/Spine/Actions/${name}/${name}`, sp.SkeletonData,
+                (error, asset) => error || !asset ? reject(error ?? new Error(`麻将操作动画缺失: ${name}`)) : resolve(asset)));
+            return [name, data] as const;
+        }));
+        return new Map(loaded);
     }
 
     private async loadBundle(name: string): Promise<NonNullable<ReturnType<typeof assetManager.getBundle>>> {

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
-const clientRoot = new URL('../..', import.meta.url).pathname;
+const clientRoot = fileURLToPath(new URL('../..', import.meta.url));
 const commonRoot = join(clientRoot, 'assets/Games/Poker/PDK/Common');
 const roomPath = join(commonRoot, 'Prefab/PDK_CommonRoom.prefab');
 const sharedRoomPath = join(clientRoot, 'assets/Games/Common/Prefab/CommonRoom.prefab');

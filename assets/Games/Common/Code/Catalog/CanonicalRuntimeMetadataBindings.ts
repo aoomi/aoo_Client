@@ -14,8 +14,8 @@ export interface CanonicalRuntimeMetadataBinding {
     readonly failureCodes: readonly string[];
 }
 
-export const CANONICAL_RUNTIME_METADATA_MANIFEST_SHA256 = "0d092763126be001e9f64fc7b9726ec41a39fe72f6059aece7f368c05aa4d20c" as const;
-export const CANONICAL_RUNTIME_METADATA_RELEASE_EDITION = "chengdu-xml-20261208" as const;
+export const CANONICAL_RUNTIME_METADATA_MANIFEST_SHA256 = "d96312208aec77f30eea336213729529807ca4cfa959c4fd8f12745f071069b7" as const;
+export const CANONICAL_RUNTIME_METADATA_RELEASE_EDITION = "chengdu-xml-joint-20261210" as const;
 export const CANONICAL_RUNTIME_METADATA_BINDINGS: readonly CanonicalRuntimeMetadataBinding[] = Object.freeze([
   Object.freeze({gameId:5,gameCode:"quanguo2998",family:"poker:betting",playVersion:"cn298-v1.0.0",regionCode:"GLOBAL",providerKey:"cn298-niuniu",clientRuntimeEntry:"cn298",contractVersion:"common-room-v1",status:"CONSUMABLE",failureCodes:Object.freeze([])}),
   Object.freeze({gameId:9,gameCode:"quanguo2997",family:"poker:compare-hand",playVersion:"cn297-v1.0.0",regionCode:"GLOBAL",providerKey:"cn297-zjh",clientRuntimeEntry:"cn297-zjh",contractVersion:"common-room-v1",status:"CONSUMABLE",failureCodes:Object.freeze([])}),

@@ -3,12 +3,13 @@ import {
     Color,
     instantiate,
     Label,
+    Layout,
     Layers,
     Node,
     Prefab,
-    RenderRoot2D,
     Sprite,
     SpriteAtlas,
+    Toggle,
     sp,
     UITransform,
     Widget,
@@ -86,11 +87,16 @@ export class Chengdu1001RoomView {
     private localSeat = -1;
     private localUserId = 0;
     private tableView: Node | null = null;
+    private lastEffectVersion = -1;
+    private readonly effectNodes = new Set<Node>();
 
     public constructor(private readonly actions: Chengdu1001RoomActions,
-        mahjongRoomPresentationPrefab: Prefab, private readonly tileAtlas: SpriteAtlas) {
+        mahjongRoomPresentationPrefab: Prefab, private readonly tileAtlas: SpriteAtlas,
+        private readonly actionSpines: ReadonlyMap<string, sp.SkeletonData> = new Map()) {
         this.root.layer = Layers.Enum.UI_2D;
-        this.root.addComponent(RenderRoot2D);
+        // The host already belongs to the scene Canvas. A second RenderRoot2D
+        // registers this entire opaque table as another screen after CommonRoom,
+        // covering its public controls regardless of sibling order.
         this.root.addComponent(UITransform).setContentSize(1600, 900);
         const widget = this.root.addComponent(Widget);
         widget.isAlignLeft = widget.isAlignRight = widget.isAlignTop = widget.isAlignBottom = true;
@@ -115,6 +121,7 @@ export class Chengdu1001RoomView {
         this.renderSeats(snapshot);
         this.renderHand(snapshot);
         this.renderActions(snapshot);
+        this.renderOperationEffects(previous, snapshot);
     }
 
     public showError(message: string): void {
@@ -133,6 +140,37 @@ export class Chengdu1001RoomView {
         this.tableView = null;
         if (this.root.isValid) this.root.destroy();
     }
+    private renderOperationEffects(previous: Chengdu1001RoomSnapshot | null, next: Chengdu1001RoomSnapshot): void {
+        if (!this.actionSpines?.size || next.stateVersion <= this.lastEffectVersion) return;
+        this.lastEffectVersion = next.stateVersion;
+        if (!previous || previous.roundNo !== next.roundNo) {
+            for (const node of this.effectNodes) if (node.isValid) node.destroy();this.effectNodes.clear();return;
+        }
+        for (let physical = 0; physical < 4; physical++) {
+            const seat = this.authoritySeat(next, physical);if (seat < 0) continue;
+            const before = previous.melds?.[String(seat)] ?? [];
+            const after = next.melds?.[String(seat)] ?? [];
+            after.forEach((meld, index) => {
+                if (JSON.stringify(meld) === JSON.stringify(before[index])) return;
+                this.playOperationEffect(meld.operation === 'PENG' ? 'peng' : 'gang', physical);
+            });
+            if (next.winners.includes(seat) && !previous.winners.includes(seat)) {
+                this.playOperationEffect(previous.currentSeat === seat && previous.currentSeatHasDrawn ? 'zimo' : 'diaopao', physical);
+            }
+        }
+    }
+    private playOperationEffect(action: string, physical: number): void {
+        const data = this.actionSpines.get(action);if (!data) return;
+        const table = this.requireTable();const parent = table.getChildByName('Effect') ?? table;
+        const anchor = table.getChildByPath(this.seatPath(physical, 'Spine'));
+        const transform = parent.getComponent(UITransform);if (!anchor || !transform) return;
+        const node = new Node(`ChengduEffect_${action}_${physical}`);this.setLayerRecursively(node);
+        node.addComponent(UITransform).setContentSize(256, 256);parent.addChild(node);
+        node.setPosition(transform.convertToNodeSpaceAR(anchor.worldPosition));node.setScale(0.7, 0.7, 1);
+        const skeleton = node.addComponent(sp.Skeleton);skeleton.skeletonData = data;
+        this.effectNodes.add(node);skeleton.setCompleteListener(() => { this.effectNodes.delete(node);if (node.isValid) node.destroy(); });
+        skeleton.setAnimation(0, action, false);
+    }
 
     private renderSeats(snapshot: Chengdu1001RoomSnapshot): void {
         for (let physical = 0; physical < 4; physical += 1) {
@@ -140,6 +178,22 @@ export class Chengdu1001RoomView {
             const seat = this.authoritySeat(snapshot, physical);
             const data = snapshot.seats[String(seat)];
             const revealed = snapshot.finished || snapshot.winners.includes(seat);
+            const marker = player.getChildByName('OperationTipSpine');
+            const showTurn = Boolean(data && snapshot.phase === 'PLAYING' && snapshot.openingPhase === 'PLAYING'
+                && !snapshot.finished && seat === snapshot.currentSeat && !snapshot.winners.includes(seat));
+            if (marker) {
+                const wasActive = marker.active; marker.active = showTurn;
+                if (showTurn && !wasActive) marker.getComponent(sp.Skeleton)?.setAnimation(0, 'animation', true);
+            }
+            const winningOrder = snapshot.winningOrder ?? snapshot.winners;
+            const rank = winningOrder.indexOf(seat) + 1;
+            const sequence = player.getChildByName('HuSequence');
+            if (sequence) {
+                sequence.active = Boolean(data && rank > 0);
+                for (const child of sequence.getChildByName('Num')?.children ?? []) {
+                    const toggle = child.getComponent(Toggle); if (toggle) toggle.isChecked = Number(child.name) === rank;
+                }
+            }
             this.requireNode(player, 'PutCard').active = Boolean(data);
             this.requireNode(player, 'PileCard').active = Boolean(data);
             const cover = this.requireNode(player, 'HandCardCover');
@@ -194,6 +248,24 @@ export class Chengdu1001RoomView {
                         : snapshot.currentSeat === this.localSeat ? '轮到您操作' : '等待其他玩家';
         this.requireLabel(this.requireTable(), 'Direction/Time').string = phaseText;
         this.requireLabel(this.requireTable(), 'ResidueCard/Num').string = String(snapshot.wallRemaining ?? '--');
+        this.renderDiscardPointer(snapshot);
+    }
+    private renderDiscardPointer(snapshot: Chengdu1001RoomSnapshot): void {
+        const hint = this.requireTable().getChildByName('OutCardHint');
+        if (!hint) return;
+        hint.active = false;
+        for (const child of hint.children) child.active = false;
+        if (snapshot.finished || snapshot.phase !== 'PLAYING') return;
+        for (let physical = 0; physical < 4; physical++) {
+            const seat = this.authoritySeat(snapshot, physical);
+            if (seat !== snapshot.lastDiscardSeat) continue;
+            const cards = snapshot.discardedTiles?.[String(seat)] ?? [];
+            if (!cards.length || cards[cards.length - 1] !== snapshot.lastDiscard) return;
+            const tile = this.requireTable().getChildByPath(this.seatPath(physical, `PileCard/${cards.length - 1}`));
+            const pointer = hint.getChildByName(String(physical));const transform = hint.getComponent(UITransform);
+            if (tile && pointer && transform) { pointer.setPosition(transform.convertToNodeSpaceAR(tile.worldPosition));pointer.active = true;hint.active = true; }
+            return;
+        }
     }
     private authoritySeat(snapshot: Chengdu1001RoomSnapshot, physical: number): number {
         const configured = Number(snapshot.createRules?.playerNum);
@@ -305,6 +377,7 @@ export class Chengdu1001RoomView {
             node.active = true;
         });
         bar.active = bar.children.some(child => child.active);
+        bar.getComponent(Layout)?.updateLayout(true);
     }
 
     private pairTiles(snapshot: Chengdu1001RoomSnapshot, count: number): readonly number[] {

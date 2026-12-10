@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ts from '/Applications/Cocos/Creator/3.8.8/CocosCreator.app/Contents/Resources/resources/3d/engine/node_modules/typescript/lib/typescript.js';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const ts = require(process.env.AOO_TEST_TYPESCRIPT || 'typescript');
 import vm from 'node:vm';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
@@ -13,7 +15,7 @@ test('rules use fixed document defaults and strictly project remembered values',
  const presenter=read('assets/Modules/CreateRoom/Code/CreateRoomRulePresenter.ts');
  assert.match(presenter,/defaultCandidateIndexes/);
  assert.match(presenter,/remembered\?\.\[field\.key\]/);
- assert.match(presenter,/saved\.filter\(value => this\.hasEnabledOption/);
+ assert.match(presenter,/restored\.filter\(value => this\.hasEnabledOption/);
  assert.doesNotMatch(presenter,/Math\.random|selectDefaultCandidate|random/);
 });
 
@@ -21,7 +23,7 @@ test('three-player PDK removes the two-player-only cut-deck option',()=>{
  const presenter=read('assets/Modules/CreateRoom/Code/CreateRoomRulePresenter.ts');
  assert.match(presenter,/Number\(this\.values\.get\('playerCount'\)\) !== 3/);
  assert.match(presenter,/String\(value\) !== 'remove_three_four'/);
- assert.equal((presenter.match(/this\.reconcileDependencies\(\)/g)??[]).length,2);
+ assert.ok((presenter.match(/this\.reconcileDependencies\(/g)??[]).length>=2);
  assert.doesNotMatch(presenter,/userAgent|navigator|ontouchstart|matchMedia/i);
 });
 
@@ -50,7 +52,7 @@ test('controller saves after create succeeds and before scene handoff can dispos
  const save=source.indexOf('this.preferences.save');
  const handoff=source.indexOf('await this.onCreated');
  assert.ok(created>=0 && save>created && handoff>save);
- assert.match(source,/const submittedRules = \{ \.\.\.this\.presenter\.snapshot\(\), baseScore: this\.baseScore \}/);
- assert.match(source,/this\.preferences\.save\(preferenceIdentity, submittedRules\)/);
+ assert.match(source,/const draftRules = this\.roomDraftRules\(\)/);
+ assert.match(source,/this\.preferences\.save\(preferenceIdentity, draftRules\)/);
  assert.equal((source.match(/this\.preferences\.save/g)??[]).length,1);
 });

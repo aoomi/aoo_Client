@@ -48,7 +48,10 @@ function legacyState(phase: string): 'Waiting' | 'Playing' | 'End' {
 }
 
 function legacyPatternOptions(ruleOptions: Record<string, unknown>): number[] {
-    const triple = String(ruleOptions.tripleAttachmentMode ?? '');
+    const rawTriple = String(ruleOptions.tripleAttachmentMode ?? '');
+    // The legacy UI pattern flags describe attachment availability; the full
+    // authority snapshot separately retains the response shape-comparison rule.
+    const triple = rawTriple === 'EITHER_MATCH_SHAPE' ? 'EITHER' : rawTriple;
     const four = String(ruleOptions.fourAttachmentMode ?? '');
     const tripleTiming = String(ruleOptions.tripleWithoutAttachmentTiming ?? '');
     const specialBombRanks = ruleOptions.specialTripleBombRanks;

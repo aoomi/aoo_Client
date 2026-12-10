@@ -10,6 +10,7 @@ import {
     normalizeCreateRoomRules,
 } from '../../../Lobby/Code/HallRoomGateway';
 import { CreateRoomRulePresenter } from './CreateRoomRulePresenter';
+import { jointDebuggingSelected, withJointDebuggingField, xmlRoomCardQuote } from './XmlRoomRuleGroups';
 import {
     BrowserKeyValueStorage,
     ScopedPreferenceStore,
@@ -96,6 +97,7 @@ export class PlaySelectorController {
                 } else this.club = incoming;
                 this.allowedGameKeys = this.readAllowedGames(serverPack); this.host.active = false;
                 const addGame = form.find(ADD_GAME_PATH); if (addGame) addGame.active = false;
+                const create = form.find('Create'); if (create) create.active = true;
                 this.rulesReady = false; this.setCreateButtonBusy(false);
                 void this.load(String(gameName ?? ''));
             },
@@ -127,6 +129,7 @@ export class PlaySelectorController {
     private bind(form: LegacyForm): void {
         this.form = form;
         this.presenter = new CreateRoomRulePresenter(this.requireNode(form, RULES_PATH));
+        this.presenter.onChange = values => this.renderXmlRoomCardCost(values);
         this.onClick(this.requireNode(form, CLOSE_BUTTON_PATH), () => this.forms.close(FORM_PATH));
         this.onClick(this.requireNode(form, CREATE_BUTTON_PATH), () => { void this.submit(); }, form.node.scene ?? form.node);
         this.onClick(this.requireNode(form, NEXT_BUTTON_PATH), () => { void this.openRoomFeeSettings(); }, form.node.scene ?? form.node);
@@ -199,12 +202,12 @@ export class PlaySelectorController {
                 schemaHash: String(configuration.ui?.roomRuleSourceHash ?? ''),
             });
             if (!publishedFields.length) throw new Error('该玩法尚未发布创建房间规则');
-            const fields = createRoomRuleFields(game.gameCode, publishedFields, configuration.ui?.configurationSource);
+            const fields = withJointDebuggingField(game.gameId, createRoomRuleFields(game.gameCode, publishedFields, configuration.ui?.configurationSource), configuration);
             const schemaHash = String(configuration.ui?.roomRuleSourceHash ?? '');
             this.activeSchemaHash = schemaHash;
             this.activeConfiguration = configuration;
             this.preferenceIdentity = { accountId: this.accountId, gameId: Number(game.gameId),
-                playVersion: game.playVersion, schemaHash };
+                playVersion: game.playVersion, schemaHash, selectionFormat: configuration.ui.xmlGroupFormat ? 'XML_GROUP_INDEX_V1' : undefined };
             const savedRules = this.preferences.load(this.preferenceIdentity);
             this.baseScore = this.readBaseScore(savedRules);
             this.renderBaseScore();
@@ -243,13 +246,13 @@ export class PlaySelectorController {
             if (this.disposed || selectionGeneration !== this.selectionGeneration
                 || Number(this.selectedGame?.gameId) !== Number(game.gameId)) return;
             const publishedFields = Array.isArray(configuration.ui?.fields) ? configuration.ui.fields : [];
-            const fields = publishedFields.length ? createRoomRuleFields(game.gameCode, publishedFields, configuration.ui?.configurationSource) : [];
+            const fields = publishedFields.length ? withJointDebuggingField(game.gameId, createRoomRuleFields(game.gameCode, publishedFields, configuration.ui?.configurationSource), configuration) : [];
             const schemaHash = String(configuration.ui?.roomRuleSourceHash ?? '');
             if (fields.length && schemaHash && schemaHash !== this.activeSchemaHash) {
                 this.activeSchemaHash = schemaHash;
                 this.activeConfiguration = configuration;
                 this.preferenceIdentity = { accountId: this.accountId, gameId: Number(game.gameId),
-                    playVersion: game.playVersion, schemaHash };
+                    playVersion: game.playVersion, schemaHash, selectionFormat: configuration.ui.xmlGroupFormat ? 'XML_GROUP_INDEX_V1' : undefined };
                 const savedRules = this.preferences.load(this.preferenceIdentity);
                 this.baseScore = this.readBaseScore(savedRules);
                 this.renderBaseScore();
@@ -287,6 +290,10 @@ export class PlaySelectorController {
             return;
         }
         const draftRules = this.roomDraftRules();
+        const jointDebugging = jointDebuggingSelected(this.presenter.snapshot().jointDebugging);
+        if (this.activeConfiguration?.ui.xmlGroupFormat && !xmlRoomCardQuote(this.activeConfiguration, draftRules)) {
+            this.showCreateFeedback('当前人数和局数组合未配置房卡费用，请调整选择'); return;
+        }
         let submittedRules: Record<string, unknown>;
         try {
             submittedRules = normalizeCreateRoomRules(selectedGame.gameCode, draftRules, this.activeConfiguration?.ui?.configurationSource);
@@ -342,7 +349,7 @@ export class PlaySelectorController {
             }
             const handoff = await this.gateway.create(selectedGame.gameCode, submittedRules, clubId > 0 ?
                 { type: 'CLUB', clubId, templateCode: this.club?.gameIndex ? `template-${this.club.gameIndex}` : 'default' } :
-                { type: 'PERSONAL' }, undefined, configurationRevision);
+                { type: 'PERSONAL' }, undefined, configurationRevision, jointDebugging);
             console.info('[CreateRoomSubmit] created', {
                 gameCode: selectedGame.gameCode,
                 gameId: Number(selectedGame.gameId),
@@ -628,6 +635,7 @@ export class PlaySelectorController {
         const form = this.form;
         if (!form?.isShown() || !form.node.isValid) return;
         const panel = this.requireNode(form, ADD_GAME_PATH);
+        this.requireNode(form, 'Create').active = false;
         panel.active = true;
         this.clearAddGameItems();
         this.selectedRegionCode = 'ALL';
@@ -642,6 +650,7 @@ export class PlaySelectorController {
             await this.renderAddGameItems();
         } catch (error: unknown) {
             panel.active = false;
+            this.requireNode(form, 'Create').active = true;
             this.fail(error, '读取玩法地区失败，请重试');
         }
     }
@@ -650,6 +659,13 @@ export class PlaySelectorController {
         const panel = this.form?.find(ADD_GAME_PATH);
         if (panel) panel.active = false;
         this.clearAddGameItems();
+        // Restore after the physical release has finished, so the overlapping
+        // create-page return button cannot consume this same mouse/touch up.
+        const form = this.form;
+        setTimeout(() => {
+            if (this.disposed || this.form !== form || !form?.isShown() || panel?.active) return;
+            const create = form.find('Create'); if (create?.isValid) create.active = true;
+        }, 0);
     }
     private clearAddGameItems(): void {
         for (const dispose of this.addGameRegionDisposers.splice(0)) dispose();
@@ -793,7 +809,11 @@ export class PlaySelectorController {
 
     private renderBaseScore(): void {
         const legacyBaseScore = this.form?.find('Create/Btn/Ante');
-        if (legacyBaseScore) legacyBaseScore.active = !this.isXmlConfiguration();
+        if (legacyBaseScore) legacyBaseScore.active = true;
+        const baseButton = this.form?.find(BASE_SCORE_BUTTON_PATH);
+        if (baseButton) baseButton.active = !this.isXmlConfiguration();
+        const baseTitle = this.form?.find('Create/Btn/Ante/Label');
+        if (baseTitle) baseTitle.active = !this.isXmlConfiguration();
         if (this.isXmlConfiguration()) return;
         const label = this.form?.find(BASE_SCORE_LABEL_PATH)?.getComponent(Label);
         if (!label) throw new Error(`创建房间预制体节点缺失: ${BASE_SCORE_LABEL_PATH}`);
@@ -803,8 +823,14 @@ export class PlaySelectorController {
         return this.activeConfiguration?.ui?.configurationSource === 'NEWSERVER_XML';
     }
     private roomDraftRules(): Record<string, unknown> {
-        const values = this.presenter?.snapshot() ?? {};
+        const { jointDebugging: _jointDebugging, ...values } = this.presenter?.snapshot() ?? {};
         return this.isXmlConfiguration() ? { ...values } : { ...values, baseScore: this.baseScore };
+    }
+    private renderXmlRoomCardCost(values: Record<string, unknown>): void {
+        if (!this.activeConfiguration?.ui.xmlGroupFormat) return;
+        const label = this.form?.find('Create/Btn/Ante/RoomCard/Label')?.getComponent(Label);
+        const quote = xmlRoomCardQuote(this.activeConfiguration, values);
+        if (label) label.string = quote ? String(quote.amount) : '未配置';
     }
 
     private readBaseScore(savedRules: Record<string, unknown> | null): number {

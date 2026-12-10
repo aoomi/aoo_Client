@@ -203,6 +203,10 @@ export class LobbyScreenController {
         this.registerCommonSystemForms();
         this.forms.register('UILobbyMain', {
             zOrder: 0,
+            // SceneRouter owns the initial/return-to-lobby presentation commit.
+            // A nested form transition must not hold mount() behind its own
+            // retained-frame/progress animation while that outer commit waits.
+            presentationOwnedExternally: true,
             lifecycle: {
                 onCreate: (form) => {
                     this.applyLegacyRuntimeVisibility(form.node);

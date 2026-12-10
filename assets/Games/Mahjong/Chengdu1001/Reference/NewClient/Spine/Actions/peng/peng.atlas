@@ -1,0 +1,55 @@
+
+peng.png
+size: 352,352
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+gy_01
+  rotate: false
+  xy: 299, 292
+  size: 26, 26
+  orig: 28, 28
+  offset: 1, 1
+  index: -1
+gy_02
+  rotate: true
+  xy: 299, 320
+  size: 30, 37
+  orig: 30, 37
+  offset: 0, 0
+  index: -1
+gy_03
+  rotate: false
+  xy: 338, 338
+  size: 12, 12
+  orig: 12, 12
+  offset: 0, 0
+  index: -1
+peng_01
+  rotate: false
+  xy: 2, 218
+  size: 295, 132
+  orig: 295, 132
+  offset: 0, 0
+  index: -1
+peng_02
+  rotate: true
+  xy: 126, 61
+  size: 155, 121
+  orig: 155, 122
+  offset: 0, 1
+  index: -1
+peng_03
+  rotate: true
+  xy: 2, 33
+  size: 183, 122
+  orig: 206, 122
+  offset: 22, 0
+  index: -1
+peng_04
+  rotate: true
+  xy: 249, 88
+  size: 128, 97
+  orig: 131, 98
+  offset: 0, 0
+  index: -1

@@ -27,13 +27,20 @@ export interface HallRoomConfiguration {
         roomRuleSourceHash?: string;
         smallSettleTemplate?: string;
         bigSettleTemplate?: string;
+        xmlGroupFormat?: 'chess-groups-v1';
+        roomCardCosts?: Record<string, number>;
+        roomCardKeyFormula?: string;
     };
+    xmlGroupData?: { definitions: Record<string, { array: number[] }> };
 }
 export interface HallRoomRuleOption {
     value: string | number | boolean;
     label: string;
     disabled?: boolean;
     helpText?: string;
+    runtimeType?: number;
+    parameters?: number[];
+    ruleId?: number;
 }
 export interface HallRoomRuleField {
     readonly [key: string]: unknown;
@@ -176,7 +183,7 @@ export class HallRoomGateway implements RoomLifecycleGateway {
         this.api = new ProductionApiClient(token, playerId, undefined, undefined, refreshSession, shouldRefreshSession);
     }
     public create(gameCode: string, rules: Record<string, unknown>, scope: HallRoomScope = { type: 'PERSONAL' }, location?: HallAdmissionLocation,
-        configurationRevision?: HallRoomConfiguration): Promise<HallRoomHandoff> {
+        configurationRevision?: HallRoomConfiguration, jointDebugging = false): Promise<HallRoomHandoff> {
         if (this.pending) return this.pending;
         let normalizedRules: Record<string, unknown>;
         try {
@@ -184,7 +191,7 @@ export class HallRoomGateway implements RoomLifecycleGateway {
         } catch (error: unknown) {
             return Promise.reject(error);
         }
-        this.pending = this.createOnce(gameCode, normalizedRules, scope, location, configurationRevision).finally(() => { this.pending = null; });
+        this.pending = this.createOnce(gameCode, normalizedRules, scope, location, configurationRevision, jointDebugging).finally(() => { this.pending = null; });
         return this.pending;
     }
     public join(roomId: number): Promise<HallRoomHandoff>;
@@ -463,7 +470,7 @@ export class HallRoomGateway implements RoomLifecycleGateway {
     }
     public destroy(): void { this.api.destroy(); }
     private async createOnce(gameCode: string, rules: Record<string, unknown>, scope: HallRoomScope,
-        location: HallAdmissionLocation | undefined, configurationRevision?: HallRoomConfiguration): Promise<HallRoomHandoff> {
+        location: HallAdmissionLocation | undefined, configurationRevision?: HallRoomConfiguration, jointDebugging = false): Promise<HallRoomHandoff> {
         const catalog = await this.catalog('ALL');
         const selected = catalog.find(item => String(item.gameCode).toLowerCase() === gameCode.toLowerCase());
         if (!selected) throw new Error('该玩法当前不可用，请重新选择');
@@ -488,7 +495,7 @@ export class HallRoomGateway implements RoomLifecycleGateway {
         });
         const room = await this.api.mutate<{roomId:number;gameId:number;playVersion:string;route:string;bundleName:string;sceneName:string;rules?:Record<string,unknown>;configuration?:HallRoomConfiguration}>('POST', '/api/v2/hall/rooms', {
             requestId: operation, gameId: selected.gameId, playVersion: selected.playVersion,
-            clientVersion: '3.8.8', rules, scope,
+            clientVersion: '3.8.8', rules, scope, jointDebugging,
             ruleRevision: {
                 classificationRegionCode: configuration.classificationRegionCode,
                 releaseId: Number(configuration.releaseId),

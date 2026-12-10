@@ -8,6 +8,14 @@ test('dingque Spine contains each displayed suit animation', () => {
     const data = json('Games/Mahjong/Common/Spine/Btn_quepaixuanzhe/mj_dingque.json');
     for (const name of ['tong2', 'tiao2', 'wan2']) assert.ok(data.animations[name], name);
 });
+test('Chengdu action effects retain reference animations and complete local atlas pages', () => {
+    for (const name of ['peng', 'gang', 'zimo', 'diaopao']) {
+        const base = `Games/Mahjong/Chengdu1001/Reference/NewClient/Spine/Actions/${name}/${name}`;
+        assert.ok(json(`${base}.json`).animations[name]);
+        assert.ok(readFileSync(new URL(`${base}.png`, assets)).length > 0);
+        assert.match(readFileSync(new URL(`${base}.atlas`, assets), 'utf8'), new RegExp(`${name}\\.png`));
+    }
+});
 test('existing Mahjong atlas supplies all supported directional faces and hidden backs', () => {
     const data = json('Games/Mahjong/Common/Atlas/CDXZ_JDZ2D/mjAtlas.plist.meta');
     const names = new Set(Object.values(data.subMetas).map(value => value.name));

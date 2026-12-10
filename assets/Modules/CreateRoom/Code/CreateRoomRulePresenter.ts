@@ -16,6 +16,7 @@ export class CreateRoomRulePresenter {
     private fields: readonly HallRoomRuleField[] = [];
     private readonly values = new Map<string, unknown>();
     private readonly runtimeRows: Node[] = [];
+    public onChange: ((values: Record<string, unknown>) => void) | null = null;
 
     public constructor(rulesPanel: Node | null) {
         if (!rulesPanel) throw new Error('创建房间规则面板缺失');
@@ -90,6 +91,7 @@ export class CreateRoomRulePresenter {
             this.content.addChild(row); this.runtimeRows.push(row);
         }
         this.content.getComponent(Layout)?.updateLayout(true);
+        this.onChange?.(this.snapshot());
     }
     private resizeRuntimeRow(row: Node, visualRows: number): void {
         const rowTransform = row.getComponent(UITransform);

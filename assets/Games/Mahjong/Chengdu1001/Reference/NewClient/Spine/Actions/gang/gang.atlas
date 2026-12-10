@@ -1,0 +1,55 @@
+
+gang.png
+size: 843,843
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+gy_01
+  rotate: false
+  xy: 16, 815
+  size: 26, 26
+  orig: 28, 28
+  offset: 1, 1
+  index: -1
+gy_02
+  rotate: true
+  xy: 44, 811
+  size: 30, 37
+  orig: 30, 37
+  offset: 0, 0
+  index: -1
+gy_03
+  rotate: false
+  xy: 2, 829
+  size: 12, 12
+  orig: 12, 12
+  offset: 0, 0
+  index: -1
+peng_01
+  rotate: false
+  xy: 398, 709
+  size: 295, 132
+  orig: 295, 132
+  offset: 0, 0
+  index: -1
+peng_02
+  rotate: false
+  xy: 695, 707
+  size: 146, 134
+  orig: 146, 134
+  offset: 0, 0
+  index: -1
+peng_03
+  rotate: false
+  xy: 213, 719
+  size: 183, 122
+  orig: 206, 122
+  offset: 22, 0
+  index: -1
+peng_04
+  rotate: false
+  xy: 83, 744
+  size: 128, 97
+  orig: 131, 98
+  offset: 0, 0
+  index: -1

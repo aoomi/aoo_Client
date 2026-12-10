@@ -1,0 +1,20 @@
+
+diaopao.png
+size: 520,520
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+peng_01
+  rotate: false
+  xy: 222, 384
+  size: 296, 134
+  orig: 296, 134
+  offset: 0, 0
+  index: -1
+peng_02
+  rotate: false
+  xy: 2, 399
+  size: 218, 119
+  orig: 218, 119
+  offset: 0, 0
+  index: -1

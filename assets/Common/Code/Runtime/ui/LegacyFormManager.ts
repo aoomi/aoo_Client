@@ -226,19 +226,12 @@ export class LegacyFormManager {
         this.assertAlive();
         const path = this.normalize(formPath);
         if (this.loaded.get(path)?.node.isValid) return;
-        const transition = presentationTransition.begin({
-            name: `prefab-preload:${path}`, message: '正在预加载界面资源...', progress: 0,
-            progressKind: 'STAGE', showDuringProgress: false, timeoutMs: this.formLoadTimeout(path),
-        });
-        try {
-            const prefab = await this.loadNativePrefab(path);
-            if (!prefab) throw new Error(`缺少 Creator 3.8.8 原生 Prefab: ${path}`);
-            transition.update('界面资源已就绪', 1, 'STAGE');
-            await transition.commitAfterPresentation();
-        } catch (error: unknown) {
-            transition.fail(error, () => { void this.preload(path); });
-            throw error;
-        }
+        // Cache warming has no target frame to present. A global handoff here
+        // can retain an empty lobby frame and turn an optional background load
+        // into a blocking timeout cover. Foreground show() owns its own load,
+        // error and presentation lifecycle, including when it joins this load.
+        const prefab = await this.loadNativePrefab(path);
+        if (!prefab) throw new Error(`缺少 Creator 3.8.8 原生 Prefab: ${path}`);
     }
 
     /**

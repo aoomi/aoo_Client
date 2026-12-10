@@ -1,0 +1,55 @@
+
+zimo.png
+size: 363,363
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+gy_01
+  rotate: false
+  xy: 300, 294
+  size: 28, 28
+  orig: 28, 28
+  offset: 0, 0
+  index: -1
+gy_02
+  rotate: false
+  xy: 300, 324
+  size: 30, 37
+  orig: 30, 37
+  offset: 0, 0
+  index: -1
+gy_03
+  rotate: false
+  xy: 300, 280
+  size: 12, 12
+  orig: 12, 12
+  offset: 0, 0
+  index: -1
+peng_01
+  rotate: false
+  xy: 2, 227
+  size: 296, 134
+  orig: 296, 134
+  offset: 0, 0
+  index: -1
+peng_02
+  rotate: false
+  xy: 2, 101
+  size: 210, 124
+  orig: 210, 124
+  offset: 0, 0
+  index: -1
+peng_03
+  rotate: true
+  xy: 214, 42
+  size: 183, 122
+  orig: 206, 122
+  offset: 22, 0
+  index: -1
+peng_04
+  rotate: false
+  xy: 2, 2
+  size: 128, 97
+  orig: 131, 98
+  offset: 0, 0
+  index: -1

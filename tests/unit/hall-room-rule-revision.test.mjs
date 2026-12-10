@@ -9,7 +9,7 @@ const source = (path) => readFileSync(join(root, path), 'utf8');
 test('room creation pins the exact configuration revision rendered by the selector', () => {
   const selector = source('assets/Modules/CreateRoom/Code/PlaySelectorController.ts');
   const gateway = source('assets/Lobby/Code/HallRoomGateway.ts');
-  assert.match(selector, /this\.gateway\.create\(selectedGame\.gameCode, submittedRules,[\s\S]*?configurationRevision\)/);
+  assert.match(selector, /this\.gateway\.create\(selectedGame\.gameCode, submittedRules,[\s\S]*?configurationRevision, jointDebugging\)/);
   assert.match(gateway, /classificationRegionCode: configuration\.classificationRegionCode,[\s\S]*?releaseId: Number\(configuration\.releaseId\),[\s\S]*?indexGeneration: Number\(configuration\.indexGeneration\),[\s\S]*?sourceHash: String\(configuration\.ui\.roomRuleSourceHash\)/);
   assert.match(gateway, /configuration\.classificationRegionCode !== selected\.classificationRegionCode/);
 });

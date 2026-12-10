@@ -20,7 +20,7 @@ export interface RuntimePublicConfig {
     clientChannel?: string;
     clientVersion?: string;
     resourceVersion?: string;
-    /** 玩家头像静态资源目录；本地预览未配置时使用当前主机的 8765 端口。 */
+    /** 可选的玩家头像静态资源目录；未配置时保留界面默认头像。 */
     avatarBaseUrl?: string;
     bootstrapToken?: string;
     requestTimeoutMs?: number;

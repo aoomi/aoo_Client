@@ -5,6 +5,22 @@ import { loadTypeScript } from '../helpers/load-typescript.mjs';
 const { Chengdu1001RuntimeEntry } = loadTypeScript(new URL(
     '../../assets/Games/Mahjong/Chengdu1001/Code/Chengdu1001RuntimeEntry.ts', import.meta.url));
 const plain = value => JSON.parse(JSON.stringify(value));
+test('Chengdu entry accepts the canonical room identity used after room-number joining', () => {
+    class Empty {}
+    const { Chengdu1001RuntimeEntry: Entry } = loadTypeScript(new URL(
+        '../../assets/Games/Mahjong/Chengdu1001/Code/Chengdu1001RuntimeEntry.ts', import.meta.url), {
+        './Chengdu1001ProtocolAdapter': { Chengdu1001ProtocolAdapter: Empty },
+        './Chengdu1001RuleAdapter': { Chengdu1001RuleAdapter: Empty },
+        '../../../Common/Code/Room/RoomSettlementHistory': { RoomSettlementHistoryFeed: Empty },
+    });
+    const { canonicalGameCode } = loadTypeScript(new URL(
+        '../../assets/Games/Common/Code/Runtime/GameRuntimeEntry.ts', import.meta.url));
+    const entry = new Entry({ parent: {}, accountId: 7 });
+    assert.ok(entry.canonicalGameCodes.includes(canonicalGameCode({ gameName: 'chengdu1001' })));
+    assert.ok(!entry.canonicalGameCodes.includes(canonicalGameCode({ gameName: 'chengdu2001' })));
+    assert.equal(entry.supportsPlayVersion('chengdu1001-v1.0.0'), true);
+    assert.equal(entry.supportsPlayVersion('chengdu1001-v2.0.0'), false);
+});
 function runtime() {
     const entry = Object.create(Chengdu1001RuntimeEntry.prototype);
     entry.options = { accountId: 7 };

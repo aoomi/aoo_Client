@@ -4,7 +4,9 @@ import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import ts from '../../../Admin/node_modules/typescript/lib/typescript.js';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const ts = require(process.env.AOO_TEST_TYPESCRIPT || 'typescript');
 
 const clientRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -263,8 +265,17 @@ test('Creator LAN preview rewrites the loopback gateway to the phone-reachable M
         gatewayAddresses: ['http://127.0.0.1:8080'],
     }, {}, { location: { protocol: 'http:', hostname: '192.168.1.107', port: '7456' } });
     assert.equal(applied.runtimeConfig.apiBaseUrl, 'http://192.168.1.107:8080/');
-    assert.equal(applied.runtimeConfig.avatarBaseUrl, 'http://192.168.1.107:8765/');
+    assert.equal(applied.runtimeConfig.avatarBaseUrl, undefined);
     assert.equal(applied.runtimeConfig.environment, 'test');
+});
+
+test('local preview retains an explicitly configured avatar service', async () => {
+    const applied = await policy.applyLoadingEnvironment({
+        isTestEnvironment: true, isClearLocalData: false, gatewayAddresses: ['https://api.example.com'],
+    }, { avatarBaseUrl: 'https://avatar.example.com/' }, {
+        location: { protocol: 'http:', hostname: 'localhost', port: '7456' },
+    });
+    assert.equal(applied.runtimeConfig.avatarBaseUrl, 'https://avatar.example.com/');
 });
 
 test('clear=true deletes account, guest, reconnect, gameplay, region, protocol and browser caches only in Aoo namespaces', async () => {

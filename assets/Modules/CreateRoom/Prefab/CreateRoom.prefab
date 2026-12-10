@@ -6494,13 +6494,13 @@
         "__id__": 269
       },
       {
-        "__id__": 277
-      },
-      {
         "__id__": 287
       },
       {
         "__id__": 337
+      },
+      {
+        "__id__": 277
       }
     ],
     "_active": false,
@@ -6767,8 +6767,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 550,
-      "y": 300,
+      "x": 585,
+      "y": 315,
       "z": 0
     },
     "_lrot": {
@@ -6808,8 +6808,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 100,
-      "height": 100
+      "width": 70,
+      "height": 70
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -6936,7 +6936,7 @@
     "node": {
       "__id__": 277
     },
-    "_enabled": true,
+    "_enabled": false,
     "__prefab": {
       "__id__": 285
     },
@@ -8813,10 +8813,10 @@
       "a": 255
     },
     "_string": "凉山跑得快",
-    "_horizontalAlign": 2,
+    "_horizontalAlign": 1,
     "_verticalAlign": 1,
     "_actualFontSize": 37,
-    "_fontSize": 30,
+    "_fontSize": 26,
     "_fontFamily": "Arial",
     "_lineHeight": 30,
     "_overflow": 2,
@@ -8901,8 +8901,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 81.456,
-      "y": -29.801,
+      "x": 0,
+      "y": 0,
       "z": 0
     },
     "_lrot": {
@@ -8951,8 +8951,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 0,
-      "y": 0,
+      "x": 78,
+      "y": -28,
       "z": 0
     },
     "_lrot": {
@@ -9029,7 +9029,7 @@
       "a": 255
     },
     "_spriteFrame": {
-      "__uuid__": "ccf590ad-656e-4806-ad1d-98cf06b9394f@f9941",
+      "__uuid__": "65601b77-4629-44d5-a31e-88fdc609c5b0@d5b94",
       "__expectedType__": "cc.SpriteFrame"
     },
     "_type": 0,
@@ -9044,7 +9044,10 @@
     "_fillRange": 0,
     "_isTrimmedMode": true,
     "_useGrayscale": false,
-    "_atlas": null,
+    "_atlas": {
+      "__uuid__": "65601b77-4629-44d5-a31e-88fdc609c5b0",
+      "__expectedType__": "cc.SpriteAtlas"
+    },
     "_id": ""
   },
   {
@@ -9087,8 +9090,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 0,
-      "y": 0,
+      "x": 78,
+      "y": -28,
       "z": 0
     },
     "_lrot": {
@@ -9165,7 +9168,7 @@
       "a": 255
     },
     "_spriteFrame": {
-      "__uuid__": "406f3114-80cf-4ac7-b2cf-83e9bb0ed4ed@f9941",
+      "__uuid__": "65601b77-4629-44d5-a31e-88fdc609c5b0@5a083",
       "__expectedType__": "cc.SpriteFrame"
     },
     "_type": 0,
@@ -9180,7 +9183,10 @@
     "_fillRange": 0,
     "_isTrimmedMode": true,
     "_useGrayscale": false,
-    "_atlas": null,
+    "_atlas": {
+      "__uuid__": "65601b77-4629-44d5-a31e-88fdc609c5b0",
+      "__expectedType__": "cc.SpriteAtlas"
+    },
     "_id": ""
   },
   {
@@ -9214,8 +9220,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 50,
-      "height": 50
+      "width": 200,
+      "height": 100
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -9353,7 +9359,7 @@
       "a": 255
     },
     "_spriteFrame": {
-      "__uuid__": "314d92e0-4a90-4855-9963-ce4a1f081e8e@f9941",
+      "__uuid__": "65601b77-4629-44d5-a31e-88fdc609c5b0@e5226",
       "__expectedType__": "cc.SpriteFrame"
     },
     "_type": 1,
@@ -9368,7 +9374,10 @@
     "_fillRange": 0,
     "_isTrimmedMode": true,
     "_useGrayscale": false,
-    "_atlas": null,
+    "_atlas": {
+      "__uuid__": "65601b77-4629-44d5-a31e-88fdc609c5b0",
+      "__expectedType__": "cc.SpriteAtlas"
+    },
     "_id": ""
   },
   {
