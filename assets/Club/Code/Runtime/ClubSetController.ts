@@ -1,6 +1,7 @@
 import { Button, Node } from 'cc';
 import { ProtocolClient } from '../../../Common/Code/Runtime/network/ProtocolClient';
 import { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
+import { coverClubViewportOverlay } from './LegacyClubLandscapeAdapter';
 
 interface ManagementContext {
     id?: number;
@@ -28,7 +29,7 @@ export class ClubSetController {
 
     public install(): void {
         this.forms.register('ui/club/ClubSet', { zOrder: 9, lifecycle: {
-            onShow: (form, context) => { this.dispose(); this.showManager(form, context); this.bindManager(form); },
+            onShow: (form, context) => { this.dispose(); this.showManager(form, context); this.bindManager(form); coverClubViewportOverlay(form.node, 'mask'); },
             onClose: () => this.dispose(), onDestroy: () => this.dispose(),
         }});
 

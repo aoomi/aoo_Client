@@ -46,7 +46,20 @@ export class CommonRoomSocialController {
         if (existing) return existing;
         const sent = this.transport.send(normalizedCommand, Object.freeze({ ...payload }));
         this.traceSend(normalizedCommand);
-        const operation = sent.finally(() => {
+        const operation = sent.then(result => {
+            if (normalizedCommand.startsWith('chat.') && result && typeof result === 'object') {
+                const body = result as Record<string, unknown>;
+                const ack = body.payload && typeof body.payload === 'object'
+                    ? body.payload as Record<string, unknown> : body;
+                // Some deliveries reach the sender via the correlated reply
+                // before the room broadcast. Use the same identity to dedupe.
+                if ('quickId' in ack && ('sourceSeatId' in ack || 'seatId' in ack)) {
+                    try { this.receive('room.quick_text', ack); }
+                    catch (error) { console.warn('[CommonRoomChatRender]', error); }
+                }
+            }
+            return result;
+        }).finally(() => {
             if (this.pending.get(normalizedOperation) === operation) this.pending.delete(normalizedOperation);
         });
         this.pending.set(normalizedOperation, operation);

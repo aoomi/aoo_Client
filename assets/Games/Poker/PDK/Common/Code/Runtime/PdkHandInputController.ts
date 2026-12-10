@@ -662,9 +662,9 @@ public isInteractiveRoomControlAtUi(uiX: number, uiY: number): boolean {
             'Btn/Btn_NoGrab', 'Btn/Btn_GrabDealer',
             'Btn/Btn_Back', 'Btn/Btn_More', 'Btn/Btn_Chat', 'Btn/Btn_Voice',
             'Btn/Btn_SmallSettlement', 'WaitingActions/Btn_Ready', 'WaitingActions/Btn_Start',
-            'CardCounter/MoreMenu/MoreItems/Btn_Settings',
-            'CardCounter/MoreMenu/MoreItems/Btn_DissolveRoom',
-            'CardCounter/MoreMenu/MoreItems/Btn_RoomRule',
+            'Btn/MoreMenu/MoreItems/Btn_Settings',
+            'Btn/MoreMenu/MoreItems/Btn_DissolveRoom',
+            'Btn/MoreMenu/MoreItems/Btn_RoomRule',
         ];
         const point = new Vec3(uiX, uiY, 0);
         for (const root of roots) {

@@ -694,6 +694,7 @@ export class PdkRuntime {
             seatCount: view.playerCount,
             localSeatId,
             seats: Object.freeze(seats),
+            rounds: { current: view.roundNo, total: view.roundLimit },
         }), Object.freeze({ stateVersion: view.stateVersion, roundNo: view.roundNo }));
     }
 

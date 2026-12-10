@@ -159,7 +159,6 @@ export class CD299LandscapeRoomViewComponent extends Component implements CD299R
         this.audio?.destroy();
         this.audio = new CD299RoomAudioPresenter(this.node);
         void this.audio.playMusic();
-        this.commonLabel('RoomInfo/Lb_RoomId', `房间号：${roomId}`);
         this.commonVisible('RubCard', false);
         this.commonVisible('CardCounter/Bg_CardCounter', false);
         this.commonVisible('CardCounter/HorizontalLine', false);
@@ -226,7 +225,7 @@ export class CD299LandscapeRoomViewComponent extends Component implements CD299R
         this.unbindController();
     }
 
-    public showPhase(phase: CD299Phase, round: number, roundLimit: number, roomEndText?: string): void {
+    public showPhase(phase: CD299Phase, round: number): void {
         this.currentPhase = phase;
         const observedRound = observedRoomRound?.roomId === this.roomId ? observedRoomRound.round : undefined;
         const changedRound = round > 0 && observedRound !== undefined && round !== observedRound;
@@ -234,7 +233,6 @@ export class CD299LandscapeRoomViewComponent extends Component implements CD299R
         observedRoomRound = { roomId: this.roomId, round };
         const label = this.find('GameState')?.getComponent(Label) ?? this.find('Phase')?.getComponent(Label);
         if (label) label.string = `第${round}局 · ${PHASE_TEXT[phase]}`;
-        this.commonLabel('RoomInfo/Lb_Round', roomEndText ?? `局数：${round}/${roundLimit}`);
         if (changedRound) this.beginOpeningAnimation(round);
     }
 
@@ -1644,11 +1642,6 @@ export class CD299LandscapeRoomViewComponent extends Component implements CD299R
     private commonVisible(path: string, active: boolean): void {
         const node = this.commonPath(path);
         if (node) node.active = active;
-    }
-
-    private commonLabel(path: string, value: string): void {
-        const label = this.commonPath(path)?.getComponent(Label);
-        if (label) label.string = value;
     }
 
     private commonPosition(path: string, x: number, y: number): void {

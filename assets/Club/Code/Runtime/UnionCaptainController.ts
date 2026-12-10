@@ -3,7 +3,7 @@ import { ProtocolClient } from '../../../Common/Code/Runtime/network/ProtocolCli
 import { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
 import { NumKeyHandle, NumKeyService } from '../../../Common/Code/Runtime/ui/NumKeyService';
 import { clubUserDisplayId, setClubDynamicLabel } from './ClubDynamicLabel';
-import { ScrollEvents } from '../../../Common/Code/UI/UnifiedScroll';
+import { InfiniteScrollTrigger } from '../../../Common/Code/UI/InfiniteScrollTrigger';
 import { applyRemarkChange, remarkUserContext } from '../../../Modules/Profile/Code/RemarkController';
 
 interface PromotionContext {
@@ -40,6 +40,9 @@ const CAPTAIN_COLUMNS = [
 ] as const;
 const CAPTAIN_SECOND_COLUMNS = [
     { id: 0, name: 'MyCommission' }, { id: 1, name: 'TeamWarning' }, { id: 2, name: 'UserWarning' },
+] as const;
+const MANAGER_DATE_BUTTONS = [
+    'Btn_Today', 'Btn_Yesterday', 'Btn_BeforeYesterday', 'Btn_Day_0', 'Btn_Day_1', 'Btn_Day_2', 'Btn_Day_3',
 ] as const;
 const CLUB_BELONG_PATH = 'ui/club/ClubBelong';
 
@@ -213,7 +216,7 @@ export class UnionCaptainController {
         if (path === 'ui/club/UnionCaptain') {
             this.markCaptain(form.node);
             this.bindCaptainColumns(form.node);
-            for (const name of ['btn_search', 'btn_addPromoter', 'btn_setShowData', 'searchInput', 'content', 'demo', ...Array.from({ length: 7 }, (_, i) => `btn_tian${i}`)]) {
+            for (const name of ['btn_search', 'btn_addPromoter', 'searchInput', 'content', 'demo', ...Array.from({ length: 7 }, (_, i) => `btn_tian${i}`)]) {
                 if (!this.desc(form.node, name)) throw new Error(`[UnionCaptain] 缺少必需节点 ${name}`);
             }
             const demo = this.desc(form.node, 'demo')!;
@@ -243,18 +246,11 @@ export class UnionCaptainController {
         } else this.click(form.node, 'btn_close', () => this.forms.close(path));
         this.click(form.node, 'btn_search', () => { void this.load(); });
         this.click(form.node, 'btn_commonOp', () => this.selectManagerPeriod(-1));
+        const dateMenu = this.managerDateMenu(form.node);
+        if (dateMenu) this.click(dateMenu, 'Btn_More', () => this.toggleManagerDateMenu(form.node));
         for (let i = 0; i <= 6; i += 1) this.click(form.node, `btn_tian${i}`, () => this.selectManagerPeriod(i));
         this.click(form.node, 'btn_addPromoter', () => { void this.forms.show('ui/club/ClubAddUser', { ...this.context, clubId: this.clubId(), mode: 'captain' }); });
         this.click(form.node, 'btn_yaoqing', () => { void this.forms.show('ui/club/UIClubPromoterAdd', this.context); });
-        this.click(form.node, 'btn_setShowData', () => {
-            const columns = this.captainColumns.get(form.node);
-            if (columns) {
-                if (Number(this.context.minister ?? 0) === 2) columns.panel.active = true;
-                else void this.tip('无权限修改队长列表显示设置');
-                return;
-            }
-            void this.forms.show(Number(this.context.skinType ?? 0) === 2 ? 'ui/club_2/UIPromoterShowSetting_2' : 'ui/club/ClubPromoterView', this.context);
-        });
     }
 
     private captainPath(root: Node, path: string): Node | null {
@@ -411,6 +407,7 @@ export class UnionCaptainController {
     }
     private showManager(form: LegacyForm, value: unknown): void {
         this.form = form; this.context = this.value(value); this.type = 0;
+        this.setManagerDateMenu(form.node, false);
         if (this.captainColumns.has(form.node)) {
             this.captainData = [];
             this.captainSortKey = null;
@@ -423,7 +420,7 @@ export class UnionCaptainController {
         }
         const edit = this.desc(form.node, 'searchInput') ? this.desc(this.desc(form.node, 'searchInput')!, 'EditBox')?.getComponent(EditBox) : null; if (edit) edit.string = '';
         const creator = Number(this.context.minister ?? 0) === 2;
-        this.active(form.node, 'btn_addPromoter', creator); this.active(form.node, 'btn_setShowData', creator);
+        this.active(form.node, 'btn_addPromoter', creator);
         this.active(form.node, 'btn_yaoqing', !creator && Number(this.context.invite ?? 0) !== 0);
         this.updateManagerDates();
         this.updateManagerPeriodState();
@@ -431,11 +428,41 @@ export class UnionCaptainController {
     }
 
     private selectManagerPeriod(type: number): void {
-        if (this.type === type) return;
+        const changed = this.type !== type;
         this.type = type;
         this.updateManagerPeriodState();
+        const root = this.form?.node;
+        if (root) {
+            this.setManagerDateMenu(root, false);
+            const selected = this.desc(root, `btn_tian${type}`);
+            const text = selected ? this.desc(selected, 'lb')?.getComponent(Label)?.string : '';
+            const menu = this.managerDateMenu(root);
+            const more = menu ? this.captainPath(menu, 'Btn_More') : null;
+            if (text && more) this.label(more, 'lb', text);
+        }
+        if (!changed) return;
         console.info('[ClubPromotion] manager-period-selected', { clubId: this.clubId(), type });
         void this.load();
+    }
+
+    private managerDateMenu(root: Node): Node | null {
+        return this.captainPath(root, 'Time') ?? this.captainPath(root, 'Left/Time');
+    }
+
+    private setManagerDateMenu(root: Node, open: boolean): void {
+        const menu = this.managerDateMenu(root);
+        if (!menu) return;
+        for (const name of MANAGER_DATE_BUTTONS) {
+            const button = this.captainPath(menu, name);
+            if (button) button.active = open;
+        }
+    }
+
+    private toggleManagerDateMenu(root: Node): void {
+        const menu = this.managerDateMenu(root);
+        if (!menu) return;
+        const open = !MANAGER_DATE_BUTTONS.some(name => this.captainPath(menu, name)?.active);
+        this.setManagerDateMenu(root, open);
     }
 
     private updateManagerPeriodState(): void {
@@ -808,7 +835,7 @@ export class UnionCaptainController {
         this.active(form.node, 'btn_last', false);
         this.active(form.node, 'page', false);
         const scroll = this.desc(form.node, 'layout')?.parent?.parent?.getComponent(ScrollView);
-        if (scroll) this.disposers.push(ScrollEvents.onBottom(scroll, () => {
+        if (scroll) this.disposers.push(InfiniteScrollTrigger.bind(scroll, () => {
             if (!this.subordinateLoading) { this.type += 1; void this.loadSubordinates(false); }
         }));
         this.click(form.node, 'btn_search', () => { this.type = 1; void this.loadSubordinates(true); });
@@ -1143,7 +1170,7 @@ export class UnionCaptainController {
         }
         const aliases: Record<string, string> = {
             btn_close: 'Btn_Close', btn_search: 'Btn_Find', btn_addPromoter: 'Btn_AddCaptain',
-            btn_yaoqing: 'Btn_InviteUser', btn_setShowData: 'Btn_ShowSet', searchInput: 'FindUser',
+            btn_yaoqing: 'Btn_InviteUser', searchInput: 'FindUser',
             content: 'Content', demo: 'Demo', controlNode: 'Btns', Avatar: 'Head',
             lb_bigWinNum: 'BigWinNum', lb_record: 'Record', lb_contributionCent: 'ContributionCent', lb_teamWarning: 'TeamWarning', lb_personalWarning: 'UserWarning', lb_userName: 'Name', lb_userId: 'ID', lb_userNum: 'UserNum', lb_jushu: 'RoomNum',
             lb_bili: 'Commission',
@@ -1154,12 +1181,18 @@ export class UnionCaptainController {
             btn_ClubCentWarning: 'Btn_TeamWarning', btn_spWarningPersonal: 'Btn_UserWarning',
             btn_selfFenCheng: 'Btn_MyCommission', btn_Examine: 'Btn_Audit',
             btn_ShowBtn: 'Btn_Show', on: 'YesSelect', off: 'NoSelect', lb: 'Label',
-            btn_tian0: 'Btn_Today', btn_tian1: 'Btn_Yesterday', btn_tian2: 'BtnBeforeYesterday',
+            btn_tian0: 'Btn_Today', btn_tian1: 'Btn_Yesterday', btn_tian2: 'Btn_BeforeYesterday',
             btn_tian3: 'Btn_Day_0', btn_tian4: 'Btn_Day_1', btn_tian5: 'Btn_Day_2', btn_tian6: 'Btn_Day_3',
         };
         // These legacy controls are absent from the saved Captain design.
         if (name === 'btn_control' || name === 'btn_commonOp') return null;
         const target = aliases[name] ?? name;
+        if (name.startsWith('btn_tian') && root.name === 'UnionCaptain') {
+            const dateFilters = this.captainPath(root, 'Time')
+                ?? this.captainPath(root, 'Left/Time');
+            const toggle = dateFilters ? this.captainPath(dateFilters, target) : null;
+            return toggle?.getComponent(Button) ? toggle : null;
+        }
         const matches: Array<{ node: Node; path: string }> = [];
         const visit = (node: Node, path: string): void => {
             if (node.name === 'SecondaryPopup') return;

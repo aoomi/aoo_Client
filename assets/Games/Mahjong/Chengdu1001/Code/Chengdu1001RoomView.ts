@@ -82,6 +82,7 @@ export interface Chengdu1001RoomActions {
 /** Creator-native Chengdu1001 table. It projects authority state and emits intents only. */
 export class Chengdu1001RoomView {
     public readonly root = new Node('Chengdu1001AuthoritativeRoom');
+    private readonly backdrop = new Node('Chengdu1001TableBackdrop');
     private readonly selectedTiles = new Set<number>();
     private snapshot: Chengdu1001RoomSnapshot | null = null;
     private localSeat = -1;
@@ -104,6 +105,22 @@ export class Chengdu1001RoomView {
 
         this.mountMahjongRoomPrefab(mahjongRoomPresentationPrefab);
         this.validateNativeTree();
+    }
+
+    public mount(parent: Node): void {
+        const table = this.requireTable();
+        const background = this.requireNode(table, 'BG');
+        // Only the opaque board goes below CommonRoom. Keep tiles, effects and
+        // settlements in their original foreground band above the shared shell.
+        this.setLayerRecursively(this.backdrop);
+        this.backdrop.addComponent(UITransform).setContentSize(1600, 900);
+        const widget = this.backdrop.addComponent(Widget);
+        widget.isAlignHorizontalCenter = widget.isAlignVerticalCenter = true;
+        widget.horizontalCenter = table.position.x;
+        widget.verticalCenter = table.position.y;
+        background.setParent(this.backdrop);
+        parent.addChild(this.backdrop);
+        parent.addChild(this.root);
     }
 
     public render(snapshot: Chengdu1001RoomSnapshot, localUserId: number): void {
@@ -139,6 +156,7 @@ export class Chengdu1001RoomView {
     public destroy(): void {
         this.tableView = null;
         if (this.root.isValid) this.root.destroy();
+        if (this.backdrop.isValid) this.backdrop.destroy();
     }
     private renderOperationEffects(previous: Chengdu1001RoomSnapshot | null, next: Chengdu1001RoomSnapshot): void {
         if (!this.actionSpines?.size || next.stateVersion <= this.lastEffectVersion) return;

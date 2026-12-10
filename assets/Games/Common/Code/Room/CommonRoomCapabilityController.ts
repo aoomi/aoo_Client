@@ -1,4 +1,4 @@
-import { Button, Node, Widget } from 'cc';
+import { Button, Node, UITransform, Widget } from 'cc';
 import type { CommonRoomChatController } from './CommonRoomChatController';
 import type { CommonRoomVoiceController } from './CommonRoomVoiceController';
 import type { RoomSettlementHistory } from './RoomSettlementHistory';
@@ -21,8 +21,8 @@ export interface CommonRoomCapabilityNodes {
 
 const COMMON_ROOM_PATHS = Object.freeze({
     moreButton: 'Btn/Btn_More',
-    moreMenu: 'CardCounter/MoreMenu',
-    moreItems: 'CardCounter/MoreMenu/MoreItems',
+    moreMenu: 'Btn/MoreMenu',
+    moreItems: 'Btn/MoreMenu/MoreItems',
     chatButton: 'Btn/Btn_Chat',
     voiceButton: 'Btn/Btn_Voice',
     settlementHistoryButton: 'Btn/Btn_SmallSettlement',
@@ -41,6 +41,7 @@ export class CommonRoomCapabilityController {
     private installed = false;
     private destroyed = false;
     private moreOpened = false;
+    private moreMenuLayoutOverridden = false;
     private voicePressed = false;
 
     public constructor(
@@ -67,7 +68,10 @@ export class CommonRoomCapabilityController {
         this.setEnabled(this.nodes.settlementHistoryButton, this.capabilities.settlementHistory);
         if (this.nodes.moreItems) this.nodes.moreItems.active = false;
         if (this.capabilities.more) this.bindClick('more', this.nodes.moreButton, () => this.toggleMore());
-        if (this.capabilities.chat) this.bindClick('chat', this.nodes.chatButton, () => this.run(this.chat.open()));
+        if (this.capabilities.chat) this.bindClick('chat', this.nodes.chatButton, () => {
+            this.closeMoreMenu();
+            this.run(this.chat.open());
+        });
         if (this.capabilities.settlementHistory) {
             this.bindClick('settlementHistory', this.nodes.settlementHistoryButton, () => this.run(this.history.toggle()));
         }
@@ -101,6 +105,7 @@ export class CommonRoomCapabilityController {
         const widget = menu.getComponent(Widget);
         if (widget) widget.enabled = false;
         menu.setPosition(layout.x, layout.y, layout.z ?? 0);
+        this.moreMenuLayoutOverridden = true;
     }
 
     public destroy(): void {
@@ -115,7 +120,32 @@ export class CommonRoomCapabilityController {
 
     private toggleMore(): void {
         this.moreOpened = !this.moreOpened;
+        if (this.moreOpened && !this.moreMenuLayoutOverridden) this.anchorMoreMenu();
         if (this.nodes.moreItems?.isValid) this.nodes.moreItems.active = this.moreOpened;
+    }
+
+    /** Btn_More and MoreMenu share Btn as their parent, never the transparent card counter. */
+    private anchorMoreMenu(): void {
+        const { moreButton: button, moreMenu: menu } = this.nodes;
+        if (!button?.isValid || !menu?.isValid || !button.parent || button.parent !== menu.parent) return;
+        const buttonTransform = button.getComponent(UITransform);
+        const menuTransform = menu.getComponent(UITransform);
+        if (!buttonTransform || !menuTransform) return;
+        const menuWidget = menu.getComponent(Widget);
+        const buttonWidget = button.getComponent(Widget);
+        // Maintain right/top anchoring after a resize when the button is itself
+        // anchored that way. Games using a custom button position still inherit
+        // its actual location, including NN/CX layouts with their Widget off.
+        if (menuWidget && buttonWidget?.enabled && buttonWidget.isAlignTop && buttonWidget.isAlignRight) {
+            menuWidget.enabled = true;
+            menuWidget.top = buttonWidget.top + buttonTransform.height;
+            menuWidget.right = buttonWidget.right + (buttonTransform.width - menuTransform.width) / 2;
+            menuWidget.updateAlignment();
+            return;
+        }
+        if (menuWidget) menuWidget.enabled = false;
+        menu.setPosition(button.position.x, button.position.y - buttonTransform.height * buttonTransform.anchorY,
+            menu.position.z);
     }
 
     private bindClick(capability: string, node: Node | null | undefined, action: () => void): void {

@@ -83,9 +83,10 @@ test('Common default social-media session fails closed and destroys in strict or
     assert.ok(destroy, 'default session destroy block missing');
     const cancel = destroy.indexOf('media?.cancel()');
     const voice = destroy.indexOf("close('room/VoiceRecordingPanel'");
-    const chat = destroy.indexOf("close('room/ChatPanel'");
+    const chat = destroy.indexOf('closeChat(false)');
     const listeners = destroy.indexOf('listeners.splice(0)');
     assert.ok(cancel >= 0 && voice > cancel && chat > voice && listeners > chat);
+    assert.match(networkMount, /unbindChat\(\);\s*close\(chatPath, 'chat'\)/);
     assert.match(networkMount, /\{ stage, capability,[\s\S]*errorCode:/);
     assert.doesNotMatch(networkMount, /console\.(?:info|error)\([^\n]*(?:token|bearer|assetId|bytes|player|roomId)/i);
 });

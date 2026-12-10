@@ -74,6 +74,7 @@ export interface AooLobbyStartupOptions {
     readonly restoreClubId?: number;
     readonly startupMessage?: string;
     readonly skipRoomRecovery?: boolean;
+    readonly onAuthoritativeRoomPresented?: () => void;
 }
 
 type LobbyRegionName = 'Top' | 'Bottom' | 'Left' | 'Right' | 'Middle';
@@ -623,6 +624,7 @@ export class LobbyScreenController {
             if (runtimeEntry) {
                 await this.runtimePreloads.get(runtimeEntry.id);
                 await runtimeEntry.enter(handoff);
+                this.startupOptions.onAuthoritativeRoomPresented?.();
                 return;
             }
             if (!this.subgame) throw new Error('游戏房间启动器尚未就绪，请重试');

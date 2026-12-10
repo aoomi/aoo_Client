@@ -1,7 +1,8 @@
 import { Button, Component, EditBox, Label, Layout, Node, RichText, ScrollView, Toggle, instantiate } from 'cc';
 import { ProtocolClient } from '../../../Common/Code/Runtime/network/ProtocolClient';
 import { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
-import { ScrollEvents } from '../../../Common/Code/UI/UnifiedScroll';
+import { InfiniteScrollTrigger } from '../../../Common/Code/UI/InfiniteScrollTrigger';
+import { coverClubViewportOverlay } from './LegacyClubLandscapeAdapter';
 
 interface MessageContext {
     id?: number; clubId?: number; unionId?: number; name?: string; unionName?: string; unionSign?: number;
@@ -24,6 +25,9 @@ export class ClubDynamicController {
     private msgDisposers: Array<() => void> = [];
     private msgRows: Node[] = [];
     private msgVersion = 0;
+    private dynamicRequest = 0;
+    private dynamicLoading = false;
+    private dynamicPendingRefresh = false;
     private msgBindings: { scroll: ScrollView; content: Node; template: Node; target: EditBox; operator: EditBox } | null = null;
     private dynamicPage = 1;
     private dynamicDate = 0;
@@ -39,7 +43,7 @@ export class ClubDynamicController {
         this.forms.register('ui/club/ClubDynamic', {
             zOrder: 9,
             lifecycle: {
-                onShow: (form, context) => this.openEmbeddedDynamic(form, context),
+                onShow: (form, context) => { this.openEmbeddedDynamic(form, context); coverClubViewportOverlay(form.node, 'Bg'); },
                 onClose: () => this.closeEmbeddedDynamic(),
                 onDestroy: () => this.closeEmbeddedDynamic(),
             },
@@ -47,7 +51,7 @@ export class ClubDynamicController {
         this.forms.register('ui/club/ClubMsg', {
             zOrder: 9,
             lifecycle: {
-                onShow: (form, context) => this.showDynamic(form, context),
+                onShow: (form, context) => { this.showDynamic(form, context); coverClubViewportOverlay(form.node, 'Mask'); },
                 onClose: () => this.closeDynamic(),
                 onDestroy: () => this.closeDynamic(),
             },
@@ -84,6 +88,7 @@ export class ClubDynamicController {
     private embeddedType = 0;
     private embeddedLoading = false;
     private embeddedCache: DynamicRow[] = [];
+    private embeddedRenderedCount = 0;
     private embeddedServerPage = 0;
     private embeddedExhausted = false;
 
@@ -150,7 +155,7 @@ export class ClubDynamicController {
         this.embeddedContent = scroll.content;
         for (const template of templates) template.active = false;
         this.embeddedPage = 1; this.embeddedDate = 0; this.embeddedType = 0;
-        this.embeddedCache = []; this.embeddedServerPage = 0; this.embeddedExhausted = false;
+        this.embeddedCache = []; this.embeddedRenderedCount = 0; this.embeddedServerPage = 0; this.embeddedExhausted = false;
         const bind = (node: Node, event: string, listener: () => void): void => {
             node.on(event, listener); this.embeddedDisposers.push(() => node.off(event, listener));
         };
@@ -160,7 +165,7 @@ export class ClubDynamicController {
             closing = true;
             this.forms.close('ui/club/ClubDynamic');
         });
-        this.embeddedDisposers.push(ScrollEvents.onBottom(scroll, () => {
+        this.embeddedDisposers.push(InfiniteScrollTrigger.bind(scroll, () => {
             if (!this.embeddedLoading && !this.embeddedExhausted) void this.loadEmbeddedDynamic(this.embeddedPage + 1);
         }));
         const dateNodes = buttons.slice(2);
@@ -190,6 +195,8 @@ export class ClubDynamicController {
         this.embeddedVersion += 1; this.embeddedLoading = false;
         this.embeddedCache = []; this.embeddedServerPage = 0; this.embeddedExhausted = false;
         this.clearEmbeddedRows();
+        this.embeddedRenderedCount = 0;
+        this.embeddedNode(this.embedded.node, 'DynamicInfo', ScrollView).getComponent(ScrollView)?.scrollToTop();
         void this.loadEmbeddedDynamic(1);
     }
 
@@ -227,13 +234,13 @@ export class ClubDynamicController {
             if (version !== this.embeddedVersion || form !== this.embedded) return;
             if (page > 1 && (page - 1) * 20 >= this.embeddedCache.length) return;
             this.embeddedPage = page;
-            this.renderEmbeddedRows(this.embeddedCache.slice((page - 1) * 20, page * 20));
-            this.embeddedNode(form.node, 'DynamicInfo', ScrollView).getComponent(ScrollView)!.scrollToTop();
+            const newRows = this.embeddedCache.slice(this.embeddedRenderedCount);
+            this.renderEmbeddedRows(newRows);
+            this.embeddedRenderedCount = this.embeddedCache.length;
         } finally { if (version === this.embeddedVersion) this.embeddedLoading = false; }
     }
 
     private renderEmbeddedRows(rows: DynamicRow[]): void {
-        this.clearEmbeddedRows();
         const types = [[1,114,124,133],[2,115,125,134],[122,131,1020],[123,132,1021],[119,126,1006,1008,1013],
             [120,121],[129,130],[1009,1010,1011],[3,48,49],[1012],[40,41,46,47],[137,138,139,140],
             [50,51],[1014],[1016,1017,1018,1019],[1022,1023],[1024]];
@@ -368,7 +375,7 @@ export class ClubDynamicController {
         for (const dispose of this.embeddedDisposers.splice(0)) dispose();
         this.clearEmbeddedRows();
         this.embedded = null; this.embeddedContent = null; this.embeddedTemplates = [];
-        this.embeddedCache = []; this.embeddedLoading = false;
+        this.embeddedCache = []; this.embeddedRenderedCount = 0; this.embeddedLoading = false;
     }
 
     /** ClubMsg bindings are scoped to this form or one generated row. */
@@ -418,21 +425,26 @@ export class ClubDynamicController {
             this.msgDisposers.push(() => node.off(Button.EventType.CLICK, listener));
         };
         click(close, () => this.forms.close('ui/club/ClubMsg'));
-        click(find, () => { this.dynamicPage = 1; void this.loadDynamic(); });
+        click(find, () => this.restartDynamicQuery());
         click(more, () => { const visible = !dates.some(node => node.active); dates.forEach(node => { node.active = visible; }); });
         dates.forEach((node, index) => click(node, () => {
-            this.dynamicDate = index; this.dynamicPage = 1; dateLabel.string = titles[index];
-            hideDates(); void this.loadDynamic();
+            this.dynamicDate = index; dateLabel.string = titles[index];
+            hideDates(); this.restartDynamicQuery();
         }));
         tabs.forEach((node, index) => {
             const listener = (): void => {
                 if (!node.getComponent(Toggle)!.isChecked) return;
-                this.dynamicFilter = filters[index]; this.dynamicPage = 1; void this.loadDynamic();
+                this.dynamicFilter = filters[index]; this.restartDynamicQuery();
             };
             node.on(Toggle.EventType.TOGGLE, listener);
             this.msgDisposers.push(() => node.off(Toggle.EventType.TOGGLE, listener));
         });
-        void this.loadDynamic();
+        this.restartDynamicQuery();
+        this.msgDisposers.push(InfiniteScrollTrigger.bind(scroll, () => {
+            if (this.dynamicLoading) return;
+            this.dynamicPage += 1;
+            void this.loadDynamic();
+        }));
     }
 
     private clearMsgRows(): void {
@@ -443,34 +455,75 @@ export class ClubDynamicController {
 
     private closeDynamic(): void {
         this.msgVersion += 1;
+        this.dynamicRequest += 1;
+        this.dynamicLoading = false;
+        this.dynamicPendingRefresh = false;
         for (const dispose of this.msgDisposers.splice(0)) dispose();
         this.clearMsgRows();
         if (this.msgBindings?.template.isValid) this.msgBindings.template.active = false;
         this.msgBindings = null; this.dynamicForm = null; this.msgContext = {};
     }
 
+    private restartDynamicQuery(): void {
+        this.msgVersion += 1;
+        this.dynamicPage = 1;
+        this.dynamicPendingRefresh = true;
+        this.clearMsgRows();
+        this.msgBindings?.scroll.scrollToTop();
+        if (this.dynamicLoading) return;
+        this.dynamicPendingRefresh = false;
+        void this.loadDynamic();
+    }
+
     private async loadDynamic(): Promise<void> {
         const form = this.dynamicForm; const bindings = this.msgBindings;
         if (!form || !bindings) return;
-        const version = ++this.msgVersion;
+        if (this.dynamicLoading) return;
+        const requestId = ++this.dynamicRequest;
+        const version = this.msgVersion;
+        const page = this.dynamicPage;
+        this.dynamicLoading = true;
         const pid = this.numericInput(bindings.target);
         const execPid = this.numericInput(bindings.operator);
-        if (pid < 0 || execPid < 0) { await this.tip('请输入正确的成员ID'); return; }
-        const filter = [...this.dynamicFilter];
-        let result: unknown;
-        try {
-            result = await this.client.request<unknown>('club.CClubDynamic', {
-                clubId: Number(this.msgContext.id ?? this.msgContext.clubId ?? 0),
-                unionId: Number(this.msgContext.unionId ?? 0), pageNum: this.dynamicPage,
-                getType: this.dynamicDate, pid, execPid,
-            });
-        } catch (error: unknown) {
-            if (version === this.msgVersion && this.dynamicForm === form) await this.tip(this.error(error, '获取俱乐部动态失败'));
+        if (pid < 0 || execPid < 0) {
+            this.dynamicLoading = false;
+            this.dynamicPage = Math.max(1, page - 1);
+            await this.tip('请输入正确的成员ID');
             return;
         }
-        if (version !== this.msgVersion || this.dynamicForm !== form || !form.node.isValid) return;
-        const rows = this.rows(result).filter(row => !filter.length || filter.includes(Number(row.execType ?? 0)));
-        this.clearMsgRows();
+        const filter = [...this.dynamicFilter];
+        let continuePastFilteredPage = false;
+        try {
+            const result = await this.client.request<unknown>('club.CClubDynamic', {
+                clubId: Number(this.msgContext.id ?? this.msgContext.clubId ?? 0),
+                unionId: Number(this.msgContext.unionId ?? 0), pageNum: page,
+                getType: this.dynamicDate, pid, execPid,
+            });
+            continuePastFilteredPage = this.appendDynamicPage(result, version, form, bindings, filter, page);
+        } catch (error: unknown) {
+            if (version === this.msgVersion && this.dynamicForm === form) {
+                this.dynamicPage = Math.max(1, page - 1);
+                await this.tip(this.error(error, '获取俱乐部动态失败'));
+            }
+        } finally {
+            if (requestId === this.dynamicRequest) {
+                this.dynamicLoading = false;
+                if (this.dynamicPendingRefresh && this.dynamicForm) {
+                    this.dynamicPendingRefresh = false;
+                    void this.loadDynamic();
+                } else if (continuePastFilteredPage && this.dynamicForm === form) {
+                    this.dynamicPage = page + 1;
+                    void this.loadDynamic();
+                }
+            }
+        }
+    }
+
+    private appendDynamicPage(result: unknown, version: number, form: LegacyForm, bindings: { scroll: ScrollView; content: Node; template: Node; target: EditBox; operator: EditBox }, filter: number[], page: number): boolean {
+        if (version !== this.msgVersion || this.dynamicForm !== form || !form.node.isValid) return false;
+        const sourceRows = this.rows(result);
+        if (!sourceRows.length && page > 1) { this.dynamicPage = page - 1; return false; }
+        const rows = sourceRows.filter(row => !filter.length || filter.includes(Number(row.execType ?? 0)));
         for (const row of rows) {
             const node = instantiate(bindings.template);
             this.msgRows.push(node);
@@ -479,7 +532,7 @@ export class ClubDynamicController {
             node.active = true; bindings.content.addChild(node);
         }
         bindings.content.getComponent(Layout)?.updateLayout();
-        bindings.scroll.scrollToTop();
+        return sourceRows.length > 0 && rows.length === 0;
     }
 
     private bindSports(form: LegacyForm): void {
@@ -488,7 +541,7 @@ export class ClubDynamicController {
         this.active(form.node, 'btn_next', false);
         this.active(form.node, 'lb_page', false);
         const scroll = this.desc(form.node, 'content')?.parent?.parent?.getComponent(ScrollView);
-        if (scroll) this.disposers.push(ScrollEvents.onBottom(scroll, () => {
+        if (scroll) this.disposers.push(InfiniteScrollTrigger.bind(scroll, () => {
             if (!this.sportsLoading) { this.sportsPage += 1; void this.loadSports(false); }
         }));
         for (let index = 0; index <= 11; index += 1) this.clickNamed(form.node, `btn_ChooseType_${index}`, () => {

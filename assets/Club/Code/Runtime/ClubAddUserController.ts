@@ -1,6 +1,7 @@
 import { Button, EditBox, Label, Node } from 'cc';
 import { ProtocolClient } from '../../../Common/Code/Runtime/network/ProtocolClient';
 import { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
+import { coverClubViewportOverlay } from './LegacyClubLandscapeAdapter';
 
 type AddMode = 'user' | 'captain';
 interface Context { mode?: AddMode; id?: number; clubId?: number; unionId?: number; minister?: number; isPromotionManage?: boolean | number; levelPromotion?: number }
@@ -28,6 +29,7 @@ export class ClubAddUserController {
 
     private bind(form: LegacyForm): void {
         this.releaseBindings();
+        coverClubViewportOverlay(form.node, 'Mask');
         this.require(form.node, 'Popup/Btn_Close', Button);
         this.require(form.node, 'FindUser/EditBox', EditBox);
         this.require(form.node, 'FindUser/Btn_Find', Button);

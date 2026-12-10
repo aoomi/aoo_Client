@@ -2,6 +2,7 @@ import { Button, Component, EditBox, Label, Layout, Node, ScrollView, Toggle, in
 import { ProtocolClient } from '../../../Common/Code/Runtime/network/ProtocolClient';
 import { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
 import { setClubDynamicLabel } from './ClubDynamicLabel';
+import { coverClubViewportOverlay } from './LegacyClubLandscapeAdapter';
 
 interface ClubContext { id?: number; clubId?: number; unionId?: number; minister?: number; unionPostType?: number; groupingScope?: 'club' | 'union'; onChanged?: () => void }
 interface User { pid?: number; name?: string; iconUrl?: string }
@@ -34,7 +35,8 @@ export class LegacyClubForbidController {
 
     public install(): void {
         this.forms.register('ui/club/ClubBanDeskMate', { zOrder: 9, lifecycle: {
-            onCreate: (form) => { this.mainControls(form); }, onShow: (form, context) => this.showMain(form, context),
+            onCreate: (form) => { this.mainControls(form); coverClubViewportOverlay(form.node, 'Mask'); },
+            onShow: (form, context) => { this.showMain(form, context); coverClubViewportOverlay(form.node, 'Mask'); },
             onClose: () => this.clearMain(), onDestroy: () => this.clearMain(),
         }});
         this.forms.register('ui/club/UIForbidUserList', { zOrder: 10, lifecycle: {

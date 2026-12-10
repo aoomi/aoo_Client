@@ -116,7 +116,6 @@ export class NnRoomViewComponent extends Component implements NnRoomView {
         this.commonRoom = commonRoom;
         this.realTimeRecordView?.destroy();
         this.realTimeRecordView = new NnRealTimeRecordView(this.node, realTimeRecordPrefab);
-        this.commonLabel('RoomInfo/Lb_RoomId', `房间号：${roomId}`);
         this.commonVisible('RubCard', false);
         this.commonVisible('CardCounter/Bg_CardCounter', false);
         this.commonVisible('CardCounter/HorizontalLine', false);
@@ -182,7 +181,6 @@ export class NnRoomViewComponent extends Component implements NnRoomView {
 
     public showPhase(phase: NnPhase, round: number, roundLimit: number): void {
         if (this.phaseLabel) this.phaseLabel.string = `第${round}/${roundLimit}局 · ${PHASE_TEXT[phase]}`;
-        this.commonLabel('RoomInfo/Lb_Round', `局数：${round}/${roundLimit}`);
     }
     public showBanker(seat: number): void {
         this.bankerMarks.forEach((mark, index) => { if (mark?.isValid) mark.active = index === seat; });
@@ -319,11 +317,6 @@ export class NnRoomViewComponent extends Component implements NnRoomView {
     }
 
     private commonPath(path: string): Node | null { return this.commonRoom?.getChildByPath(path) ?? null; }
-
-    private commonLabel(path: string, value: string): void {
-        const label = this.commonPath(path)?.getComponent(Label);
-        if (label) label.string = value;
-    }
 
     private commonVisible(path: string, active: boolean): void {
         const node = this.commonPath(path);

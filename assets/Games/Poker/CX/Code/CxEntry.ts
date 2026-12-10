@@ -165,7 +165,10 @@ export class CxGameRuntimeEntry implements GameRuntimeEntry {
             return Object.freeze({ seatId, occupied: true, playerId,
                 displayName: `玩家${playerId}`, score: Number.isFinite(score) ? score : 0 });
         });
-        const view: CommonRoomPublicView = Object.freeze({ seatCount, localSeatId, seats: Object.freeze(seats) });
+        const view: CommonRoomPublicView = Object.freeze({ seatCount, localSeatId, seats: Object.freeze(seats),
+            rounds: { current: snapshot.round,
+                total: snapshot.rules.roundCount, durationMinutes: snapshot.rules.roomDurationMinutes },
+        });
         publishCommonRoomPublicView(this.roomId, view,
             Object.freeze({ stateVersion: snapshot.stateVersion, roundNo: snapshot.round }));
     }

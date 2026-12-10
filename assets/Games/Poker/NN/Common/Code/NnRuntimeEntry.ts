@@ -164,7 +164,9 @@ export class NnGameRuntimeEntry implements GameRuntimeEntry {
                 displayName: String(snapshot.playerNames?.[seatId] ?? `玩家${playerId}`).trim() || `玩家${playerId}`,
                 score: Number.isFinite(score) ? score : 0 });
         });
-        const view: CommonRoomPublicView = Object.freeze({ seatCount, localSeatId, seats: Object.freeze(seats) });
+        const view: CommonRoomPublicView = Object.freeze({ seatCount, localSeatId, seats: Object.freeze(seats),
+            rounds: { current: snapshot.round, total: snapshot.roundLimit },
+        });
         publishCommonRoomPublicView(this.roomId, view,
             Object.freeze({ stateVersion: snapshot.stateVersion, roundNo: snapshot.round }));
     }

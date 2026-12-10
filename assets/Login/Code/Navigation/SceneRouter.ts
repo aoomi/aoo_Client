@@ -441,12 +441,42 @@ export class SceneRouter {
             }
         }
         this.lobby?.destroy();
-        this.lobby = new LobbyScreenController(account, activeRole, protocol, () => this.logout(), this.roomRecovery,
-            startup ?? undefined, (reason) => this.handleInvalidLobbySession(reason),
-            target => this.returnFromRoom(account, activeRole, target));
-        const mounted = await this.lobby.mount(parent);
-        if (!startup?.restoreLastClubBeforeShow) hostRouteStore.save(String(account.accountId), { name: 'lobby' });
+        const generation = this.navigationGeneration;
+        const lobbyTransition = this.startupTransition;
+        let roomPresented = false;
+        const lobby: LobbyScreenController = new LobbyScreenController(
+            account, activeRole, protocol, () => this.logout(), this.roomRecovery,
+            {
+                ...startup,
+                onAuthoritativeRoomPresented: () => {
+                    if (this.lobby !== lobby || generation !== this.navigationGeneration || this.disposed) return;
+                    roomPresented = true;
+                    this.finishLobbyTransitionForPresentedRoom(lobbyTransition);
+                },
+            },
+            (reason) => this.handleInvalidLobbySession(reason),
+            target => this.returnFromRoom(account, activeRole, target),
+        );
+        this.lobby = lobby;
+        const mounted = await lobby.mount(parent);
+        // Late lobby initialization must not overwrite the successfully presented room's return route.
+        if (this.lobby === lobby && generation === this.navigationGeneration && !roomPresented
+            && !startup?.restoreLastClubBeforeShow) {
+            hostRouteStore.save(String(account.accountId), { name: 'lobby' });
+        }
         return mounted;
+    }
+
+    private finishLobbyTransitionForPresentedRoom(transition: PresentationTransition | null): void {
+        if (this.startupTransition !== transition || !transition?.isCurrent()) return;
+        // The lobby can already be interactive while its background initialization is pending.
+        // Only a successfully entered authoritative room supersedes this specific navigation.
+        this.startupTransition = null;
+        transition.update('房间已进入，正在提交首帧...', 0.99, 'STAGE');
+        void transition.commitAfterPresentation().catch((error: unknown) => {
+            transition.cancel();
+            console.warn('[AooTransition] room presentation superseded the lobby transition', error);
+        });
     }
 
     private async returnFromRoom(account: AuthenticatedAccount, role: RoleSession,

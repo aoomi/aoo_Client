@@ -96,6 +96,7 @@ test('Common owns More menu state and layout while PDK consumes semantic ports',
     assert.doesNotMatch(play, /Canvas\/CommonRoom|Btn\/Btn_More|MoreItems|CardCounter\/MoreMenu/);
     assert.doesNotMatch(play, /getComponent\(Widget\)/);
     assert.match(play, /commonRoomMountedView\?\.closeMoreMenu\(\)/);
-    assert.match(play, /setMoreMenuLayout/);
+    assert.doesNotMatch(play, /setMoreMenuLayout/);
+    assert.match(capability, /private anchorMoreMenu\(\)/);
     assert.match(coordinator, /playController\?\.closeCommonRoomMoreMenu\(\)/);
 });

@@ -774,6 +774,9 @@
       },
       {
         "__id__": 113
+      },
+      {
+        "__id__": 395
       }
     ],
     "_active": true,
@@ -3362,9 +3365,6 @@
     "_children": [
       {
         "__id__": 139
-      },
-      {
-        "__id__": 395
       }
     ],
     "_active": true,
@@ -9934,7 +9934,7 @@
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": {
-      "__id__": 138
+      "__id__": 28
     },
     "_children": [
       {
@@ -9961,8 +9961,8 @@
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 205.961,
-      "y": -154.818,
+      "x": 560,
+      "y": 232.5,
       "z": 0
     },
     "_lrot": {
@@ -11448,8 +11448,8 @@
     "_alignFlags": 33,
     "_target": null,
     "_left": 0,
-    "_right": 34.039,
-    "_top": 199.818,
+    "_right": 20,
+    "_top": 127.5,
     "_bottom": 0,
     "_horizontalCenter": 0,
     "_verticalCenter": 0,

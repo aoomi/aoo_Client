@@ -1,10 +1,12 @@
-import { Node, Sprite, UITransform, Vec3, view, Widget } from 'cc';
+import { Mask, Node, ScrollView, Sprite, UITransform, Vec3, view, Widget } from 'cc';
 
 const DESIGN_WIDTH = 1280;
 const DESIGN_HEIGHT = 720;
 const HALF_WIDTH = DESIGN_WIDTH / 2;
 const HALF_HEIGHT = DESIGN_HEIGHT / 2;
 const VIEWPORT_MASK_OVERSCAN = 24;
+const CLUB_MAIN_BACKGROUND_OVERSCAN = 24;
+const clubMainBackgroundSizes = new WeakMap<Node, { width: number; height: number }>();
 
 interface ScreenRect {
     x: number;
@@ -15,34 +17,82 @@ interface ScreenRect {
 
 export function adaptClubMainLandscape(root: Node): void {
     normalizeClubRoot(root);
+    coverClubMainBackground(root);
     updateWidgets(root);
 }
 
-export function adaptClubModalLandscape(root: Node): void {
+function coverClubMainBackground(root: Node): void {
+    const background = root.getChildByName('Bg');
+    const transform = background?.getComponent(UITransform);
+    const sprite = background?.getComponent(Sprite);
+    if (!background || !transform || !sprite) return;
+
+    const size = clubMainBackgroundSizes.get(background) ?? {
+        width: transform.width,
+        height: transform.height,
+    };
+    clubMainBackgroundSizes.set(background, size);
+    if (size.width <= 0 || size.height <= 0) return;
+
+    const visible = view.getVisibleSize();
+    const offsetY = Math.abs(background.position.y);
+    const targetWidth = Math.max(DESIGN_WIDTH, visible.width) + CLUB_MAIN_BACKGROUND_OVERSCAN * 2;
+    const targetHeight = Math.max(DESIGN_HEIGHT, visible.height + offsetY * 2)
+        + CLUB_MAIN_BACKGROUND_OVERSCAN * 2;
+    const scale = Math.max(1, targetWidth / size.width, targetHeight / size.height);
+
+    sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+    transform.setContentSize(Math.ceil(size.width * scale), Math.ceil(size.height * scale));
+    background.setPosition(0, background.position.y, background.position.z);
+}
+
+export function adaptClubModalLandscape(root: Node, viewportOverlay?: string): void {
     normalizeClubRoot(root);
-    if (root.name === 'UnionNone') coverUnionNoneViewport(root);
-    coverLargeBackgrounds(root, root.name === 'UnionNone');
+    const preserveViewportMask = root.name === 'UnionNone' || root.name === 'ClubRoomJoin';
+    coverLargeBackgrounds(root, preserveViewportMask);
     updateWidgets(root);
+    if (preserveViewportMask) coverViewportMask(root);
+    if (viewportOverlay) coverClubViewportOverlay(root, viewportOverlay);
     clampScreenButton(root, 'btn_close', 20);
     clampScreenButton(root, 'bg/btn_close', 20);
     clampScreenButton(root, 'bg/bg_create/btn_close', 20);
 }
 
-function coverUnionNoneViewport(root: Node): void {
-    const mask = root.getChildByName('Mask');
-    const transform = mask?.getComponent(UITransform);
-    if (!mask || !transform) return;
+function coverViewportMask(root: Node): void {
+    coverClubViewportOverlay(root, 'Mask');
+}
+
+/** Covers the visible viewport with one authored full-screen Sprite overlay/background. */
+export function coverClubViewportOverlay(root: Node, path: string): void {
+    const node = findNode(root, path);
+    const transform = node?.getComponent(UITransform);
+    const sprite = node?.getComponent(Sprite);
+    if (!node || !transform || !sprite || node.getComponent(Mask) || node.getComponent(ScrollView)) return;
+
     const visible = view.getVisibleSize();
     const parent = root.parent?.getComponent(UITransform);
-    const width = Math.max(DESIGN_WIDTH, visible.width, parent?.width ?? 0)
+    const targetWidth = Math.max(DESIGN_WIDTH, visible.width, parent?.width ?? 0)
         + VIEWPORT_MASK_OVERSCAN * 2;
-    const height = Math.max(DESIGN_HEIGHT, visible.height, parent?.height ?? 0)
+    const targetHeight = Math.max(DESIGN_HEIGHT, visible.height, parent?.height ?? 0)
         + VIEWPORT_MASK_OVERSCAN * 2;
-    disableWidget(mask);
-    const sprite = mask.getComponent(Sprite);
-    if (sprite) sprite.sizeMode = Sprite.SizeMode.CUSTOM;
-    transform.setContentSize(width, height);
-    mask.setPosition(0, 0, mask.position.z);
+    const worldScaleX = Math.max(0.0001, absoluteWorldScale(node, 'x'));
+    const worldScaleY = Math.max(0.0001, absoluteWorldScale(node, 'y'));
+
+    disableWidget(node);
+    sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+    transform.setContentSize(
+        Math.ceil(targetWidth / worldScaleX),
+        Math.ceil(targetHeight / worldScaleY),
+    );
+    node.setPosition(0, 0, node.position.z);
+}
+
+function absoluteWorldScale(node: Node, axis: 'x' | 'y'): number {
+    let scale = 1;
+    for (let current: Node | null = node; current; current = current.parent) {
+        scale *= Math.abs(axis === 'x' ? current.scale.x : current.scale.y);
+    }
+    return scale;
 }
 
 export function adaptClubMemberLandscape(root: Node): void {

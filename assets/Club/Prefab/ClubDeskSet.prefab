@@ -863,7 +863,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 139.99676652202936,
+      "width": 139.98046875,
       "height": 44.1
     },
     "_anchorPoint": {
@@ -902,7 +902,7 @@
     "_string": "房间设置",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
-    "_actualFontSize": 40.9609375,
+    "_actualFontSize": 35.875,
     "_fontSize": 35,
     "_fontFamily": "Arial",
     "_lineHeight": 35,
@@ -2213,8 +2213,6 @@
       "__id__": 0
     },
     "fileId": "d4+5YG819LKaFGljKqpNr4",
-    "instance": null,
-    "targetOverrides": null,
     "nestedPrefabInstanceRoots": null
   },
   {
@@ -4092,7 +4090,7 @@
     "_string": "输入房间名称",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
-    "_actualFontSize": 35.109375,
+    "_actualFontSize": 30.749999999999996,
     "_fontSize": 30,
     "_fontFamily": "Arial",
     "_lineHeight": 40,
@@ -4573,7 +4571,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 139.99676652202936,
+      "width": 139.98046875,
       "height": 44.1
     },
     "_anchorPoint": {
@@ -4612,7 +4610,7 @@
     "_string": "创建房间",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
-    "_actualFontSize": 40.9609375,
+    "_actualFontSize": 35.875,
     "_fontSize": 35,
     "_fontFamily": "Arial",
     "_lineHeight": 35,

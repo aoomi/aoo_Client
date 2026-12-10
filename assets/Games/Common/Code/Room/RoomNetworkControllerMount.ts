@@ -1,4 +1,6 @@
-import { Button, director, EditBox, isValid, Node } from 'cc';
+import { assetManager, AudioClip, AudioSource, Button, Color, director, EditBox, isValid,
+    Label, Node, tween, UITransform, Vec3, view, Widget, type EventMouse, type EventTouch } from 'cc';
+import { legacyLocalDataStore } from '../../../../Common/Code/Runtime/core/LegacyLocalDataStore';
 import {
     RoomReconnectController, type RoomRecoveryEvent,
 } from './RoomReconnectController';
@@ -43,6 +45,7 @@ export interface CommonRoomDefaultSocialMediaPorts {
     readonly chatWindow: CommonRoomChatWindowPort;
     readonly voiceCapture: CommonRoomVoiceCapturePort;
     readonly voiceWindow: CommonRoomVoiceWindowPort;
+    readonly playQuickText?: (quickId: number) => Promise<void>;
     readonly playVoice: (assetId: number) => Promise<void>;
     readonly destroy: () => void;
 }
@@ -138,6 +141,9 @@ export class RoomNetworkControllerMount {
         };
         const listeners: Array<() => void> = [];
         let chatActions: CommonRoomChatActions | null = null;
+        let chatRoot: Node | null = null;
+        let finishChatClose: (() => void) | null = null;
+        let quickAudio: AudioSource | null = null;
         let voiceWindowPending: Promise<void> | null = null;
         let destroyed = false;
         const headRenderer = new CommonRoomHeadRenderer();
@@ -160,53 +166,165 @@ export class RoomNetworkControllerMount {
             const scene = director.getScene();
             return scene?.isValid ? visit(scene) : visit(host);
         };
-        const bindChat = (root: Node, actions: CommonRoomChatActions): void => {
+        const chatPath = 'room/ChatPanel';
+        const unbindChat = (): void => {
             for (const dispose of listeners.splice(0)) dispose();
+        };
+        const closeChat = (animate: boolean): void => {
+            chatActions = null;
+            const root = chatRoot;
+            if (finishChatClose) {
+                if (!animate) finishChatClose();
+                return;
+            }
+            if (!animate || !root?.isValid || !root.activeInHierarchy) {
+                chatRoot = null;
+                unbindChat();
+                close(chatPath, 'chat');
+                return;
+            }
+            const original = root.position.clone();
+            const widget = root.getComponent(Widget);
+            const widgetEnabled = widget?.enabled ?? false;
+            if (widget) widget.enabled = false;
+            const movement = tween(root);
+            const timer = globalThis.setTimeout(() => finishChatClose?.(), 300);
+            const finish = (): void => {
+                if (finishChatClose !== finish) return;
+                finishChatClose = null;
+                globalThis.clearTimeout(timer);
+                movement.stop();
+                chatRoot = null;
+                unbindChat();
+                try {
+                    if (dependencies.formHost.closeAfterPointer) dependencies.formHost.closeAfterPointer(chatPath);
+                    else close(chatPath, 'chat');
+                } catch (error: unknown) {
+                    trace('close-failed', 'chat', error);
+                } finally {
+                    if (root.isValid) root.setPosition(original);
+                    if (widget?.isValid) widget.enabled = widgetEnabled;
+                }
+            };
+            finishChatClose = finish;
+            movement.to(0.18, { position: new Vec3(original.x + view.getVisibleSize().width, original.y, original.z) },
+                { easing: 'quadIn' }).call(finish).start();
+        };
+        const bindChat = (root: Node, actions: CommonRoomChatActions): void => {
+            unbindChat();
+            const input = root.getChildByPath('Popup/MessageComposer/MessageInput')?.getComponent(EditBox);
+            const sendButton = root.getChildByPath('Popup/SendButton');
+            const sendTransform = sendButton?.getComponent(UITransform);
+            if (!input || !sendButton || !sendTransform) throw new Error('COMMON_ROOM_CHAT_COMPOSER_REQUIRED');
+            const makeLabel = (name: string, parent: Node, width: number, height: number): Label => {
+                const node = new Node(name);
+                node.layer = parent.layer;
+                node.addComponent(UITransform).setContentSize(width, height);
+                parent.addChild(node);
+                const label = node.addComponent(Label);
+                label.fontSize = 22;
+                label.lineHeight = 26;
+                listeners.push(() => { if (node.isValid) node.destroy(); });
+                return label;
+            };
+            const caption = makeLabel('CommonChatSendCaption', sendButton, sendTransform.width, sendTransform.height);
+            caption.string = '发送';
+            const status = makeLabel('CommonChatStatus', root, 380, 30);
+            status.string = '';
+            status.node.setPosition(sendButton.position.x - 190, sendButton.position.y + 46);
+            status.color = new Color(141, 42, 35, 255);
+            let sending = false;
+            const send = (action: () => Promise<unknown>, after?: () => void): void => {
+                if (sending || chatActions !== actions) return;
+                sending = true;
+                status.string = '发送中…';
+                void Promise.resolve().then(action).then(() => {
+                    if (chatActions !== actions) return;
+                    after?.();
+                    status.string = '已发送';
+                }).catch(error => {
+                    if (chatActions !== actions) return;
+                    trace('action-failed', 'chat', error);
+                    const reason = error instanceof Error ? error.message : '';
+                    status.string = /disabled|禁言/i.test(reason) ? '本房间已禁用聊天' : '发送失败，请重试';
+                }).finally(() => { sending = false; });
+            };
             const bind = (path: string, action: () => void): void => {
                 const node = root.getChildByPath(path);
-                if (!node?.isValid || !node.getComponent(Button)) throw new Error(`COMMON_ROOM_CHAT_CONTROL_REQUIRED:${path}`);
-                node.on(Button.EventType.CLICK, action);
-                listeners.push(() => { if (node.isValid) node.off(Button.EventType.CLICK, action); });
+                const button = node?.getComponent(Button);
+                if (!node?.isValid || !button) throw new Error(`COMMON_ROOM_CHAT_CONTROL_REQUIRED:${path}`);
+                let last = -Infinity;
+                const activate = (): void => {
+                    if (chatActions !== actions || !node.activeInHierarchy || !button.interactable || Date.now() - last < 150) return;
+                    last = Date.now();
+                    action();
+                };
+                // Keep ScrollView (quick phrases) in charge of touch movement;
+                // native CLICK handles touch, while mouse-up covers desktop preview.
+                const onMouse = (event: EventMouse): void => { if (event.getButton() === 0) activate(); };
+                node.on(Button.EventType.CLICK, activate);
+                node.on(Node.EventType.MOUSE_UP, onMouse);
+                listeners.push(() => { if (node.isValid) {
+                    node.off(Button.EventType.CLICK, activate);
+                    node.off(Node.EventType.MOUSE_UP, onMouse);
+                } });
             };
-            // The native ChatPanel has no authored close button; the shared
-            // room chat toggle is its close affordance. Bind an authored close
-            // control when a future skin provides one, but do not turn an
-            // optional visual into a runtime failure for every registered game.
-            const close = root.getChildByPath('CloseButton');
-            if (close?.isValid && close.getComponent(Button)) {
-                bind('CloseButton', () => actions.close());
-            }
-            bind('Popup/SendButton', () => {
-                const input = root.getChildByPath('Popup/MessageComposer/MessageInput')?.getComponent(EditBox);
-                const value = String(input?.string ?? '').trim();
-                if (!input || !value) return;
-                void actions.sendText(value).then(() => { if (input.isValid) input.string = ''; })
-                    .catch(error => trace('action-failed', 'chat', error));
-            });
+            const sendText = (): void => {
+                const value = input.string.trim();
+                if (!value) { status.string = '请输入文字'; return; }
+                if (value.length > 80) { status.string = '请不要超过 80 字'; return; }
+                send(() => actions.sendText(value), () => {
+                    if (input.isValid && input.string.trim() === value) input.string = '';
+                });
+            };
+            bind('Popup/SendButton', sendText);
+            input.node.on(EditBox.EventType.EDITING_RETURN, sendText);
+            listeners.push(() => { if (input.node.isValid) input.node.off(EditBox.EventType.EDITING_RETURN, sendText); });
             for (let index = 1; index <= 20; index += 1) {
                 const identity = String(index);
-                bind(`EmojiGrid/Emoji${identity.padStart(2, '0')}`, () => {
-                    void actions.sendExpression(identity).catch(error => trace('action-failed', 'chat', error));
-                });
+                bind(`EmojiGrid/Emoji${identity.padStart(2, '0')}`, () => send(() => actions.sendExpression(identity)));
             }
-            for (let index = 1; index <= 7; index += 1) {
-                const identity = String(index);
-                const path = `QuickTextPanel/Viewport/QuickTextList/QuickText${identity.padStart(2, '0')}`;
-                // Skins may ship a shorter authored quick-text list. Missing
-                // optional entries must not abort the whole shared chat form.
-                if (!root.getChildByPath(path)) continue;
-                bind(path, () => {
-                    void actions.sendQuick(identity).catch(error => trace('action-failed', 'chat', error));
-                });
+            const quickList = 'QuickTextPanel/Viewport/QuickTextList';
+            for (const node of root.getChildByPath(quickList)?.children ?? []) {
+                const match = /^QuickText(\d{2})$/.exec(node.name);
+                if (!match) continue;
+                bind(`${quickList}/${node.name}`, () => send(() => actions.sendQuick(String(Number(match[1])))));
             }
+            const shield = new Node('CommonChatOutside');
+            shield.layer = root.layer;
+            const visible = view.getVisibleSize();
+            shield.addComponent(UITransform).setContentSize(visible.width * 2, visible.height * 2);
+            root.addChild(shield);
+            shield.setSiblingIndex(0);
+            const inside = ['Popup/Background', 'Popup/MessageComposer', 'Popup/SendButton', 'EmojiGrid', 'QuickTextPanel']
+                .map(path => root.getChildByPath(path)?.getComponent(UITransform))
+                .filter((value): value is UITransform => Boolean(value));
+            const dismiss = (event: EventTouch | EventMouse): void => {
+                event.propagationStopped = true;
+                if (chatActions !== actions) return;
+                const point = event.getUILocation();
+                if (inside.some(transform => {
+                    const local = transform.convertToNodeSpaceAR(new Vec3(point.x, point.y, 0));
+                    return local.x >= -transform.width * transform.anchorX
+                        && local.x <= transform.width * (1 - transform.anchorX)
+                        && local.y >= -transform.height * transform.anchorY
+                        && local.y <= transform.height * (1 - transform.anchorY);
+                })) return;
+                actions.close();
+            };
+            shield.on(Node.EventType.TOUCH_START, (event: EventTouch) => { event.propagationStopped = true; });
+            shield.on(Node.EventType.TOUCH_END, dismiss);
+            shield.on(Node.EventType.MOUSE_UP, dismiss);
+            listeners.push(() => { if (shield.isValid) shield.destroy(); });
         };
         const destroy = (): void => {
             if (destroyed) return;
             destroyed = true;
             media?.cancel();
             close('room/VoiceRecordingPanel', 'voice');
-            close('room/ChatPanel', 'chat');
-            chatActions = null;
+            closeChat(false);
+            if (quickAudio?.node.isValid) quickAudio.node.destroy();
+            quickAudio = null;
             voiceWindowPending = null;
             for (const dispose of listeners.splice(0)) dispose();
             headRenderer.destroy();
@@ -217,6 +335,26 @@ export class RoomNetworkControllerMount {
         return Object.freeze({
             formHost: dependencies.formHost,
             headRenderer,
+            playQuickText: async (quickId: number): Promise<void> => {
+                // The current authored quick phrase is “快点吧…”, the Mandarin
+                // sound catalog's 催促 clip (05), not the phrase's wire ID (02).
+                if (quickId !== 2 || destroyed || legacyLocalDataStore.get('SysSetting', 'SpSound', 1) !== 1) return;
+                const bundle = assetManager.getBundle('games-common')
+                    ?? await new Promise<NonNullable<ReturnType<typeof assetManager.getBundle>>>((resolve, reject) =>
+                        assetManager.loadBundle('games-common', (error, loaded) =>
+                            error || !loaded ? reject(error ?? new Error('COMMON_ROOM_CHAT_AUDIO_REQUIRED')) : resolve(loaded)));
+                const clip = await new Promise<AudioClip>((resolve, reject) =>
+                    bundle.load('Audio/Chat/Mandarin/Boy/quick-text-05', AudioClip, (error, loaded) =>
+                        error || !loaded ? reject(error ?? new Error('COMMON_ROOM_CHAT_AUDIO_REQUIRED')) : resolve(loaded)));
+                const parent = director.getScene();
+                if (destroyed || !parent?.isValid) return;
+                if (!quickAudio?.isValid) {
+                    const node = new Node('CommonQuickChatAudio');
+                    parent.addChild(node);
+                    quickAudio = node.addComponent(AudioSource);
+                }
+                quickAudio.playOneShot(clip, Number(legacyLocalDataStore.get('SysSetting', 'SpVolume', 1)));
+            },
             playVoice: async (assetId: number): Promise<void> => {
                 if (destroyed || !Number.isSafeInteger(assetId) || assetId <= 0) {
                     throw new Error('COMMON_ROOM_VOICE_ASSET_INVALID');
@@ -227,15 +365,21 @@ export class RoomNetworkControllerMount {
             chatWindow: Object.freeze({
                 open: async (actions: CommonRoomChatActions): Promise<void> => {
                     if (destroyed) throw new Error('COMMON_ROOM_DEFAULT_SESSION_DESTROYED');
+                    finishChatClose?.();
                     chatActions = actions;
-                    await dependencies.formHost.show('room/ChatPanel');
-                    if (destroyed || chatActions !== actions) throw new Error('COMMON_ROOM_DEFAULT_SESSION_DESTROYED');
-                    const root = find('ChatPanel');
-                    if (!root) throw new Error('COMMON_ROOM_CHAT_FORM_REQUIRED');
-                    bindChat(root, actions);
-                    trace('open', 'chat');
+                    try {
+                        const form = await dependencies.formHost.show(chatPath);
+                        if (destroyed || chatActions !== actions) return;
+                        chatRoot = form?.node ?? find('ChatPanel');
+                        if (!chatRoot?.isValid) throw new Error('COMMON_ROOM_CHAT_FORM_REQUIRED');
+                        bindChat(chatRoot, actions);
+                        trace('open', 'chat');
+                    } catch (error: unknown) {
+                        if (chatActions === actions) closeChat(false);
+                        throw error;
+                    }
                 },
-                close: () => close('room/ChatPanel', 'chat'),
+                close: () => closeChat(true),
                 destroy,
             }),
             voiceCapture: Object.freeze({

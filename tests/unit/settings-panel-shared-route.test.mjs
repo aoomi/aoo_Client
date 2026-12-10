@@ -39,7 +39,7 @@ class FakeNode {
 function settingsTree() {
     const root = new FakeNode('CommonRoom');
     let node = root;
-    for (const name of ['CardCounter', 'MoreMenu', 'MoreItems', 'Btn_Settings']) node = node.add(new FakeNode(name));
+    for (const name of ['Btn', 'MoreMenu', 'MoreItems', 'Btn_Settings']) node = node.add(new FakeNode(name));
     node.button = new FakeButton();
     return { root, buttonNode: node };
 }
@@ -87,7 +87,7 @@ function prefabNodeComponents(prefab) {
 
 test('authored CommonRoom prefab is the single in-game settings button owner', () => {
     const prefab = JSON.parse(read('assets/Games/Common/Prefab/CommonRoom.prefab'));
-    assert.ok(prefabPaths(prefab).has('CommonRoom/CardCounter/MoreMenu/MoreItems/Btn_Settings'));
+    assert.ok(prefabPaths(prefab).has('CommonRoom/Btn/MoreMenu/MoreItems/Btn_Settings'));
     const entries = read('assets/Games/Common/Code/Runtime/GameRuntimeEntries.ts');
     assert.match(entries, /this\.settingsBinder\.install\(\)/);
     assert.match(entries, /settings: createCommonRoomSettingsAction\(formHost, prepared\.settingsCategory\)/);
@@ -158,9 +158,9 @@ test('production CommonRoomRuntimeLifecycle owns exactly one settings listener s
     vm.runInThisContext(`(function(require,module,exports){${output}\n})`,
         { filename: 'GameRuntimeEntries.ts' })(specifier => dependencies[specifier], module, module.exports);
     const rootNode = new FakeNode('CommonRoom');
-    const settings = addPath(rootNode, 'CardCounter/MoreMenu/MoreItems/Btn_Settings');
-    for (const path of ['Btn/Btn_Back', 'CardCounter/MoreMenu/MoreItems/Btn_RoomRule',
-        'CardCounter/MoreMenu/MoreItems/Btn_DissolveRoom', 'WaitingActions/Btn_Ready',
+    const settings = addPath(rootNode, 'Btn/MoreMenu/MoreItems/Btn_Settings');
+    for (const path of ['Btn/Btn_Back', 'Btn/MoreMenu/MoreItems/Btn_RoomRule',
+        'Btn/MoreMenu/MoreItems/Btn_DissolveRoom', 'WaitingActions/Btn_Ready',
         'WaitingActions/Btn_Start']) addPath(rootNode, path);
     let calls = 0;
     const lifecycle = new module.exports.CommonRoomRuntimeLifecycle('test', rootNode, {

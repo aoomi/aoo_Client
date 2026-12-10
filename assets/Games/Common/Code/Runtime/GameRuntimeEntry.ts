@@ -25,10 +25,37 @@ export interface CommonRoomPublicSeat {
     readonly ready?: boolean;
 }
 
+export interface CommonRoomRoundProgress {
+    readonly current: number;
+    readonly total?: number;
+    readonly durationMinutes?: number;
+}
+
 export interface CommonRoomPublicView {
     readonly seatCount: number;
     readonly localSeatId: number;
     readonly seats: readonly CommonRoomPublicSeat[];
+    /** Supplied by the gameplay authority; seat-only pushes may omit it. */
+    readonly rounds?: CommonRoomRoundProgress;
+}
+
+export function commonRoomRoundProgress(current: unknown, total?: unknown,
+    durationMinutes?: unknown): CommonRoomRoundProgress | undefined {
+    const integer = (value: unknown, minimum: number): number | undefined => {
+        if (typeof value !== 'number' && (typeof value !== 'string' || !/^\d+$/.test(value.trim()))) {
+            return undefined;
+        }
+        const number = Number(value);
+        return Number.isSafeInteger(number) && number >= minimum ? number : undefined;
+    };
+    const round = integer(current, 0);
+    if (round === undefined) return undefined;
+    const limit = integer(total, 1);
+    const duration = integer(durationMinutes, 1);
+    return Object.freeze({ current: round,
+        ...(limit !== undefined && limit >= round ? { total: limit } : {}),
+        ...(duration !== undefined ? { durationMinutes: duration } : {}),
+    });
 }
 
 /**
@@ -183,7 +210,9 @@ export function parseCommonRoomPublicView(value: unknown): CommonRoomPublicView 
     if (localSeatId >= 0 && !seats.find(seat => seat.seatId === localSeatId)?.occupied) {
         throw new Error('COMMON_ROOM_LOCAL_SEAT_VACANT');
     }
-    return Object.freeze({ seatCount, localSeatId, seats: Object.freeze(seats) });
+    const progress = source.rounds as Partial<CommonRoomRoundProgress> | undefined;
+    const rounds = commonRoomRoundProgress(progress?.current, progress?.total, progress?.durationMinutes);
+    return Object.freeze({ seatCount, localSeatId, seats: Object.freeze(seats), ...(rounds ? { rounds } : {}) });
 }
 
 function parseCommonRoomPublicSeat(value: unknown, seatCount: number, seen: Set<number>): CommonRoomPublicSeat {

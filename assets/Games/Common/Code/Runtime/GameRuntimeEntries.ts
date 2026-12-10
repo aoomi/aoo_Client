@@ -307,7 +307,7 @@ function withPresentationLifecycle(entry: GameRuntimeEntry,
                     defaultPortsHost, commonRoomRuntimeDependencies);
             const report = overrides.report ?? commonRoomReport(entry.id);
             const defaultRenderer: CommonRoomSocialRenderer = Object.freeze({
-                render: (event: CommonRoomSocialEvent) => commonRoom?.renderDefaultSocial(event, defaults!.playVoice),
+                render: (event: CommonRoomSocialEvent) => commonRoom?.renderDefaultSocial(event, defaults!.playVoice, defaults!.playQuickText),
                 clear: () => commonRoom?.clearDefaultSocial(),
             });
             const formHost = commonRoomRuntimeDependencies?.formHost ?? defaults.formHost;
@@ -339,7 +339,7 @@ function withPresentationLifecycle(entry: GameRuntimeEntry,
             const lifecycle = new CommonRoomRuntimeLifecycle(entry.id, root, ports, session,
                 defaults.destroy, !overrides.mountedRoot,
                 Boolean(overrides.settlementHistoryRenderer || overrides.settlementHistoryWindow), true,
-                formHost);
+                formHost, prepared.roomId);
             commonRoom = lifecycle;
             preparedCommonRoom = null;
             await lifecycle.install();
@@ -612,7 +612,7 @@ export class CommonRoomRuntimeLifecycle {
         private readonly ports: ResolvedCommonRoomFeaturePorts, private readonly session: CommonRoomSession,
         private readonly destroyDefaults: () => void, private readonly ownsRoot = true,
         hasSettlementHistory = true, hasSocialRenderer = true,
-        formHost: CommonRoomFormHost | null = null) {
+        formHost: CommonRoomFormHost | null = null, private readonly roomId?: number) {
         this.report = ports.report ?? (() => undefined);
         this.social = new CommonRoomSocialController({
             send: (command, payload) => this.session.dispatch(command, payload),
@@ -655,6 +655,7 @@ export class CommonRoomRuntimeLifecycle {
         // as soon as the room shell mounts and blocks the table.
         const embeddedDissolve = this.root.getChildByPath('DissolveRoom');
         if (embeddedDissolve?.isValid) embeddedDissolve.active = false;
+        this.renderRoomHeader();
         this.installMountedHook();
         // Common owns avatar hit testing and MagicPanel lifecycle. Gameplay
         // adapters must not bind SeatHost or instantiate the public panel.
@@ -725,7 +726,7 @@ export class CommonRoomRuntimeLifecycle {
     }
 
     public renderDefaultSocial(event: CommonRoomSocialEvent,
-        playVoice: (assetId: number) => Promise<void>): void {
+        playVoice: (assetId: number) => Promise<void>, playQuickText?: (quickId: number) => Promise<void>): void {
         if (this.destroyed || !this.publicView) return;
         const payload = event.payload && typeof event.payload === 'object'
             ? event.payload as Record<string, unknown> : null;
@@ -763,6 +764,7 @@ export class CommonRoomRuntimeLifecycle {
                 const content = String(payload.content || COMMON_ROOM_QUICK_TEXTS[quickId] || '').trim();
                 if (!content) return;
                 head.showQuickText(content);
+                if (quickId > 0) void playQuickText?.(quickId).catch(this.report);
             }
             this.socialTimers.set(slot, globalThis.setTimeout(() => {
                 if (this.socialRevisions.get(slot) !== revision || !head.isValid) return;
@@ -837,7 +839,7 @@ export class CommonRoomRuntimeLifecycle {
     }
 
     private bindRoomRule(): void {
-        const node = this.root.getChildByPath('CardCounter/MoreMenu/MoreItems/Btn_RoomRule');
+        const node = this.root.getChildByPath('Btn/MoreMenu/MoreItems/Btn_RoomRule');
         const button = node?.getComponent(Button);
         if (!node?.isValid || !button) throw new Error('COMMON_ROOM_RULE_BUTTON_REQUIRED');
         node.active = Boolean(this.ports.openRoomRule);
@@ -878,7 +880,7 @@ export class CommonRoomRuntimeLifecycle {
     }
 
     private bindMenuActions(): void {
-        this.bindMenuAction('dissolve', 'CardCounter/MoreMenu/MoreItems/Btn_DissolveRoom',
+        this.bindMenuAction('dissolve', 'Btn/MoreMenu/MoreItems/Btn_DissolveRoom',
             this.dissolve ? () => this.dissolve!.open() : undefined);
     }
 
@@ -1028,7 +1030,28 @@ export class CommonRoomRuntimeLifecycle {
         dispose = this.ports.mounted(view);
     }
 
+    private renderRoomHeader(rounds?: CommonRoomPublicView['rounds']): void {
+        if (this.roomId === undefined) return;
+        const header = this.root.getChildByName('RoomInfo');
+        if (!header?.isValid) return;
+        header.active = true;
+        const write = (name: string, text: string): void => {
+            const node = header.getChildByName(name);
+            const label = node?.getComponent(Label);
+            if (!node?.isValid || !label) return;
+            node.active = true;
+            label.string = text;
+        };
+        write('Lb_RoomId', `房号:${this.roomId}`);
+        const round = rounds ? `${rounds.current}${rounds.total === undefined ? '' : `/${rounds.total}`}` : '—';
+        const duration = rounds?.durationMinutes && rounds.total === undefined
+            ? `  时长:${rounds.durationMinutes}分钟` : '';
+        write('Lb_Round', `局数:${round}${duration}`);
+    }
+
     private async render(snapshot: CommonRoomPublicView): Promise<void> {
+        // A seat-only push must not erase the known round information.
+        if (snapshot.rounds) this.renderRoomHeader(snapshot.rounds);
         const generation = ++this.generation;
         const enabled = new Set(commonRoomSeatSlots(snapshot.seatCount));
         const hosts = this.seatHosts(snapshot.seatCount);

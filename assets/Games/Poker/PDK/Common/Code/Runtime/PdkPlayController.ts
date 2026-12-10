@@ -186,9 +186,6 @@ export class PdkPlayController {
         // The Common shell and its controls remain Common-owned. The mounted
         // view exposes only semantic layout/capability requests, never Nodes.
         view.setRootLayout(1280, 720, 0, 0, 1);
-        // Keep the authored menu below the shared More button in the PDK design
-        // space. Common applies the Widget/position change on its own nodes.
-        view.setMoreMenuLayout({ x: 600, y: 410, z: 0 });
         // The PDK table is a sibling of the shared shell. Its root transform
         // must not become the fallback hit target for empty pixels; otherwise
         // clicks aimed at CommonRoom controls stop at PDK_CommonRoom before
@@ -665,10 +662,6 @@ export class PdkPlayController {
         const state = Number(room.GetRoomProperty('state') ?? 0);
         // V2 Authority 的 WAITING 投影到旧模型后是 3（Waiting），重连过渡态是 4。
         const waiting = state === 0 || state === 3 || state === 4;
-        this.commonRoomMountedView?.setLabel(CommonRoomNodePath.roomIdLabel,
-            `房间号：${room.GetRoomProperty('key') ?? ''}`);
-        this.commonRoomMountedView?.setLabel(CommonRoomNodePath.roundLabel,
-            `局数：${Number(room.GetRoomProperty('setID') ?? 0)}/${Number(config.setCount ?? 0)}`);
         const local = players[positions.GetClientPos()];
         this.syncAutoPlay(Boolean(local?.trusteeship));
         this.commonRoomMountedView?.setVisible(CommonRoomNodePath.clubCent, this.isUnionRoom);
@@ -1294,99 +1287,110 @@ export class PdkPlayController {
         // an admission gate: Authority decides whether these exact physical
         // cards are a bomb, a split-bomb triple-with-pair, or an illegal play.
         const opType = authoritativeOpType > 0 ? authoritativeOpType : this.selectedIntrinsicType();
-        // Visual feedback belongs to the click frame, not to the network reply.
-        // The authority projection reuses operationId and therefore cannot replay it.
-        this.playOperationAnimationOnce(operationId, opType, 0);
-        // Liangshan holds a completed hand in Out_Card for 1.5 seconds.
-        // A new valid Play click is the sole override: release the preceding hold
-        // so those same nodes start moving into Table_Cards immediately. The new
-        // hand flight starts in parallel; the move is never skipped and no
-        // retained copy is reconstructed.
-        this.playInFlight = true;
-        this.keepOperationsVisibleDuringPlay = true;
-        this.refresh();
-        // Automatic last-hand play can start as soon as Authority returns the
-        // lead, while the preceding common hand flight is still landing. Let
-        // that physical flight reach Out_Card first so its retained-flow task
-        // can claim the exact nodes; only then may this next play shorten the
-        // preceding 1.5-second hold.
-        const precedingOwnCardFlight = this.ownCardFlight;
-        const precedingTablePresentations = [...this.tableActionPresentations.values()];
-        const ownOutCard = this.view?.find('Users/Seat_0/Card/Out_Card');
-        const hasPrecedingOwnPresentation = this.ownCardFlightActive
-            || this.ownLandingCards.some((card) => card.isValid)
-            || Boolean(ownOutCard?.children.some((child) =>
-                child.isValid && child.name !== 'PlayCount'));
-        // Authority may return the lead and schedule the automatic final hand
-        // before the preceding presentation has registered its 1.5-second hold.
-        // In that narrow window Out_Card and tableActionPresentations are both
-        // still empty. The ordered ledger is already committed, however: when
-        // its newest played action has no retained Play_<operationId> group yet,
-        // it still owns the physical Out_Card pipeline and must be advanced.
-        const hasPrecedingAuthorityPresentation = this.hasUnretainedLatestAuthorityPlay(setInfo);
-        const shouldAdvancePrecedingPresentation = hasPrecedingOwnPresentation
-            || precedingTablePresentations.length > 0
-            || hasPrecedingAuthorityPresentation;
-        await precedingOwnCardFlight;
-        await Promise.resolve();
-        if (shouldAdvancePrecedingPresentation) {
-            this.retainedPlayedCardFlow?.flushPendingHolds();
-        }
-        if (hasPrecedingAuthorityPresentation) {
-            // Release/advance the preceding owner, but never put its 0.45-second
-            // archive transfer on the next click's critical path. Both physical
-            // animations run concurrently from this frame.
-            void this.advanceLatestAuthorityPlayToRetained(setInfo);
-        }
         const scope = { roomId, stateVersion, trickId, operationId };
         this.playRequestScope = scope;
-        console.info('[CommonRoomPlayAttempt]', {
-            ...scope, turnSeat: this.clientSeat(), targetCards: [...(this.logic.lastCardList ?? [])].map(Number),
-            selectedCards: [...values], playInFlight: true,
-        });
-        // Keep Hint/Play visible until Authority actually transfers the turn.
-        // If this play wins the trick and returns the lead to this client, hiding
-        // here and showing again on the next snapshot causes a visible flash.
-        const hand = (this.logic.GetHandCard() ?? []).map(Number);
-        const selectedSlots = pdkSelectionMask(hand, values);
-        const selectedNodes = this.cardNodes.filter((_node, index) => selectedSlots[index] === true);
-        const flyingCards = this.prepareOwnFlightCards(selectedNodes);
-        this.clearOwnLandingCards();
-        this.ownLandingCards = [...flyingCards];
-        const localRemaining = Math.max(0, hand.length - selectedNodes.length);
-        this.remainingCards.set(this.clientSeat(), localRemaining);
-        this.setRemainingCardCount(0, localRemaining);
-        // Start from the raised selection in the same click frame. Waiting for
-        // play_req first lets the authority refresh rebuild the hand at rest,
-        // which looks like the cards drop before they are played.
-        // Removing only by active=false still leaves a child in Hand_Cards for
-        // the current Layout pass on some Creator frames, which reserves a wide
-        // empty slot. The flight already owns a clone, so detach the source card
-        // before calculating the remaining hand positions.
-        const remainingNodes = this.cardNodes.filter((_node, index) => selectedSlots[index] !== true);
-        const remainingValues = this.cardValues.filter((_value, index) => selectedSlots[index] !== true);
-        const compactionStarts = new Map<Node, Vec3>(
-            remainingNodes.map((node) => [node, node.position.clone()]),
-        );
-        for (const node of selectedNodes) {
-            if (!node.isValid) continue;
-            node.active = false;
-            node.removeFromParent();
-            node.destroy();
-        }
-        this.cardNodes.splice(0, this.cardNodes.length, ...remainingNodes);
-        this.cardValues.splice(0, this.cardValues.length, ...remainingValues);
-        const compactPlan = this.buildCanonicalHandCompactionPlan(remainingNodes, compactionStarts);
-        this.handCompaction = this.compactVisibleHand(compactPlan);
-        this.ownCardFlightActive = true;
-        const ownFlight = this.flyCardsToOwnAction(flyingCards).finally(() => {
-            if (this.ownCardFlight === ownFlight) this.ownCardFlightActive = false;
-        });
-        this.ownCardFlight = ownFlight;
-        const flight = this.trackPresentation(ownFlight);
+        this.playInFlight = true;
+        this.keepOperationsVisibleDuringPlay = true;
         try {
+            let flight = Promise.resolve();
+            try {
+                // Best-effort card effects must not hold the authority request lock.
+                this.playOperationAnimationOnce(operationId, opType, 0);
+                this.refresh();
+                // Automatic last-hand play can start as soon as Authority returns the
+                // lead, while the preceding common hand flight is still landing. Let
+                // that physical flight reach Out_Card first so its retained-flow task
+                // can claim the exact nodes; only then may this next play shorten the
+                // preceding 1.5-second hold.
+                const precedingOwnCardFlight = this.ownCardFlight;
+                const precedingTablePresentations = [...this.tableActionPresentations.values()];
+                const ownOutCard = this.view?.find('Users/Seat_0/Card/Out_Card');
+                const hasPrecedingOwnPresentation = this.ownCardFlightActive
+                    || this.ownLandingCards.some((card) => card.isValid)
+                    || Boolean(ownOutCard?.children.some((child) =>
+                        child.isValid && child.name !== 'PlayCount'));
+                // Authority may return the lead and schedule the automatic final hand
+                // before the preceding presentation has registered its 1.5-second hold.
+                // In that narrow window Out_Card and tableActionPresentations are both
+                // still empty. The ordered ledger is already committed, however: when
+                // its newest played action has no retained Play_<operationId> group yet,
+                // it still owns the physical Out_Card pipeline and must be advanced.
+                const hasPrecedingAuthorityPresentation = this.hasUnretainedLatestAuthorityPlay(setInfo);
+                const shouldAdvancePrecedingPresentation = hasPrecedingOwnPresentation
+                    || precedingTablePresentations.length > 0
+                    || hasPrecedingAuthorityPresentation;
+                await precedingOwnCardFlight.catch((error: unknown) => {
+                    this.reportPresentationError(error, 'PREVIOUS_OWN_CARD_FLIGHT', scope);
+                });
+                if (this.playRequestScope !== scope) return;
+                if (shouldAdvancePrecedingPresentation) {
+                    this.retainedPlayedCardFlow?.flushPendingHolds();
+                }
+                if (hasPrecedingAuthorityPresentation) {
+                    // Release/advance the preceding owner, but never put its 0.45-second
+                    // archive transfer on the next click's critical path. Both physical
+                    // animations run concurrently from this frame.
+                    void this.advanceLatestAuthorityPlayToRetained(setInfo).catch((error: unknown) => {
+                        this.reportPresentationError(error, 'PREVIOUS_TABLE_ARCHIVE', scope);
+                    });
+                }
+                // Keep Hint/Play visible until Authority actually transfers the turn.
+                // If this play wins the trick and returns the lead to this client, hiding
+                // here and showing again on the next snapshot causes a visible flash.
+                const hand = (this.logic.GetHandCard() ?? []).map(Number);
+                const selectedSlots = pdkSelectionMask(hand, values);
+                const selectedNodes = this.cardNodes.filter((_node, index) => selectedSlots[index] === true);
+                const flyingCards = this.prepareOwnFlightCards(selectedNodes);
+                this.clearOwnLandingCards();
+                this.ownLandingCards = [...flyingCards];
+                const localRemaining = Math.max(0, hand.length - selectedNodes.length);
+                this.remainingCards.set(this.clientSeat(), localRemaining);
+                this.setRemainingCardCount(0, localRemaining);
+                // Start from the raised selection in the same click frame. Waiting for
+                // play_req first lets the authority refresh rebuild the hand at rest,
+                // which looks like the cards drop before they are played.
+                // Removing only by active=false still leaves a child in Hand_Cards for
+                // the current Layout pass on some Creator frames, which reserves a wide
+                // empty slot. The flight already owns a clone, so detach the source card
+                // before calculating the remaining hand positions.
+                const remainingNodes = this.cardNodes.filter((_node, index) => selectedSlots[index] !== true);
+                const remainingValues = this.cardValues.filter((_value, index) => selectedSlots[index] !== true);
+                const compactionStarts = new Map<Node, Vec3>(
+                    remainingNodes.map((node) => [node, node.position.clone()]),
+                );
+                for (const node of selectedNodes) {
+                    if (!node.isValid) continue;
+                    node.active = false;
+                    node.removeFromParent();
+                    node.destroy();
+                }
+                this.cardNodes.splice(0, this.cardNodes.length, ...remainingNodes);
+                this.cardValues.splice(0, this.cardValues.length, ...remainingValues);
+                const compactPlan = this.buildCanonicalHandCompactionPlan(remainingNodes, compactionStarts);
+                this.handCompaction = this.compactVisibleHand(compactPlan).catch((error: unknown) => {
+                    this.reportPresentationError(error, 'PLAY_HAND_COMPACTION', scope);
+                });
+                this.ownCardFlightActive = true;
+                const ownFlight = this.flyCardsToOwnAction(flyingCards)
+                    .catch((error: unknown) => this.reportPresentationError(error, 'PLAY_OWN_CARD_FLIGHT', scope))
+                    .finally(() => {
+                        if (this.ownCardFlight === ownFlight) this.ownCardFlightActive = false;
+                    });
+                this.ownCardFlight = ownFlight;
+                flight = this.trackPresentation(ownFlight);
+            } catch (error: unknown) {
+                this.reportPresentationError(error, 'PLAY_PRESENTATION_PREPARE', scope);
+            }
+            // Turn-boundary handlers revoke the scope while the previous cards
+            // are in flight. Do not send an intent after that revocation.
+            if (this.playRequestScope !== scope) return;
+            console.info('[CommonRoomPlayAttempt]', {
+                ...scope, turnSeat: this.clientSeat(), targetCards: [...(this.logic.lastCardList ?? [])].map(Number),
+                selectedCards: [...values], playInFlight: true,
+            });
             const result = await this.lifecycle.play(roomId, this.clientSeat(), Math.max(0, opType), values,
                 0, stateVersion, trickId, operationId);
+            if (this.playRequestScope && this.playRequestScope !== scope) return;
             const resultPacket = this.record(result) ?? {};
             const resultBody = this.record(resultPacket.body) ?? resultPacket;
             const resultSet = this.record(resultBody.setInfo)
@@ -1427,12 +1431,9 @@ export class PdkPlayController {
                 localSeat: this.clientSeat(),
                 controlsKeptVisible: resultTurnSeat === this.clientSeat(),
             });
-            if (this.playRequestScope === scope) {
-                this.playInFlight = false;
-                this.playRequestScope = null;
-            }
             await flight;
         } catch (error: unknown) {
+            if (this.playRequestScope && this.playRequestScope !== scope) throw error;
             this.keepOperationsVisibleDuringPlay = false;
             this.hintRequestedDuringPlay = false;
             this.traceOutCards('play-rejected', {
@@ -1442,16 +1443,20 @@ export class PdkPlayController {
                 targetCards: [...(this.logic.lastCardList ?? [])].map(Number),
                 error: error instanceof Error ? error.message : String(error),
             });
-            this.clearOwnLandingCards();
-            // Rebuild from the unchanged local hand so a rejected command also
-            // restores the original spacing and selected-card presentation.
-            await this.renderHand();
-            this.updateSelection();
-            this.refresh();
+            try {
+                this.clearOwnLandingCards();
+                // The current authority snapshot is still the hand source on rejection.
+                await this.renderHand();
+                this.updateSelection();
+                this.refresh();
+            } catch (presentationError: unknown) {
+                this.reportPresentationError(presentationError, 'PLAY_PRESENTATION_RESTORE', scope);
+            }
             throw error;
         } finally {
             if (this.playRequestScope === scope) {
                 this.playInFlight = false;
+                this.keepOperationsVisibleDuringPlay = false;
                 this.playRequestScope = null;
             }
             // A rejected command does not change Authority's table state. The

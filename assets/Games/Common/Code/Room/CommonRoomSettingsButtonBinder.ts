@@ -21,7 +21,7 @@ export class CommonRoomSettingsButtonBinder {
     public install(): void {
         if (this.installed) return;
         if (this.destroyed) throw new Error('COMMON_ROOM_SETTINGS_BINDER_DESTROYED');
-        const node = this.options.root.getChildByPath('CardCounter/MoreMenu/MoreItems/Btn_Settings');
+        const node = this.options.root.getChildByPath('Btn/MoreMenu/MoreItems/Btn_Settings');
         const button = node?.getComponent(Button);
         if (!node?.isValid || !button) throw new Error('COMMON_ROOM_MENU_BUTTON_REQUIRED:settings');
         this.installed = true;

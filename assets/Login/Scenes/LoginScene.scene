@@ -178,7 +178,7 @@
     "_priority": 0,
     "_fov": 45,
     "_fovAxis": 0,
-    "_orthoHeight": 606.2650602409637,
+    "_orthoHeight": 613.6585365853659,
     "_near": 0,
     "_far": 2000,
     "_color": {
@@ -1451,7 +1451,7 @@
     "__prefab": null,
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 1289.359798569277,
+      "width": 1289.3582317073171,
       "height": 41.800000000000004
     },
     "_anchorPoint": {
@@ -1484,7 +1484,7 @@
     "_string": "抵制不良游戏   拒绝盗版游戏   注意自我保护   谨防受骗上当  适度游戏益脑   沉迷游戏伤身   合理安排时间   享受健康生活",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
-    "_actualFontSize": 24.900000000000002,
+    "_actualFontSize": 24.599999999999998,
     "_fontSize": 24,
     "_fontFamily": "Arial",
     "_lineHeight": 30,

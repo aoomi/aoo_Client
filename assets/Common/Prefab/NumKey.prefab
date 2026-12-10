@@ -151,7 +151,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 1600,
+      "width": 1280,
       "height": 720
     },
     "_anchorPoint": {
@@ -250,7 +250,9 @@
     "_disabledSprite": null,
     "_duration": 0.1,
     "_zoomScale": 1.2,
-    "_target": null,
+    "_target": {
+      "__id__": 2
+    },
     "_id": ""
   },
   {
@@ -279,7 +281,10 @@
       "b": 0,
       "a": 0
     },
-    "_spriteFrame": null,
+    "_spriteFrame": {
+      "__uuid__": "9cda883f-9fa9-494d-a00b-9ca1a39b7f6a@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    },
     "_type": 0,
     "_fillType": 0,
     "_sizeMode": 0,
@@ -308,8 +313,6 @@
       "__id__": 0
     },
     "fileId": "4apPPQNU9NyKd4egixERUb",
-    "instance": null,
-    "targetOverrides": null,
     "nestedPrefabInstanceRoots": null
   },
   {
@@ -2522,8 +2525,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 133.46955258452536,
-      "height": 50.4
+      "width": 133.4765625,
+      "height": 50.400000000000006
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -2561,7 +2564,7 @@
     "_string": "234612",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
-    "_actualFontSize": 48.0625,
+    "_actualFontSize": 41,
     "_fontSize": 40,
     "_fontFamily": "Arial",
     "_lineHeight": 40,
@@ -10073,6 +10076,8 @@
       "__id__": 0
     },
     "fileId": "46SYZZfphKPYfR3ASBAgwh",
+    "instance": null,
+    "targetOverrides": null,
     "nestedPrefabInstanceRoots": null
   },
   {
@@ -13084,6 +13089,8 @@
       "__id__": 0
     },
     "fileId": "73/aSTDu9Pmpnf5gccn7h7",
+    "instance": null,
+    "targetOverrides": null,
     "nestedPrefabInstanceRoots": null
   },
   {
@@ -13285,6 +13292,8 @@
       "__id__": 0
     },
     "fileId": "a4CGHqwFhDraElN39MIDVH",
+    "instance": null,
+    "targetOverrides": null,
     "nestedPrefabInstanceRoots": null
   },
   {
@@ -13580,6 +13589,8 @@
       "__id__": 0
     },
     "fileId": "761wX84mRLnb9X0iw/lHaw",
+    "instance": null,
+    "targetOverrides": null,
     "nestedPrefabInstanceRoots": null
   },
   {

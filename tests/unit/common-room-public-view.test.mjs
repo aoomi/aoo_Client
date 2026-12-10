@@ -1,13 +1,22 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import vm from 'node:vm';
 import ts from '../../../Admin/node_modules/typescript/lib/typescript.js';
 
 const sourceUrl = new URL('../../assets/Games/Common/Code/Runtime/GameRuntimeEntry.ts', import.meta.url);
 const source = ts.transpileModule(await readFile(sourceUrl, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
-const { parseCommonRoomPublicView } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+const module = { exports: {} };
+vm.runInNewContext(source, {
+    module, exports: module.exports,
+    require: specifier => {
+        assert.match(specifier, /\/network\/ProtocolClient$/);
+        return { ProtocolClient: {} };
+    },
+});
+const { parseCommonRoomPublicView } = module.exports;
 
 const occupied = seatId => ({ seatId, occupied: true, playerId: seatId + 11 });
 const vacant = seatId => ({ seatId, occupied: false });
@@ -33,4 +42,18 @@ test('vacant seats cannot expose identity or score and occupied seats require pl
         seats: [{ ...vacant(0), displayName: 'ghost' }, vacant(1)] }), /VACANT_IDENTITY/);
     assert.throws(() => parseCommonRoomPublicView({ seatCount: 2, localSeatId: -1,
         seats: [{ seatId: 0, occupied: true }, vacant(1)] }), /PLAYER_ID/);
+});
+
+const parsedSeatOnlyView = { seatCount: 2, localSeatId: -1,
+    seats: [{ seatId: 0, occupied: false }, { seatId: 1, occupied: false }] };
+
+test('shared public view accepts authority round progress and tolerates legacy seat-only pushes', () => {
+    assert.equal(parseCommonRoomPublicView(parsedSeatOnlyView).rounds, undefined);
+    const view = rounds => parseCommonRoomPublicView({ ...parsedSeatOnlyView, rounds }).rounds;
+    assert.equal(view({ current: 0, total: 8 }).current, 0);
+    assert.equal(view({ current: 0, total: 8 }).total, 8);
+    assert.equal(view({ current: 2, durationMinutes: 45 }).durationMinutes, 45);
+    assert.equal(view({ current: false, total: 4 }), undefined);
+    assert.equal(view({ current: 1, total: 0 }).total, undefined);
+    assert.equal(view({ current: 4, total: 2 }).total, undefined);
 });

@@ -118,7 +118,7 @@ test('PDK/Common menu boundary uses typed semantic capabilities only', () => {
     assert.doesNotMatch(playController, /Btn\/Btn_More|MoreItems|CardCounter\/MoreMenu/);
     assert.doesNotMatch(playController, /getComponent\(Widget\)/);
     assert.match(playController, /commonRoomMountedView\?\.closeMoreMenu\(\)/);
-    assert.match(playController, /view\.setMoreMenuLayout\(\{ x: 600, y: 410, z: 0 \}\)/);
+    assert.doesNotMatch(playController, /view\.setMoreMenuLayout\(/);
 });
 
 test('Common runtime is the sole reconnect recipe owner', () => {

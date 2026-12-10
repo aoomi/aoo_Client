@@ -7,7 +7,7 @@ export const CommonRoomNodePath = Object.freeze({
     clubCent: 'RoomInfo/Lb_ClubCent',
     roomIdLabel: 'RoomInfo/Lb_RoomId',
     roundLabel: 'RoomInfo/Lb_Round',
-    dissolveButton: 'CardCounter/MoreMenu/MoreItems/Btn_DissolveRoom',
+    dissolveButton: 'Btn/MoreMenu/MoreItems/Btn_DissolveRoom',
 } as const);
 
 export const PdkRoomNodePath = Object.freeze({

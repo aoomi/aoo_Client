@@ -1,7 +1,7 @@
 import { Button, EditBox, Label, Layout, Node, ScrollView, Toggle, UITransform, instantiate } from 'cc';
 import { ProtocolClient } from '../../../Common/Code/Runtime/network/ProtocolClient';
 import { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
-import { adaptClubMemberLandscape } from './LegacyClubLandscapeAdapter';
+import { adaptClubMemberLandscape, coverClubViewportOverlay } from './LegacyClubLandscapeAdapter';
 import { clubUserDisplayId, setClubDynamicLabel } from './ClubDynamicLabel';
 import { UnifiedScroll, UnifiedScrollDirection } from '../../../Common/Code/UI/UnifiedScroll';
 import { InfiniteScrollTrigger } from '../../../Common/Code/UI/InfiniteScrollTrigger';
@@ -63,6 +63,7 @@ export class ClubUsersController {
 
     private bind(form: LegacyForm): void {
         adaptClubMemberLandscape(form.node);
+        coverClubViewportOverlay(form.node, 'Mask');
         this.click(form.find('Pop/Btn_Close'), () => this.forms.close(form.path));
         this.click(form.find('bottom/btn_search'), () => { this.requestGeneration += 1; this.loading = false; this.page = 0; this.reachedEnd = false; void this.load(true); });
         this.active(form.node, 'bottom/btn_next', false);

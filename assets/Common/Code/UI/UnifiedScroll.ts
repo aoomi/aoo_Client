@@ -117,6 +117,22 @@ export class UnifiedScroll extends Component {
         return view;
     }
 
+    /** Apply the shared policy to native scroll views in an existing prefab tree. */
+    public static ensureTree(root: Node): void {
+        const pending: Node[] = [root];
+        while (pending.length > 0) {
+            const node = pending.pop();
+            if (!node || !isValid(node, true)) continue;
+            // Never add a ScrollView to a plain node, replace a policy already
+            // authored on a prefab, or change native PageView paging behavior.
+            if (node.getComponent(ScrollView) && !node.getComponent(PageView)
+                && !node.getComponent(UnifiedScroll)) {
+                UnifiedScroll.ensure(node);
+            }
+            for (let i = node.children.length - 1; i >= 0; i--) pending.push(node.children[i]);
+        }
+    }
+
     public apply(): void {
         const view = this.getComponent(ScrollView);
         if (!view) throw new Error('UnifiedScroll requires native ScrollView');

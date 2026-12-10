@@ -80,6 +80,7 @@ export class LobbyClubEntryController {
                 },
                 onShow: (form, showCreate) => {
                     this.mainNode.active = false;
+                    this.bindCreateForm(form.node);
                     const createPanel = form.find('CreatecCub');
                     if (createPanel) createPanel.active = showCreate === true;
                     if (showCreate === true) this.prepareCreateForm(form.node);
@@ -123,7 +124,7 @@ export class LobbyClubEntryController {
 
     public async openAll(): Promise<void> {
         try {
-            await this.forms.show('UILobbyClubList');
+            await this.forms.show('UILobbyClubList', false);
         } catch (error: unknown) {
             await this.tip(error, '俱乐部数据加载失败，请稍后再试');
         }

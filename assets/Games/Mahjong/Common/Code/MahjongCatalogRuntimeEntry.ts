@@ -3,6 +3,7 @@ import { ProtocolClient } from '../../../../Common/Code/Runtime/network/Protocol
 import {
     CATALOG_FAMILY_BINDINGS,
 } from '../../../Common/Code/Catalog/CatalogFamilyBindings';
+import { commonRoomRoundProgress } from '../../../Common/Code/Runtime/GameRuntimeEntry';
 import type {
     CommonRoomFeaturePorts,
     CommonRoomMountedView,
@@ -194,6 +195,8 @@ export class MahjongCatalogRuntimeEntry implements GameRuntimeEntry {
         });
         ProtocolClient.publishCommonRoomSnapshot(this.roomId, Object.freeze({
             seatCount, localSeatId, seats: Object.freeze(seats),
+            rounds: commonRoomRoundProgress(this.roundNumber(snapshot),
+                snapshot.totalRounds ?? this.rules(snapshot).setCount ?? this.rules(snapshot).roundCount),
         }), Object.freeze({ stateVersion: this.stateVersion(snapshot), roundNo: this.roundNumber(snapshot) }));
     }
 
@@ -201,8 +204,6 @@ export class MahjongCatalogRuntimeEntry implements GameRuntimeEntry {
         const view = this.commonMountedView;
         const snapshot = this.snapshot;
         if (!view || !snapshot) return;
-        view.setLabel('RoomInfo/Lb_RoomId', `房间号：${this.roomId}`);
-        view.setLabel('RoomInfo/Lb_Round', `第${this.roundNumber(snapshot) || 0}/0局`);
         const localSeat = this.findLocalSeat(snapshot);
         const readySeats = this.numberList(snapshot.readySeats);
         const started = Boolean(snapshot.started) || String(snapshot.phase ?? '').toUpperCase() === 'PLAYING';

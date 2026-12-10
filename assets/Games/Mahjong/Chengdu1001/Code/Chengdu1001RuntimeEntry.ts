@@ -224,8 +224,8 @@ export class Chengdu1001RuntimeEntry implements GameRuntimeEntry {
             exchange: tiles => this.run('exchange', { tiles: this.requireExchange(tiles) }),
             dingque: suit => this.run('dingque', { suit }), refresh: () => this.run('state'),
         }, mahjongRoomPresentationPrefab, tileAtlas, actionSpines);
-        this.options.parent.addChild(view.root);
         this.view = view;
+        view.mount(this.options.parent);
 
         this.smallNode = instantiate(smallPrefab);
         this.smallNode.active = false;
@@ -441,8 +441,6 @@ export class Chengdu1001RuntimeEntry implements GameRuntimeEntry {
         const view = this.commonMountedView;
         const snapshot = this.snapshot;
         if (!view || !snapshot) return;
-        view.setLabel('RoomInfo/Lb_RoomId', `房间号：${snapshot.roomId}`);
-        view.setLabel('RoomInfo/Lb_Round', `第${snapshot.roundNo || 0}/${snapshot.totalRounds}局`);
         const localSeat = this.findLocalSeat(snapshot);
         const readySeats = new Set((snapshot.readySeats ?? []).filter(seat => Number.isSafeInteger(seat)));
         const canReady = localSeat >= 0 && !snapshot.started && !readySeats.has(localSeat);
@@ -532,6 +530,7 @@ export class Chengdu1001RuntimeEntry implements GameRuntimeEntry {
             seatCount,
             localSeatId,
             seats: Object.freeze(seats),
+            rounds: { current: snapshot.roundNo, total: snapshot.totalRounds },
         }), Object.freeze({ stateVersion: snapshot.stateVersion, roundNo: snapshot.roundNo }));
     }
 

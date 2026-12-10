@@ -86,7 +86,6 @@ export class ZjhGameRuntimeEntry implements GameRuntimeEntry {
             this.applyUiLayer(room);
             this.configureOverlay(commonRoom, room.layer, 1);
             this.configureOverlay(record, room.layer, 20);
-            this.setLabel(commonRoom, 'RoomInfo/Lb_RoomId', `房号 ${roomId}`);
             this.bindCommonRoom(commonRoom);
             const trace = handoff as LegacySubgameTicket & { stateVersion?: unknown; roundNo?: unknown };
             let stateVersion = this.nonNegativeInteger(trace.stateVersion);
@@ -101,7 +100,6 @@ export class ZjhGameRuntimeEntry implements GameRuntimeEntry {
             this.assertCurrent(generation);
             stateVersion = initial.stateVersion;
             roundNo = initial.roundNo;
-            this.setLabel(commonRoom, 'RoomInfo/Lb_Round', `第 ${roundNo} 局`);
             console.info('[ZjhGameRuntimeEntry]', { action: 'entered', roomId,
                 playVersion: ZJH_PLAY_VERSION, stateVersion, roundNo });
         } catch (error) {
@@ -156,7 +154,9 @@ export class ZjhGameRuntimeEntry implements GameRuntimeEntry {
             return Object.freeze({ seatId, occupied: true, playerId,
                 displayName: `玩家${playerId}`, score: 0 });
         });
-        const view: CommonRoomPublicView = Object.freeze({ seatCount, localSeatId: localSeat, seats: Object.freeze(seats) });
+        const view: CommonRoomPublicView = Object.freeze({ seatCount, localSeatId: localSeat, seats: Object.freeze(seats),
+            rounds: { current: snapshot.roundNo, total: snapshot.roundLimit },
+        });
         publishCommonRoomPublicView(this.roomId, view,
             Object.freeze({ stateVersion: snapshot.stateVersion, roundNo: snapshot.roundNo }));
     }

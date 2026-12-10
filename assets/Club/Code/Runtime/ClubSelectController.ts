@@ -183,7 +183,9 @@ export class ClubSelectController {
             const unionId = Number(club.unionId ?? 0);
             const body = await this.client.request<unknown>(unionId > 0 ? 'union.CUnionRoomInfoDetails' : 'club.CClubRoomInfoDetails',
                 { clubId: club.id, unionId: unionId || undefined, roomKey: room.roomKey });
-            if (this.live(epoch) && serial === this.roomEpoch) await this.forms.show('ui/club/UIClubRoomJoin', body);
+            if (this.live(epoch) && serial === this.roomEpoch) {
+                await this.forms.show('ui/club/UIClubRoomJoin', body, null, room);
+            }
         } catch (error: unknown) { if (this.live(epoch) && serial === this.roomEpoch) this.tip(error); }
         finally { if (this.details.get(key) === token) this.details.delete(key); }
     }
