@@ -15,6 +15,13 @@ interface DynamicRow {
     [key: string]: unknown;
 }
 
+interface MemberLifecycleRow {
+    kind: 'JOIN_SELF' | 'JOIN_INVITED' | 'JOIN_ACCEPTED' | 'JOIN_APPROVED' | 'EXIT_SELF' | 'EXIT_APPROVED' | 'REMOVED';
+    occurredAt: string;
+    targetName?: string; targetDisplayId?: string; operatorName?: string; operatorDisplayId?: string;
+}
+interface MemberLifecyclePage { clubId: number; items: MemberLifecycleRow[]; hasMore: boolean; historyLimited?: boolean }
+
 export class ClubDynamicController {
     private readonly disposers: Array<() => void> = [];
     private readonly rowDisposers: Array<() => void> = [];
@@ -24,6 +31,7 @@ export class ClubDynamicController {
     private msgContext: MessageContext = {};
     private msgDisposers: Array<() => void> = [];
     private msgRows: Node[] = [];
+    private msgStatusNode: Node | null = null;
     private msgVersion = 0;
     private dynamicRequest = 0;
     private dynamicLoading = false;
@@ -31,7 +39,9 @@ export class ClubDynamicController {
     private msgBindings: { scroll: ScrollView; content: Node; template: Node; target: EditBox; operator: EditBox } | null = null;
     private dynamicPage = 1;
     private dynamicDate = 0;
-    private dynamicFilter: number[] = [];
+    private dynamicKind = 0;
+    private dynamicHasMore = false;
+    private msgIdFilter = { pid: '', execPid: '' };
     private sportsPage = 1;
     private sportsType = 0;
     private sportsDate = 0;
@@ -412,10 +422,9 @@ export class ClubDynamicController {
             .map(name => this.msgNode(root, name, Button));
         const titles = dates.map(node => this.msgNode(node, 'label', Label).getComponent(Label)!.string);
         const tabs = ['Btn_All', 'Btn_JoinMsg', 'Btn_Exit'].map(name => this.msgNode(root, name, Toggle));
-        const filters = [[], [4, 7, 30, 101], [5, 6, 31, 102, 103]];
         this.dynamicForm = form; this.msgContext = this.asContext(context);
         this.msgBindings = { scroll, content, template, target, operator };
-        this.dynamicPage = 1; this.dynamicDate = 0; this.dynamicFilter = [];
+        this.dynamicPage = 1; this.dynamicDate = 0; this.dynamicKind = 0;
         template.active = false; target.string = ''; operator.string = '';
         const hideDates = (): void => { for (const node of dates) node.active = false; };
         hideDates(); dateLabel.string = titles[0];
@@ -434,14 +443,14 @@ export class ClubDynamicController {
         tabs.forEach((node, index) => {
             const listener = (): void => {
                 if (!node.getComponent(Toggle)!.isChecked) return;
-                this.dynamicFilter = filters[index]; this.restartDynamicQuery();
+                this.dynamicKind = index; this.restartDynamicQuery();
             };
             node.on(Toggle.EventType.TOGGLE, listener);
             this.msgDisposers.push(() => node.off(Toggle.EventType.TOGGLE, listener));
         });
         this.restartDynamicQuery();
         this.msgDisposers.push(InfiniteScrollTrigger.bind(scroll, () => {
-            if (this.dynamicLoading) return;
+            if (this.dynamicLoading || !this.dynamicHasMore) return;
             this.dynamicPage += 1;
             void this.loadDynamic();
         }));
@@ -458,8 +467,10 @@ export class ClubDynamicController {
         this.dynamicRequest += 1;
         this.dynamicLoading = false;
         this.dynamicPendingRefresh = false;
+        this.dynamicHasMore = false;
         for (const dispose of this.msgDisposers.splice(0)) dispose();
         this.clearMsgRows();
+        this.setMsgStatus('');
         if (this.msgBindings?.template.isValid) this.msgBindings.template.active = false;
         this.msgBindings = null; this.dynamicForm = null; this.msgContext = {};
     }
@@ -467,9 +478,22 @@ export class ClubDynamicController {
     private restartDynamicQuery(): void {
         this.msgVersion += 1;
         this.dynamicPage = 1;
-        this.dynamicPendingRefresh = true;
+        this.dynamicHasMore = false;
+        this.dynamicPendingRefresh = false;
+        const bindings = this.msgBindings;
+        if (!bindings) return;
+        const pid = bindings.target.string.trim();
+        const execPid = bindings.operator.string.trim();
+        const validFilter = (s: string): boolean => [...s].length <= 32 && !/[\x00-\x1f\x7f]/.test(s)
+            && (!/^[0-9]+$/.test(s) || /^[1-9][0-9]{0,18}$/.test(s) && (s.length < 19 || s <= '9223372036854775807'));
         this.clearMsgRows();
-        this.msgBindings?.scroll.scrollToTop();
+        bindings.scroll.scrollToTop();
+        if (!validFilter(pid) || !validFilter(execPid)) {
+            this.setMsgStatus('请输入正确的成员公开ID，备注最多32个字'); return;
+        }
+        this.msgIdFilter = { pid, execPid };
+        this.setMsgStatus('正在读取成员消息…');
+        this.dynamicPendingRefresh = true;
         if (this.dynamicLoading) return;
         this.dynamicPendingRefresh = false;
         void this.loadDynamic();
@@ -483,27 +507,36 @@ export class ClubDynamicController {
         const version = this.msgVersion;
         const page = this.dynamicPage;
         this.dynamicLoading = true;
-        const pid = this.numericInput(bindings.target);
-        const execPid = this.numericInput(bindings.operator);
-        if (pid < 0 || execPid < 0) {
-            this.dynamicLoading = false;
-            this.dynamicPage = Math.max(1, page - 1);
-            await this.tip('请输入正确的成员ID');
-            return;
-        }
-        const filter = [...this.dynamicFilter];
-        let continuePastFilteredPage = false;
+        const clubId = Number(this.msgContext.id ?? this.msgContext.clubId ?? 0);
         try {
-            const result = await this.client.request<unknown>('club.CClubDynamic', {
-                clubId: Number(this.msgContext.id ?? this.msgContext.clubId ?? 0),
-                unionId: Number(this.msgContext.unionId ?? 0), pageNum: page,
-                getType: this.dynamicDate, pid, execPid,
+            if (!Number.isSafeInteger(clubId) || clubId <= 0) throw new Error('亲友圈身份无效');
+            const result = await this.client.request<MemberLifecyclePage>('club.CClubMemberLifecycleMessages', {
+                clubId, pageNum: page, kind: this.dynamicKind, getType: this.dynamicDate, ...this.msgIdFilter,
             });
-            continuePastFilteredPage = this.appendDynamicPage(result, version, form, bindings, filter, page);
+            if (version !== this.msgVersion || this.dynamicForm !== form || !form.node.isValid) return;
+            if (Number(result?.clubId) !== clubId || !Array.isArray(result.items) || typeof result.hasMore !== 'boolean') {
+                throw new Error('成员消息返回无效');
+            }
+            this.dynamicHasMore = result.hasMore;
+            this.setMsgStatus('');
+            for (const row of result.items) {
+                const node = instantiate(bindings.template);
+                this.msgRows.push(node);
+                this.msgNode(node, 'Msg', RichText).getComponent(RichText)!.string = this.memberLifecycleText(row);
+                this.msgNode(node, 'Time', Label).getComponent(Label)!.string = this.memberLifecycleTime(row.occurredAt);
+                node.active = true; bindings.content.addChild(node);
+            }
+            if (!this.msgRows.length) this.setMsgStatus(result.historyLimited
+                ? '没有匹配的成员消息，较早记录可能已超出保留上限' : '当前筛选没有成员加入或退出消息');
+            else if (result.historyLimited && !result.hasMore) this.setMsgStatus('仅显示最近保留的成员消息');
+            bindings.content.getComponent(Layout)?.updateLayout();
         } catch (error: unknown) {
             if (version === this.msgVersion && this.dynamicForm === form) {
                 this.dynamicPage = Math.max(1, page - 1);
-                await this.tip(this.error(error, '获取俱乐部动态失败'));
+                const detail = this.error(error, '');
+                if (page === 1) this.setMsgStatus(/权限|security|forbidden|manager required|membership/i.test(detail)
+                    ? '没有权限查看本圈成员消息' : '暂时无法读取成员消息，请稍后点搜索重试');
+                else await this.tip('加载下一页成员消息失败，请重试');
             }
         } finally {
             if (requestId === this.dynamicRequest) {
@@ -511,28 +544,50 @@ export class ClubDynamicController {
                 if (this.dynamicPendingRefresh && this.dynamicForm) {
                     this.dynamicPendingRefresh = false;
                     void this.loadDynamic();
-                } else if (continuePastFilteredPage && this.dynamicForm === form) {
-                    this.dynamicPage = page + 1;
-                    void this.loadDynamic();
                 }
             }
         }
     }
 
-    private appendDynamicPage(result: unknown, version: number, form: LegacyForm, bindings: { scroll: ScrollView; content: Node; template: Node; target: EditBox; operator: EditBox }, filter: number[], page: number): boolean {
-        if (version !== this.msgVersion || this.dynamicForm !== form || !form.node.isValid) return false;
-        const sourceRows = this.rows(result);
-        if (!sourceRows.length && page > 1) { this.dynamicPage = page - 1; return false; }
-        const rows = sourceRows.filter(row => !filter.length || filter.includes(Number(row.execType ?? 0)));
-        for (const row of rows) {
+    private setMsgStatus(text: string): void {
+        if (this.msgStatusNode?.isValid) { this.msgStatusNode.removeFromParent(); this.msgStatusNode.destroy(); }
+        this.msgStatusNode = null;
+        const bindings = this.msgBindings;
+        if (!bindings) return;
+        if (text) {
             const node = instantiate(bindings.template);
-            this.msgRows.push(node);
-            this.msgNode(node, 'Msg', RichText).getComponent(RichText)!.string = this.dynamicText(row);
-            this.msgNode(node, 'Time', Label).getComponent(Label)!.string = String(row.createTime ?? row.time ?? '');
+            node.name = 'MemberMessageStatus';
+            this.msgNode(node, 'Msg', RichText).getComponent(RichText)!.string = text;
+            this.msgNode(node, 'Time', Label).getComponent(Label)!.string = '';
             node.active = true; bindings.content.addChild(node);
+            this.msgStatusNode = node;
         }
         bindings.content.getComponent(Layout)?.updateLayout();
-        return sourceRows.length > 0 && rows.length === 0;
+    }
+
+    private memberLifecycleText(row: MemberLifecycleRow): string {
+        const safe = (value: string): string => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const person = (name: string | undefined, id: string | undefined, placeholder: string): string =>
+            safe(name || placeholder) + (/^[1-9][0-9]*$/.test(id ?? '') ? '（ID:' + id + '）' : '');
+        const member = person(row.targetName, row.targetDisplayId, '成员');
+        const operator = person(row.operatorName, row.operatorDisplayId, '操作者');
+        switch (row.kind) {
+            case 'JOIN_SELF': return member + '加入亲友圈';
+            case 'JOIN_INVITED': return operator + '邀请' + member + '加入亲友圈';
+            case 'JOIN_ACCEPTED': return member + '接受邀请加入亲友圈';
+            case 'JOIN_APPROVED': return operator + '同意' + member + '加入亲友圈';
+            case 'EXIT_SELF': return member + '主动退出亲友圈';
+            case 'EXIT_APPROVED': return operator + '同意' + member + '退出亲友圈';
+            case 'REMOVED': return operator + '将' + member + '移出亲友圈';
+        }
+    }
+
+    private memberLifecycleTime(value: string): string {
+        const time = new Date(value);
+        if (!Number.isFinite(time.getTime())) return '';
+        return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai',
+            year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+            second: '2-digit', hourCycle: 'h23' }).format(time);
     }
 
     private bindSports(form: LegacyForm): void {
@@ -638,10 +693,6 @@ export class ClubDynamicController {
         return [];
     }
 
-    private numericInput(input: EditBox): number {
-        const value = input.string.trim();
-        if (!value) return 0; return /^\d+$/.test(value) ? Number(value) : -1;
-    }
     private clubId(): number { return Number(this.context.id ?? this.context.clubId ?? 0); }
     private asContext(value: unknown): MessageContext { return value && typeof value === 'object' ? value as MessageContext : {}; }
     private error(value: unknown, fallback: string): string { return value instanceof Error ? value.message : fallback; }

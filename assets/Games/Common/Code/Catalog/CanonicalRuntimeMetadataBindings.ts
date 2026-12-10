@@ -1,4 +1,4 @@
-/* GENERATED FILE. Source: explicit signed canonical identity registry. Do not hand edit. */
+/* GENERATED FILE. Source: signed Chengdu runtime manifest + canonical identity registry. Do not hand edit. */
 export type CanonicalIdentityRuntimeStatus = 'CONSUMABLE' | 'FAIL_CLOSED';
 
 export interface CanonicalRuntimeMetadataBinding {
@@ -17,8 +17,8 @@ export interface CanonicalRuntimeMetadataBinding {
 export const CANONICAL_RUNTIME_METADATA_MANIFEST_SHA256 = "d96312208aec77f30eea336213729529807ca4cfa959c4fd8f12745f071069b7" as const;
 export const CANONICAL_RUNTIME_METADATA_RELEASE_EDITION = "chengdu-xml-joint-20261210" as const;
 export const CANONICAL_RUNTIME_METADATA_BINDINGS: readonly CanonicalRuntimeMetadataBinding[] = Object.freeze([
-  Object.freeze({gameId:5,gameCode:"quanguo2998",family:"poker:betting",playVersion:"cn298-v1.0.0",regionCode:"GLOBAL",providerKey:"cn298-niuniu",clientRuntimeEntry:"cn298",contractVersion:"common-room-v1",status:"CONSUMABLE",failureCodes:Object.freeze([])}),
-  Object.freeze({gameId:9,gameCode:"quanguo2997",family:"poker:compare-hand",playVersion:"cn297-v1.0.0",regionCode:"GLOBAL",providerKey:"cn297-zjh",clientRuntimeEntry:"cn297-zjh",contractVersion:"common-room-v1",status:"CONSUMABLE",failureCodes:Object.freeze([])}),
+  Object.freeze({gameId:5,gameCode:"quanguo2998",family:"poker:betting",playVersion:"nn-v1.0.0",regionCode:"GLOBAL",providerKey:"nn-native",clientRuntimeEntry:"nn",contractVersion:"common-room-v1",status:"CONSUMABLE",failureCodes:Object.freeze([])}),
+  Object.freeze({gameId:9,gameCode:"quanguo2997",family:"poker:compare-hand",playVersion:"zjh-v1.0.0",regionCode:"GLOBAL",providerKey:"zjh-native",clientRuntimeEntry:"zjh",contractVersion:"common-room-v1",status:"CONSUMABLE",failureCodes:Object.freeze([])}),
   Object.freeze({gameId:1001,gameCode:"chengdu1001",family:"mahjong:xue-zhan",playVersion:"chengdu1001-v1.0.0",regionCode:"CN-51-01",providerKey:"native-mahjong-family",clientRuntimeEntry:"chengdu1001",contractVersion:"common-room-v1",status:"CONSUMABLE",failureCodes:Object.freeze([])}),
   Object.freeze({gameId:2001,gameCode:"chengdu2001",family:"poker:pao-de-kuai",playVersion:"chengdu2001-v1.0.0",regionCode:"CN-51-01",providerKey:"native-pdk",clientRuntimeEntry:"common-pdk",contractVersion:"common-room-v1",status:"CONSUMABLE",failureCodes:Object.freeze([])}),
   Object.freeze({gameId:2002,gameCode:"neijiang2002",family:"poker:pao-de-kuai",playVersion:"neijiang2002-v1.0.0",regionCode:"CN-51-10",providerKey:"native-pdk-neijiang2002",clientRuntimeEntry:"common-pdk",contractVersion:"common-room-v1",status:"CONSUMABLE",failureCodes:Object.freeze([])}),
@@ -48,7 +48,7 @@ export const CANONICAL_RUNTIME_METADATA_BINDINGS: readonly CanonicalRuntimeMetad
   Object.freeze({gameId:2026,gameCode:"yixing2026",family:"poker:pao-de-kuai",playVersion:"yixing2026-v1.0.0",regionCode:"CN-32-02-82",providerKey:"native-pdk-yixing2026",clientRuntimeEntry:"common-pdk",contractVersion:"common-room-v1",status:"CONSUMABLE",failureCodes:Object.freeze([])}),
   Object.freeze({gameId:2027,gameCode:"xuancheng2027",family:"poker:pao-de-kuai",playVersion:"xuancheng2027-v1.0.0",regionCode:"CN-34-18",providerKey:"native-pdk-xuancheng2027",clientRuntimeEntry:"common-pdk",contractVersion:"common-room-v1",status:"CONSUMABLE",failureCodes:Object.freeze([])}),
   Object.freeze({gameId:2028,gameCode:"fuzhou2028",family:"poker:pao-de-kuai",playVersion:"fuzhou2028-v1.0.0",regionCode:"CN-36-10",providerKey:"native-pdk-fuzhou2028",clientRuntimeEntry:"common-pdk",contractVersion:"common-room-v1",status:"CONSUMABLE",failureCodes:Object.freeze([])}),
-  Object.freeze({gameId:2999,gameCode:"chengdu2999",family:"poker:cd299",playVersion:"cd299-v1.0.0",regionCode:"CN-51-01",providerKey:"cd299-native",clientRuntimeEntry:"cd299",contractVersion:"common-room-v1",status:"CONSUMABLE",failureCodes:Object.freeze([])}),
+  Object.freeze({gameId:2999,gameCode:"chengdu2999",family:"poker:cx",playVersion:"cx-v1.0.0",regionCode:"CN-51-01",providerKey:"cx-native",clientRuntimeEntry:"cx",contractVersion:"common-room-v1",status:"CONSUMABLE",failureCodes:Object.freeze([])})
 ]);
 
 const BY_GAME_ID = new Map(CANONICAL_RUNTIME_METADATA_BINDINGS.map(binding => [binding.gameId, binding]));

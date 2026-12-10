@@ -35,11 +35,13 @@ export class HostRouteStore {
         if (!value || typeof value !== 'object') return false;
         const route = value as Record<string, unknown>;
         if (route.name === 'login' || route.name === 'lobby') return true;
-        if (route.name === 'club') return Number.isSafeInteger(route.clubId) && Number(route.clubId) > 0;
+        if (route.name === 'club') return Number.isSafeInteger(route.clubId) && Number(route.clubId) > 0
+            && (route.unionId === undefined || Number.isSafeInteger(route.unionId) && Number(route.unionId) > 0);
+        const destination = route.returnTo as { name?: unknown } | undefined;
         return route.name === 'game'
             && typeof route.pluginId === 'string' && route.pluginId.length > 0
             && Number.isSafeInteger(route.roomId) && Number(route.roomId) > 0
-            && this.isRoute(route.returnTo) && (route.returnTo as { name?: unknown }).name !== 'game';
+            && (destination?.name === 'lobby' || destination?.name === 'club') && this.isRoute(route.returnTo);
     }
 }
 

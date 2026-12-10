@@ -19,6 +19,12 @@ export function roomEntryFailureMessage(reason: unknown): string {
     const message = String(reason instanceof Error ? reason.message
         : failure?.message ?? failure?.msg ?? data?.message ?? data?.msg ?? reason ?? '').trim();
 
+    if (code === 'HALL_ALREADY_IN_ANOTHER_ROOM') {
+        const room = message.match(/\b(\d{6})\b/)?.[1];
+        return room ? `你已在房间 ${room}，请先返回原房间` : '你已在其他房间，请先返回原房间';
+    }
+    if (code === 'HALL_ROOM_ENDED') return '这张桌已结束，请刷新桌子列表';
+    if (code === 'WS_OPEN_FAILED') return '房间连接未建立，请重试原桌';
     if (code === 'HALL_RULE_DISABLED') return '该模板桌规则当前不可用，请联系管理员';
     if (message === 'missing confirmed room-card policy') {
         return '测试服房卡规则尚未配置，暂时无法进入模板桌，请联系管理员';

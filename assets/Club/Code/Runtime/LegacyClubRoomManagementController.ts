@@ -9,6 +9,7 @@ interface RoomContext {
     unionId?: number;
     gameList?: Array<number | string>;
     onTemplateSaved?: (room?: unknown) => void | Promise<void>;
+    onTemplateChanged?: (enabledRoom?: unknown) => void | Promise<void>;
 }
 interface RoomConfigData { gameIndex?: number; playerNum?: number; paymentRoomCardType?: number; clubWinnerPayConsume?: number; [key: string]: unknown }
 interface ManagedRoom { bRoomConfigure?: RoomConfigData; gameType?: string; roomCount?: number; status?: number; roomName?: string }
@@ -75,7 +76,19 @@ export class LegacyClubRoomManagementController {
     }
 
     private toggleManage(node: Node, status: number): void { const opening = !Boolean(this.desc(node, 'btn_jiesan')?.active); this.active(node, 'btn_jiesan', opening); this.active(node, 'btn_xiugai', opening); this.active(node, 'btn_jinyong', opening && status === 0); this.active(node, 'btn_qiyong', opening && status !== 0); }
-    private async change(gameIndex: number, status: number): Promise<void> { try { await this.client.request('club.CClubCreateGameSetChangge', { clubId: this.clubId(), gameIndex, status }); await this.load(); } catch (error: unknown) { await this.tip(error instanceof Error ? error.message : '修改房间配置失败'); } }
+    private async change(gameIndex: number, status: number): Promise<void> {
+        const form = this.form;
+        const clubId = this.clubId();
+        const refreshLobby = this.context.onTemplateChanged;
+        try {
+            const result = await this.client.request<RoomListResult>(
+                'club.CClubCreateGameSetChangge', { clubId, gameIndex, status });
+            if (form === this.form && clubId === this.clubId()) this.applyList(result);
+            await refreshLobby?.(status === 0 ? { gameIndex } : undefined);
+        } catch (error: unknown) {
+            await this.tip(error instanceof Error ? error.message : '修改房间配置失败');
+        }
+    }
     /** Refresh display only after the server confirms the room-authority commit. */
     public async kickUser(roomId: string, targetSeatId: number, playVersion: string, stateVersion: number): Promise<void> {
         try { const result = await this.client.request<{ authorityCommitted?: boolean }>('club.room_kick', { action: 'room_kick', clubId: this.clubId(), roomId, targetSeatId, playVersion, stateVersion }); if (!result.authorityCommitted) throw new Error('ROOM_AUTHORITY_NOT_COMMITTED'); await this.load(); }

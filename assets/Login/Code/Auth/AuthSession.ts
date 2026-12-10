@@ -54,6 +54,11 @@ export class AuthSession {
         this.disposed = true;
     }
 
+    /** In-memory authenticated generation; exposes no bearer or ticket. */
+    public sessionGenerationFor(account: AuthenticatedAccount): number | undefined {
+        return this.started && !this.disposed && this.currentAccount === account ? this.sessionEpoch : undefined;
+    }
+
     public getLastAccount(): string {
         this.assertStarted();
         return this.autoRestoreBlocked || this.manualLogoutIntent ? '' : this.lastAccountStore.load();

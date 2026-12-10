@@ -94,6 +94,20 @@ export class MahjongCatalogRuntimeEntry implements GameRuntimeEntry {
     public commonRoomPorts(): CommonRoomFeaturePorts {
         return {
             exit: {
+                status: () => {
+                    const snapshot = this.snapshot;
+                    if (!snapshot) return 'unknown';
+                    const phase = String(snapshot.phase ?? '').toUpperCase();
+                    const round = this.roundNumber(snapshot);
+                    const rules = this.rules(snapshot);
+                    const limit = Number(snapshot.totalRounds ?? rules.setCount ?? rules.roundCount);
+                    if (snapshot.dissolved === true || snapshot.roomFinished === true
+                        || (snapshot.finished === true && Number.isSafeInteger(limit) && limit > 0 && round >= limit)) {
+                        return 'finished';
+                    }
+                    return snapshot.started === true || (phase && phase !== 'LOBBY' && phase !== 'WAITING') ? 'active'
+                        : phase ? 'waiting' : 'unknown';
+                },
                 request: async () => {
                     await this.options.requestRoomExit(this.roomId);
                     this.destroy();

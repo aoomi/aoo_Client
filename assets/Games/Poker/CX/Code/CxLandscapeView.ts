@@ -375,7 +375,7 @@ export class CD299LandscapeRoomViewComponent extends Component implements CD299R
     private async mountFinalSettlement(snapshot: CD299Snapshot): Promise<void> {
         const { route, prefab } = await settlementTemplateResolver.load({
             gameId: 'chengdu2999', playFamily: 'poker:cd299', settlementType: 'LOOP_BIG',
-            playVersion: 'cd299-v1.0.0', traceId: `cd299-${snapshot.roomId}-${snapshot.stateVersion}`,
+            playVersion: CD299_PLAY_VERSION, traceId: `cd299-${snapshot.roomId}-${snapshot.stateVersion}`,
         });
         if (!this.node.isValid || this.finalSettlementVersion !== snapshot.stateVersion) return;
         this.finalSettlement?.destroy();

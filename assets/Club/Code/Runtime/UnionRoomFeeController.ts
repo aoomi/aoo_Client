@@ -135,7 +135,9 @@ export class UnionRoomFeeController {
         const config = wrapped && typeof wrapped === 'object' && 'bRoomConfigure' in wrapped
             ? (wrapped as { bRoomConfigure?: RoomConfig }).bRoomConfigure ?? {}
             : (wrapped as RoomConfig | undefined) ?? {};
-        const baseScore = Math.max(1, Number(this.rulePacket.baseScore ?? 1));
+        const feeDefaultBase = Math.max(1, Number(this.rulePacket.baseScore ?? 1));
+        const customBase = Number(this.rulePacket.baseScoreDisplay);
+        const baseScore = Number.isFinite(customBase) && customBase > 0 ? customBase : feeDefaultBase;
         const roomName = String(config.roomName ?? '').trim() || this.defaultRoomName(baseScore);
         this.edit(this.scopeRoot, this.mode === 'union' ? 'Rules/Base/Basic/RoomName/EditBox' : 'RoomName/EditBox', roomName);
         console.info('[UnionRoomFee] form-ready', {
@@ -151,8 +153,8 @@ export class UnionRoomFeeController {
             this.requiredToggle(this.scopeRoot, this.mode === 'union' ? `Rules/Base/DeskColor/Option_${index}` : `DeskColor/Option_${index}`).setIsCheckedWithoutNotify(index === deskColor);
         }
         if (this.mode === 'club') return;
-        this.edit(this.scopeRoot, 'Rules/Base/Basic/EntryCent/EditBox', String(config.JoinGamePoint ?? config.roomSportsThreshold ?? baseScore * 100));
-        this.edit(this.scopeRoot, 'Rules/Base/Basic/ExitCent/EditBox', String(config.autoDismiss ?? baseScore * 50));
+        this.edit(this.scopeRoot, 'Rules/Base/Basic/EntryCent/EditBox', String(config.JoinGamePoint ?? config.roomSportsThreshold ?? feeDefaultBase * 100));
+        this.edit(this.scopeRoot, 'Rules/Base/Basic/ExitCent/EditBox', String(config.autoDismiss ?? feeDefaultBase * 50));
         const rule = config.rule;
         const protocolType = Number(rule?.type ?? 0);
         this.feeType = protocolType ? Math.max(0, FeeProtocolTypes.indexOf(protocolType as 1 | 2 | 5)) : Math.max(0, Math.min(2, Number(config.roomSportsType ?? 0)));

@@ -66,8 +66,8 @@ test('ordinary re-entry resumes the current account seat before attempting anoth
 test('refresh keeps a non-full Liangshan PDK waiting room in ClubMain', () => {
     assert.match(router, /gameName\?\.trim\(\)\.toLowerCase\(\) === 'liangshan2003'/);
     assert.match(router, /waitingFull !== true[\s\S]{0,120}state !== 'PLAYING'/);
-    assert.match(router, /restoreLastClubBeforeShow: true[\s\S]{0,160}skipRoomRecovery: true[\s\S]{0,400}waiting-club-room-held/);
-    const waitingBlock = router.slice(router.indexOf('if (activeRoom && waitingClubRoom)'));
+    assert.match(router, /restoreClub: activeReturnTo[\s\S]{0,160}skipRoomRecovery: true[\s\S]{0,400}waiting-club-room-held/);
+    const waitingBlock = router.slice(router.indexOf("if (activeRoom && waitingClubRoom && activeReturnTo.name === 'club')"));
     assert.match(waitingBlock, /skipRoomRecovery: true[\s\S]{0,400}presentLobbyScene/,
         '等待状态必须在大厅恢复分支中截获');
 });

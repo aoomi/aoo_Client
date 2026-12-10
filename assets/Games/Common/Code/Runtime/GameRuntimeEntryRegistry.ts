@@ -1,4 +1,5 @@
 import type { LegacySubgameTicket } from '../../../../Common/Code/Runtime/subgame/AuthoritativeSubgameHandoff';
+import { requireCanonicalRuntimeMetadata } from '../Catalog/CanonicalRuntimeMetadataBindings';
 import {
     canonicalGameCode,
     canonicalGameFamily,
@@ -58,6 +59,28 @@ export class GameRuntimeEntryRegistry {
         );
         console.error(LOG_PREFIX, { action: 'resolve', ...context, entries: matches.map(entry => entry.id), error });
         throw error;
+    }
+
+    /** A create-room rule page may only offer a signed, exactly registered catalog identity. */
+    public supportsPublishedConfiguration(game: Readonly<{
+        gameId: number; gameCode: string; familyCode: string; playVersion: string; classificationRegionCode: string;
+    }>): boolean {
+        const handoff = {
+            gameId: Number(game.gameId), gameName: String(game.gameCode ?? '').trim().toLowerCase(),
+            playFamily: String(game.familyCode ?? '').trim(), playVersion: String(game.playVersion ?? '').trim(),
+        };
+        // Family routing is a room-handoff compatibility path, not permission to
+        // publish an unregistered game. Version and region are never inferred.
+        if (!this.byGameCode.has(canonicalGameCode(handoff))) return false;
+        try {
+            requireCanonicalRuntimeMetadata(handoff.gameId, handoff.gameName, handoff.playFamily,
+                handoff.playVersion, String(game.classificationRegionCode ?? '').trim());
+            const entry = this.resolveUnique(handoff);
+            // Both the signed tuple and the runtime's explicit version consent are required.
+            return entry?.supportsPlayVersion?.(handoff.playVersion, handoff) === true;
+        } catch {
+            return false;
+        }
     }
 
     public resolveRequired(handoff: LegacySubgameTicket): GameRuntimeEntry {

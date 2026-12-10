@@ -1,5 +1,6 @@
 export const Cx_GAME_CODE = 'chengdu2999' as const;
-export const Cx_PLAY_VERSION = 'cd299-v1.0.0' as const;
+export const Cx_GAME_FAMILY = 'poker:cx' as const;
+export const Cx_PLAY_VERSION = 'cx-v1.0.0' as const;
 export type CxStandPolicy = 'LOSER_ONLY' | 'EVERYONE' | 'NOBODY';
 export type CxFlipMode = 'LADDER' | 'ROLLING';
 

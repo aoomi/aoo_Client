@@ -1,4 +1,4 @@
-import { assetManager, Button, director, EventMouse, EventTouch, game, Label, Node, RichText, Sprite, UITransform, Vec2 } from 'cc';
+import { assetManager, Button, director, Director, EventMouse, EventTouch, game, Label, Node, RichText, Sprite, sys, UITransform, Vec2 } from 'cc';
 import type { AuthenticatedAccount } from '../../Login/Code/Auth/AuthTypes';
 import type { RoleSession } from '../../Common/Code/Runtime/role/RoleTypes';
 import { LegacyFormManager, type LegacyForm } from '../../Common/Code/Runtime/ui/LegacyFormManager';
@@ -10,7 +10,7 @@ import { LobbySessionService } from './LobbySessionService';
 import { LobbyTopBarController } from './LobbyTopBarController';
 import { HallRoomGateway } from './HallRoomGateway';
 import { PlaySelectorController } from '../../Modules/CreateRoom/Code/PlaySelectorController';
-import { LobbyClubEntryController } from './ClubList/LobbyClubEntryController';
+import { LobbyClubEntryController, SavedClubMembershipDenied, type PreparedLobbyClubRestore } from './ClubList/LobbyClubEntryController';
 import {
     PdkSwitchCoordinator,
 } from '../../Games/Poker/PDK/Common/Code/Runtime/PdkSwitchCoordinator';
@@ -62,19 +62,33 @@ import {
     BrowserVoiceRecorder, type VoiceClientContext, type VoiceRecorder,
 } from '../../Common/Code/Runtime/Voice/VoiceMediaClient';
 import { RoomRecoveryStore } from '../../Common/Code/Runtime/room/RoomRecoveryStore';
+import { hostRouteStore } from '../../Common/Code/Runtime/navigation/HostRouteStore';
+import { resolveRoomReturnRoute, roomReturnOrigin, type ClubHostRoute, type RoomEntrySource,
+    type RoomReturnRoute } from '../../Common/Code/Runtime/navigation/Route';
 import { SettingsPanelController, type SettingsCategory } from '../../Modules/SettingsPanel/Code/SettingsPanelController';
 import { AnnouncementController } from '../../Modules/Announcement/Code/AnnouncementController';
 import { SharePanelController } from '../../Modules/Share/Code/SharePanelController';
 import { performLobbyShare } from '../../Modules/Share/Code/LobbyShareRuntime';
 import { classifyRefreshFailure, type SessionInvalidationReason } from '../../Login/Code/Network/SessionInvalidation';
 import { roomEntryFailureMessage } from './RoomEntryFailureMessage';
+import { rememberPresentedClubQuickStartVisit } from '../../Club/Code/Runtime/ClubQuickJoinIdentity';
 
 export interface AooLobbyStartupOptions {
-    readonly restoreLastClubBeforeShow?: boolean;
-    readonly restoreClubId?: number;
+    readonly restoreClub?: ClubHostRoute;
+    readonly recoveryOwnsPresentation?: boolean;
+    readonly isMountedSessionCurrent?: () => boolean;
+    readonly onSavedClubMembershipDenied?: (destination: ClubHostRoute) => boolean;
+    readonly preparedClubRestore?: Promise<PreparedLobbyClubRestore>;
+    readonly recoveredRoom?: LegacySubgameTicket;
+    readonly preserveActiveRoomOnRestoreFailure?: boolean;
     readonly startupMessage?: string;
     readonly skipRoomRecovery?: boolean;
     readonly onAuthoritativeRoomPresented?: () => void;
+}
+
+interface PresentedClubDeskProof {
+    readonly hallClubId?: number;
+    readonly selectedDesk?: Record<string, unknown>;
 }
 
 type LobbyRegionName = 'Top' | 'Bottom' | 'Left' | 'Right' | 'Middle';
@@ -92,10 +106,18 @@ type LobbyRoomRuntimeDependencies = (() => VoiceRecorder) & {
 };
 
 export class LobbyScreenController {
+    private activeRoomReturn: { roomId: number; route: RoomReturnRoute } | null = null;
+    private roomExitPresentationPending: { roomId: number; promise: Promise<void> } | null = null;
     private forms: LegacyFormManager | null = null;
     private formLoading = false;
     private formLoadingTimer = 0;
-    private gameIds: string[] = [];
+    private gameIds: string[] | null = null;
+    private gameIdsPending: Promise<string[]> | null = null;
+    private postPresentationScheduled = false;
+    private expiredClubNoticePending = false;
+    private pendingClubRoomPrewarm = 0;
+    private pendingChengduDeskPrewarm = false;
+    private scheduledChengduDeskPrewarm = false;
     private session: LobbySessionService | null = null;
     private playSelector: PlaySelectorController | null = null;
     private createRoomControllerReady = false;
@@ -110,8 +132,6 @@ export class LobbyScreenController {
     private commonPdkSceneLauncher: PdkGameSceneLauncher | null = null;
     private commonPdkRuntimeEntry: PdkRuntimeEntry | null = null;
     private gameRuntimeEntries: GameRuntimeEntryRegistry | null = null;
-    /** Runtime asset readiness is shared by normal entry and reload recovery. */
-    private readonly runtimePreloads = new Map<string, Promise<void>>();
     private scjymj: ScjymjSwitchCoordinator | null = null;
     private hzmj: HzmjSwitchCoordinator | null = null;
     private a3pk: A3pkSwitchCoordinator | null = null;
@@ -211,7 +231,6 @@ export class LobbyScreenController {
             lifecycle: {
                 onCreate: (form) => {
                     this.applyLegacyRuntimeVisibility(form.node);
-                    if (this.startupOptions.restoreLastClubBeforeShow) form.node.active = false;
                     this.setLobbyLabel(form.node, 'Top', ['User', 'UserName'], this.role.displayName || this.account.displayName);
                     this.setLobbyLabel(form.node, 'Top', ['User', 'UserId'], `ID:${this.role.playerId}`);
                     this.setLobbyLabel(form.node, 'Top', ['Balances', 'RoomCard', 'Value'], String(this.role.roomCard));
@@ -222,6 +241,9 @@ export class LobbyScreenController {
                     this.installProductionWeChatButton(form.node);
                     this.bindMainLegacyButtons(form.node);
                 },
+                // LegacyForm.show activates the root after onCreate. Hide the
+                // interim lobby here before the engine can paint a startup Club.
+                onShow: form => { if (this.startupOptions.restoreClub) form.node.active = false; },
                 onLegacyEvent: (form, payload, sourceNode) => {
                     void this.routeLobbyMainButton(form.node, sourceNode, payload);
                 },
@@ -247,6 +269,7 @@ export class LobbyScreenController {
             },
             refreshAccessToken,
             shouldRefreshAccessToken,
+            String(this.account.accountId),
         );
         this.hallRoomGateway = hallRoomGateway;
         this.joinRoomController = new JoinRoomController(this.forms, hallRoomGateway, handoff => {
@@ -375,14 +398,26 @@ export class LobbyScreenController {
         this.gameRuntimeEntries = createProductionGameRuntimeEntryRegistry({
             pdk: this.commonPdkRuntimeEntry,
             lobbyNode: main.node,
+            stageRoomPresentation: host => {
+                if (!this.forms) throw new Error('COMMON_ROOM_FORM_HOST_DESTROYED');
+                return this.forms.stageRoomPresentation(host);
+            },
             playerId: this.role.playerId,
             accountId: Number(this.account.accountId),
             refreshRoomConnection: roomId => hallRoomGateway.refreshRoomConnection(roomId),
             requestRoomExit: async roomId => {
-                if (!this.navigateToLobby) throw new Error('房间退出缺少大厅导航能力');
+                const startedAt = Date.now();
+                const epoch = this.lifecycleEpoch;
+                const source = this.activeRoomReturn;
+                if (!source || source.roomId !== roomId) return;
+                const target = this.roomReturnTarget(roomId);
                 await hallRoomGateway.leave(roomId);
-                this.clearRoomNavigationContext();
-                await this.navigateToLobby();
+                if (!this.isActiveEpoch(epoch) || this.activeRoomReturn !== source) return;
+                await this.finishLocalRoomExit(roomId, target, startedAt);
+            },
+            returnFromDissolvedRoom: async roomId => {
+                if (this.activeRoomReturn?.roomId !== roomId) return;
+                await this.finishLocalRoomExit(roomId, this.roomReturnTarget(roomId), Date.now(), '房间已解散', true);
             },
             onCD299ExitRequested: async roomId => {
                 await hallRoomGateway.leave(roomId);
@@ -390,20 +425,12 @@ export class LobbyScreenController {
                 this.gameRuntimeEntries?.all().find(entry => entry.id === 'cd299')?.destroy();
             },
         });
-        // Warm registered runtime assets while the lobby is interactive, but
-        // retain the same promises so a room click or reload recovery cannot
-        // enter a runtime while its SystemJS/bundle graph is still loading.
-        this.runtimePreloads.clear();
-        for (const entry of this.gameRuntimeEntries.all()) {
-            const preload = Promise.resolve(entry.preload?.() ?? undefined);
-            this.runtimePreloads.set(entry.id, preload);
-            void preload.catch(() => undefined);
-        }
         this.playSelector = new PlaySelectorController(
             this.forms, main.node, top, hallRoomGateway,
             packet => this.enterAuthoritativeSubgame(packet as LegacySubgameTicket),
             message => { void this.forms?.show('UIMessage_Drift', null, null, message); },
             String(this.account.accountId),
+            game => this.gameRuntimeEntries?.supportsPublishedConfiguration(game) === true,
         );
         try {
             await this.playSelector.install();
@@ -427,23 +454,25 @@ export class LobbyScreenController {
             this.openCreateRoomSelector();
         }
         this.onNode(main.node, 'legacy-club-prewarm-room', (payload) => {
-            const roomId = Number((payload as { roomId?: unknown })?.roomId ?? 0);
+            const request = payload as { roomId?: unknown; gameCode?: unknown } | undefined;
+            if (request?.gameCode === 'chengdu1001') {
+                if (!this.postPresentationScheduled) this.pendingChengduDeskPrewarm = true;
+                else this.scheduleChengduDeskAssets();
+                return;
+            }
+            const roomId = Number(request?.roomId ?? 0);
             if (!Number.isSafeInteger(roomId) || roomId <= 0) return;
-            void hallRoomGateway.prepare(roomId)
-                .then(preparation => this.commonPdkSceneLauncher?.prewarm(preparation))
-                .catch(() => undefined);
+            if (!this.postPresentationScheduled) {
+                this.pendingClubRoomPrewarm = roomId;
+                return;
+            }
+            this.prewarmClubRoom(roomId);
         });
         this.clubEntry = new LobbyClubEntryController(
             this.forms, this.client, hallRoomGateway, main.node, top, this.role.playerId,
             this.role.displayName || this.account.displayName, String(this.account.accountId),
         );
         this.clubEntry.install();
-        let startupMessage = this.startupOptions.startupMessage ?? '';
-        if (this.startupOptions.restoreLastClubBeforeShow) {
-            const restored = await this.clubEntry.restoreLastClub(this.startupOptions.restoreClubId);
-            if (!restored) main.node.active = true;
-            else startupMessage = '';
-        }
         this.scjymj = new ScjymjSwitchCoordinator(
             this.account,
             this.client,
@@ -537,7 +566,7 @@ export class LobbyScreenController {
             if (this.hzmj?.accepts(handoff)) void this.hzmj.enterReplay(handoff);
         });
         new ReplayCodeController(this.forms, this.client, value => hallRoomGateway.resolveReplayCode(value), (target) => {
-            if (target.type === 'SHORT') void this.forms?.show('pdk/AuthoritativeReplay', { roomId: target.roomId, setId: target.setId });
+            if (target.type === 'SHORT') void this.productionBridge?.replay.openAuthoritativeReplay(target);
             else if (target.gameName === 'pdk') void this.commonPdkRuntimeEntry?.enterReplay(target);
             else this.commonPdkRuntimeEntry?.enterExternalReplay(target);
         }).install();
@@ -550,6 +579,8 @@ export class LobbyScreenController {
             else this.commonPdkRuntimeEntry?.enterExternalReplay({ gameName, playBackCode });
         });
         this.onNode(main.node, 'open-authoritative-subgame', (ticket) => {
+            if (this.enteringRoom) return;
+            this.enteringRoom = true;
             void this.enterAuthoritativeSubgame(ticket as LegacySubgameTicket).catch((error: unknown) => {
                 this.showProductionError(error);
             });
@@ -562,7 +593,8 @@ export class LobbyScreenController {
                 room as LegacySubgameTicket & Record<string, unknown>);
         });
         this.onNode(main.node, 'legacy-room-operation-failed', (packet) => {
-            this.enteringRoom = false;
+            // An unrelated legacy push cannot release a live authoritative entry's mutex.
+            if (this.enteringRoom) return;
             const result = packet as { msg?: unknown };
             void this.forms?.show('UIMessage_Drift', null, null, this.roomEntryMessage(result.msg));
         });
@@ -577,22 +609,42 @@ export class LobbyScreenController {
         this.onNode(main.node, 'subgame-returned', (payload) => {
             const reason = String((payload as { reason?: unknown })?.reason ?? '');
             if (reason !== 'reconnect-room-failed') this.clearRoomRecoveryIntent();
-            const origin = String((payload as { entryOrigin?: unknown })?.entryOrigin ?? 'GAME_LOBBY');
-            if (origin === 'CLUB' || origin === 'UNION' || Boolean((payload as { fromClub?: unknown })?.fromClub)) {
-                void this.clubEntry?.restoreLastClub();
+            const destination = resolveRoomReturnRoute(payload as RoomEntrySource | undefined);
+            if (destination.name === 'club' && this.clubEntry) {
+                main.node.active = false;
+                void this.clubEntry.restoreClub(destination).then(restored => {
+                    if (!restored && main.node.isValid) {
+                        main.node.active = true;
+                        hostRouteStore.save(this.recoveryAccountId(), { name: 'lobby' });
+                    }
+                });
             }
         });
         this.session = new LobbySessionService(this.client, main.node);
-        await this.session.start();
-        if (!this.isActiveEpoch(epoch)) return main.node;
-        try {
-            const unifiedCatalog = await hallRoomGateway.catalog('ALL');
-            this.gameIds = this.normalizeGameIds(unifiedCatalog.map(game => String(game.gameId)).filter(Boolean));
-        } catch {
-            // Catalog availability must not tear down the already-mounted lobby. The
-            // request boundary has already applied its bounded retry policy; retain
-            // the current catalog state and expose a recoverable business message.
-            await this.forms.show('UIMessage_Drift', null, null, '玩法目录暂时不可用，请稍后重试');
+        // Subscribe before any asynchronous target restore to avoid losing a
+        // full-room or continuation push while Club or a game scene mounts.
+        this.session.startListening();
+        let startupMessage = this.startupOptions.startupMessage ?? '';
+        if (this.startupOptions.restoreClub) {
+            let restored: boolean;
+            try {
+                restored = await this.clubEntry.restoreClub(this.startupOptions.restoreClub,
+                    this.startupOptions.preparedClubRestore, this.startupOptions.recoveryOwnsPresentation);
+            } catch (error: unknown) {
+                if (!this.isActiveEpoch(epoch)) return main.node;
+                if (!(error instanceof SavedClubMembershipDenied)
+                    || !this.startupOptions.onSavedClubMembershipDenied?.(error.destination)) throw error;
+                this.expiredClubNoticePending = true;
+                restored = false;
+            }
+            if (!this.isActiveEpoch(epoch)) return main.node;
+            if (!restored) {
+                if (this.startupOptions.preserveActiveRoomOnRestoreFailure) {
+                    throw new Error('原亲友圈暂时无法恢复，仍保留房间座位，请重试');
+                }
+                main.node.active = true;
+                if (!this.expiredClubNoticePending) hostRouteStore.save(this.recoveryAccountId(), { name: 'lobby' });
+            } else startupMessage = '';
         }
         // Region/session initialization can replay serialized design-time
         // visibility. Reapply the 2.2.2 OnShow state after all startup work so
@@ -611,24 +663,85 @@ export class LobbyScreenController {
         this.forms.close('UIWaitForm');
         if (!this.startupOptions.skipRoomRecovery) await this.restoreRoomAfterReload(hallRoomGateway);
         if (startupMessage) await this.forms.show('UIMessage_Drift', null, null, startupMessage);
-        // The current surface is interactive first. Deferred forms then enter the
-        // cache one at a time so decoding cannot monopolize the reveal frame.
-        globalThis.setTimeout(() => { void this.forms?.preloadRefreshSurface(true, 1); }, 0);
         return main.node;
     }
 
-    private async enterAuthoritativeSubgame(handoff: LegacySubgameTicket): Promise<void> {
+    /** Run optional lobby work only after the router commits the actual target frame. */
+    public completeInitialPresentation(): void {
+        if (this.postPresentationScheduled || this.disposed) return;
+        this.postPresentationScheduled = true;
+        const epoch = this.lifecycleEpoch;
+        const pendingClubRoom = this.pendingClubRoomPrewarm;
+        this.pendingClubRoomPrewarm = 0;
+        const pendingChengduDesk = this.pendingChengduDeskPrewarm;
+        this.pendingChengduDeskPrewarm = false;
+        globalThis.setTimeout(() => {
+            if (!this.isActiveEpoch(epoch) || this.enteringRoom || this.activeRoomReturn
+                || this.startupOptions.recoveredRoom) return;
+            const expiredClub = this.expiredClubNoticePending;
+            if (expiredClub) {
+                this.expiredClubNoticePending = false;
+                void this.forms?.show('UIMessage_Drift', null, null, '该亲友圈已不可进入').catch(() => undefined);
+            }
+            if (!this.startupOptions.restoreClub || expiredClub) {
+                this.clubEntry?.prewarmDefaultSurface();
+                void this.loadLobbyGameIds().catch(() => undefined);
+            }
+            this.prewarmClubRoom(pendingClubRoom);
+            if (pendingChengduDesk) this.scheduleChengduDeskAssets();
+            void this.forms?.preloadRefreshSurface(true, 1);
+        }, 0);
+    }
+
+    private prewarmClubRoom(roomId: number): void {
+        if (roomId <= 0 || this.disposed || this.enteringRoom || this.activeRoomReturn) return;
+        void this.hallRoomGateway?.prepare(roomId)
+            .then(preparation => this.commonPdkSceneLauncher?.prewarm(preparation))
+            .catch(() => undefined);
+    }
+
+    private scheduleChengduDeskAssets(): void {
+        if (this.scheduledChengduDeskPrewarm || this.disposed) return;
+        this.scheduledChengduDeskPrewarm = true;
+        const epoch = this.lifecycleEpoch;
+        const warm = (): void => {
+            if (!this.isActiveEpoch(epoch) || this.enteringRoom || this.activeRoomReturn) return;
+            const clubVisible = ['ui/club/ClubMain', 'ui/club_1/UIClubMain_1', 'ui/club_2/UIClubMain_2']
+                .some(path => {
+                    const form = this.forms?.get(path);
+                    return Boolean(form?.isShown() && form.node.activeInHierarchy);
+                });
+            if (clubVisible) this.startChengduDeskAssets();
+        };
+        const idle = globalThis as typeof globalThis & {
+            requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+        };
+        if (idle.requestIdleCallback) idle.requestIdleCallback(warm, { timeout: 500 });
+        else globalThis.setTimeout(warm, 40);
+    }
+
+    private startChengduDeskAssets(): void {
+        // Known local assets only. This must never create/join a room or ask Hall for a ticket.
+        const known = this.gameRuntimeEntries?.all().find(entry => entry.id === 'chengdu1001');
+        void known?.preload?.().catch(() => undefined);
+    }
+
+    private async enterAuthoritativeSubgame(handoff: LegacySubgameTicket, clubProof?: PresentedClubDeskProof): Promise<void> {
+        const accountId = this.account.accountId;
+        handoff = { ...handoff, ...roomReturnOrigin(resolveRoomReturnRoute(handoff)) };
         this.rememberRoomRecoveryIntent(handoff);
         try {
             const runtimeEntry = this.gameRuntimeEntries?.resolveUnique(handoff);
             if (runtimeEntry) {
-                await this.runtimePreloads.get(runtimeEntry.id);
                 await runtimeEntry.enter(handoff);
+                this.rememberPresentedRoom(handoff, runtimeEntry.id, accountId, clubProof);
                 this.startupOptions.onAuthoritativeRoomPresented?.();
                 return;
             }
             if (!this.subgame) throw new Error('游戏房间启动器尚未就绪，请重试');
             await this.subgame.enter(handoff);
+            this.rememberPresentedRoom(handoff, String(handoff.gameName ?? '').trim(), accountId, clubProof);
+            this.startupOptions.onAuthoritativeRoomPresented?.();
         } finally {
             this.enteringRoom = false;
         }
@@ -666,13 +779,16 @@ export class LobbyScreenController {
             console.info('[LobbyWaitingRoomReady] handoff-started', {
                 roomId, playerId: this.role.playerId, attempt,
             });
+            const accountId = this.recoveryAccountId();
+            const intent = this.roomRecovery?.load(accountId);
+            const current = hostRouteStore.load(accountId);
+            const destination = intent?.roomId === roomId ? resolveRoomReturnRoute(intent)
+                : current?.name === 'club' && current.clubId === Number(handoff.clubId) ? current
+                    : { name: 'lobby' } as const;
             await this.enterAuthoritativeSubgame({
                 ...handoff,
                 roomKey: roomId,
-                clubId: handoff.clubId,
-                fromClub: true,
-                entryOrigin: 'CLUB',
-                returnContext: { clubId: handoff.clubId },
+                ...roomReturnOrigin(destination),
             });
             this.waitingReadyRoomId = 0;
             this.waitingReadyAttempt = 0;
@@ -704,27 +820,29 @@ export class LobbyScreenController {
             // expose an interactive lobby while the same account is still JOINED in
             // an authoritative room; that contradictory UI later causes
             // HALL_ALREADY_IN_ANOTHER_ROOM on the next join.
-            const authoritative = intent ? null : await hallRoomGateway.activeRoom();
-            if (!intent && !authoritative) {
+            const handoff: LegacySubgameTicket | null = this.startupOptions.recoveredRoom ?? await hallRoomGateway.activeRoom();
+            if (!handoff) {
+                if (intent) this.clearRoomRecoveryIntent();
                 this.enteringRoom = false;
                 return;
             }
-            const roomId = Number(intent?.roomId ?? authoritative?.roomId ?? 0);
-            const handoff = intent ? await hallRoomGateway.join(intent.roomId) : authoritative!;
+            const roomId = Number(handoff.roomId ?? handoff.roomID ?? 0);
+            const saved = hostRouteStore.load(this.recoveryAccountId());
+            const matchingIntent = intent?.roomId === roomId ? intent : null;
+            const destination = handoff.entryOrigin ? resolveRoomReturnRoute(handoff)
+                : matchingIntent ? resolveRoomReturnRoute(matchingIntent)
+                    : saved?.name === 'game' && saved.roomId === roomId ? saved.returnTo
+                        : { name: 'lobby' } as const;
             console.info('[RoomMembershipBoundary] restoring-authoritative-room', {
                 roomId,
                 playerId: this.role.playerId,
-                recoverySource: intent ? 'LOCAL_INTENT' : 'HALL_ACTIVE_ROOM',
-                entryOrigin: intent?.entryOrigin ?? 'GAME_LOBBY',
+                recoverySource: matchingIntent ? 'HALL_ACTIVE_ROOM_WITH_LOCAL_ORIGIN' : 'HALL_ACTIVE_ROOM',
+                entryOrigin: roomReturnOrigin(destination).entryOrigin,
             });
             await this.enterAuthoritativeSubgame({
                 ...handoff,
-                roomKey: intent?.roomKey ?? handoff.roomId,
-                clubId: intent?.clubId ?? handoff.clubId,
-                unionId: intent?.unionId,
-                fromClub: intent?.fromClub ?? false,
-                entryOrigin: intent?.entryOrigin ?? 'GAME_LOBBY',
-                returnContext: intent?.returnContext ?? {},
+                roomKey: matchingIntent?.roomKey ?? handoff.roomId,
+                ...roomReturnOrigin(destination),
             });
         } catch (error: unknown) {
             // A transient presentation failure is not a room exit. Keep the
@@ -739,6 +857,7 @@ export class LobbyScreenController {
                 membershipAction: 'PRESERVED',
                 error: error instanceof Error ? error.message : String(error),
             });
+            if (this.startupOptions.recoveredRoom) throw error;
             await this.forms?.show('UIMessage_Drift', null, null,
                 error instanceof Error ? error.message : '房间恢复失败，请刷新重试');
             this.enteringRoom = false;
@@ -747,6 +866,88 @@ export class LobbyScreenController {
 
     private rememberRoomRecoveryIntent(handoff: LegacySubgameTicket): void {
         this.roomRecovery?.save(this.recoveryAccountId(), handoff);
+        const roomId = Number(handoff.roomId ?? handoff.roomID ?? 0);
+        this.activeRoomReturn = { roomId, route: resolveRoomReturnRoute(handoff) };
+    }
+
+    private rememberPresentedRoom(handoff: LegacySubgameTicket, pluginId: string, accountId: string,
+        clubProof?: PresentedClubDeskProof): void {
+        const roomId = Number(handoff.roomId ?? handoff.roomID ?? 0);
+        const destination = resolveRoomReturnRoute(handoff);
+        if (pluginId && destination.name === 'club') {
+            // A desk tap/seat alone is not a visit. This also survives a successful
+            // scene switch which disposed the lobby before runtime.enter resolved.
+            rememberPresentedClubQuickStartVisit(sys.localStorage, { accountId,
+                clubId: destination.clubId, unionId: destination.unionId ?? 0 },
+            clubProof?.hallClubId ?? handoff.clubId, handoff, clubProof?.selectedDesk);
+        }
+        // Cross-scene PDK records its position in its live launcher; a retired lobby
+        // must not overwrite that position after a successful handoff.
+        if (!this.disposed && pluginId && Number.isSafeInteger(roomId) && roomId > 0) {
+            hostRouteStore.save(this.recoveryAccountId(), { name: 'game', pluginId, roomId,
+                returnTo: destination });
+        }
+    }
+
+    private roomReturnTarget(roomId: number): ReturnType<typeof roomReturnOrigin> {
+        const active = this.activeRoomReturn;
+        return roomReturnOrigin(active?.roomId === roomId ? active.route : { name: 'lobby' });
+    }
+
+    private finishLocalRoomExit(roomId: number, target: ReturnType<typeof roomReturnOrigin>,
+        startedAt: number, startupMessage?: string, authorityDissolved = false,
+    ): Promise<void> {
+        const pending = this.roomExitPresentationPending;
+        if (pending?.roomId === roomId) return pending.promise;
+        const promise = this.performLocalRoomExit(roomId, target, startedAt, startupMessage, authorityDissolved).finally(() => {
+            if (this.roomExitPresentationPending?.promise === promise) this.roomExitPresentationPending = null;
+        });
+        this.roomExitPresentationPending = { roomId, promise };
+        return promise;
+    }
+
+    private async performLocalRoomExit(roomId: number, target: ReturnType<typeof roomReturnOrigin>,
+        startedAt: number, startupMessage?: string, authorityDissolved = false,
+    ): Promise<void> {
+        if (this.disposed) return;
+        const epoch = this.lifecycleEpoch;
+        const route = resolveRoomReturnRoute(target);
+        const accountId = this.recoveryAccountId();
+        const source = this.activeRoomReturn;
+        const saved = hostRouteStore.load(accountId);
+        const lobby = this.forms?.get('UILobbyMain');
+        const runtime = saved?.name === 'game' && saved.roomId === roomId && source?.roomId === roomId
+            ? this.gameRuntimeEntries?.all().find(entry => entry.id === saved.pluginId && entry.id !== 'common-pdk') : undefined;
+        const canReuse = Boolean(this.startupOptions.isMountedSessionCurrent?.()
+            && lobby?.isShown() && lobby.node.isValid && lobby.node.parent && runtime
+            && (route.name === 'club'
+                ? this.clubEntry?.canResumeRetainedClub(route)
+                : !this.clubEntry?.hasRetainedClubSurface()));
+        const ready = canReuse && (route.name !== 'club'
+            || await this.clubEntry?.prepareRetainedClubReturn(route, roomId, authorityDissolved) === true);
+        if (!this.isActiveEpoch(epoch) || this.activeRoomReturn !== source) return;
+        this.clearRoomNavigationContext();
+        this.activeRoomReturn = null;
+        if (ready && this.startupOptions.isMountedSessionCurrent?.() && lobby && runtime) {
+            // The registry releases the existing room's presentation lease.
+            // The exact previous form, filter and Hall session remain mounted.
+            runtime.destroy();
+            const presented = route.name === 'club' ? this.clubEntry?.finishRetainedClubReturn(route, roomId) : true;
+            if (presented) {
+                if (route.name === 'lobby') lobby.node.active = true;
+                hostRouteStore.save(accountId, route);
+                const epoch = this.lifecycleEpoch;
+                director.once(Director.EVENT_AFTER_DRAW, () => {
+                    if (!this.isActiveEpoch(epoch) || this.activeRoomReturn) return;
+                    console.info('[RoomExitTiming]', { stage: 'ROOM_EXIT_RETAINED_FIRST_DRAW',
+                        target: route.name, elapsedMs: Date.now() - startedAt });
+                    if (startupMessage) void this.forms?.show('UIMessage_Drift', null, null, startupMessage).catch(() => undefined);
+                });
+                return;
+            }
+        }
+        if (!this.navigateToLobby) throw new Error('房间退出缺少大厅导航能力');
+        await this.navigateToLobby({ ...target, startupMessage });
     }
 
     private clearRoomRecoveryIntent(): void {
@@ -1200,7 +1401,6 @@ export class LobbyScreenController {
         this.productionBridge = null;
         this.gameRuntimeEntries?.destroy();
         this.gameRuntimeEntries = null;
-        this.runtimePreloads.clear();
         this.commonPdkRuntimeEntry = null;
         this.subgame = null;
         this.commonPdkSceneLauncher = null;
@@ -1279,7 +1479,9 @@ export class LobbyScreenController {
         }
         this.enteringRoom = true;
         const entryOrigin = unionId > 0 ? 'UNION' : clubId > 0 ? 'CLUB' : 'GAME_LOBBY';
-        const returnTarget = {
+        const chengduClubTapAt = clubId > 0 && stableGameCode === 'CHENGDU1001' ? Date.now() : 0;
+        if (chengduClubTapAt) this.startChengduDeskAssets();
+        const returnTarget: ReturnType<typeof roomReturnOrigin> = {
             entryOrigin,
             fromClub: clubId > 0,
             returnContext: { clubId, unionId },
@@ -1310,8 +1512,10 @@ export class LobbyScreenController {
                     if (existingRoomId > 0) {
                         await this.hallRoomGateway.joinWaiting(existingRoomId);
                     } else {
-                    waitingRoomId = await this.hallRoomGateway.createClubTemplateRoom(roomKey, clubId);
+                        waitingRoomId = await this.hallRoomGateway.createClubTemplateRoom(roomKey, clubId);
                     }
+                    this.roomRecovery?.save(this.recoveryAccountId(), { roomId: waitingRoomId, roomKey,
+                        gameId: gameType, gameName, ...returnTarget });
                     if (changedDesk) {
                         await this.forms?.show('UIMessage_Drift', null, null, '换桌成功');
                     }
@@ -1337,16 +1541,23 @@ export class LobbyScreenController {
                 }
             }
             if (this.hallRoomGateway) {
-                // Waiting players are already JOINED before the room-ready push.
-                // Replaying the ordinary join mutation from every client races the
-                // full-room transition and can leave both launchers behind the
-                // navigation cover. Resume only the committed membership and issue
-                // an independent one-time game ticket for each player.
-                let roomId = existingRoomId;
-                const handoff = existingRoomId <= 0 && clubId > 0
-                    ? await this.hallRoomGateway.enterClubTemplateRoom(roomKey, clubId)
-                    : await this.hallRoomGateway.join(roomId);
-                roomId = handoff.roomId;
+                // Quick Start can reopen a seat already proven by authenticated
+                // Hall membership. Complete the single handoff, never repeat JOIN.
+                const resumeQuickStartSeat = selectedDesk?.quickStart === true && selectedDesk.quickJoinResumeSeat === true
+                    && existingRoomId > 0 && clubId > 0;
+                const handoff = resumeQuickStartSeat
+                    ? await this.hallRoomGateway.resumeCommittedRoom(existingRoomId)
+                    : existingRoomId <= 0 && clubId > 0
+                        ? await this.hallRoomGateway.enterClubTemplateRoom(roomKey, clubId)
+                        : await this.hallRoomGateway.join(existingRoomId);
+                const roomId = handoff.roomId;
+                if (selectedDesk?.quickStart === true && (Number(handoff.clubId) !== clubId
+                    || (existingRoomId > 0 && roomId !== existingRoomId)
+                    || handoff.gameId !== gameType || handoff.gameCode.toUpperCase() !== stableGameCode
+                    || handoff.playVersion !== selectedDesk.playVersion)) {
+                    throw new Error('大厅确认的房间与快速开始记录不符，请返回后重试');
+                }
+                const hallConfirmedAt = chengduClubTapAt ? Date.now() : 0;
                 await this.enterAuthoritativeSubgame({
                     ...handoff,
                     roomKey: roomId,
@@ -1357,12 +1568,29 @@ export class LobbyScreenController {
                     // 2.2.2 的亲友圈/联盟返回链始终保留入口俱乐部。房间 handoff
                     // 只描述游戏连接，不能覆盖大厅返回所需的联盟上下文。
                     returnContext: returnTarget.returnContext,
-                });
+                }, { hallClubId: Number(handoff.clubId ?? 0), selectedDesk });
+                if (chengduClubTapAt && this.isActiveEpoch(epoch)) {
+                    const roomReadyAt = Date.now();
+                    director.once(Director.EVENT_AFTER_DRAW, () => {
+                        if (!this.isActiveEpoch(epoch) || this.activeRoomReturn?.roomId !== roomId) return;
+                        console.info('[ClubRoomEntryTiming]', {
+                            type: existingRoomId > 0 ? 'entity' : 'template',
+                            hallMs: hallConfirmedAt - chengduClubTapAt,
+                            runtimeReadyMs: roomReadyAt - hallConfirmedAt,
+                            firstGameFrameMs: Date.now() - chengduClubTapAt,
+                        });
+                    });
+                }
             }
         } catch (error: unknown) {
             if (!this.isActiveEpoch(epoch)) return;
             this.enteringRoom = false;
             const message = this.roomEntryMessage(error);
+            if (clubId > 0) console.warn('[ClubRoomEntry] failed', {
+                clubId, roomId: existingRoomId || undefined, deskKey: roomKey,
+                code: error && typeof error === 'object' && 'code' in error ? error.code : '',
+                reason: error instanceof Error ? error.message : String(error),
+            });
             await this.forms?.show('UIMessage_Drift', null, null,
                 message);
             return;
@@ -1744,9 +1972,33 @@ export class LobbyScreenController {
         return '';
     }
 
+    private loadLobbyGameIds(): Promise<string[]> {
+        if (this.gameIds !== null) return Promise.resolve(this.gameIds);
+        if (this.gameIdsPending) return this.gameIdsPending;
+        const gateway = this.hallRoomGateway;
+        if (!gateway) return Promise.reject(new Error('玩法目录暂不可用'));
+        const epoch = this.lifecycleEpoch;
+        const pending = gateway.catalog('ALL').then(catalog => {
+            const gameIds = this.normalizeGameIds(catalog.map(game => String(game.gameId)).filter(Boolean));
+            if (this.isActiveEpoch(epoch)) this.gameIds = gameIds;
+            return gameIds;
+        }).finally(() => {
+            if (this.gameIdsPending === pending) this.gameIdsPending = null;
+        });
+        this.gameIdsPending = pending;
+        return pending;
+    }
+
     private openCreateGame(gameName: string): void {
-        if (!gameName) return;
-        void this.playSelector?.open(gameName, { gameList: this.gameIds });
+        const selector = this.playSelector;
+        if (!gameName || !selector || !this.createRoomControllerReady) return;
+        const epoch = this.lifecycleEpoch;
+        void this.loadLobbyGameIds().then(gameIds => {
+            if (!this.isActiveEpoch(epoch) || this.enteringRoom || this.activeRoomReturn || selector !== this.playSelector) return;
+            return selector.open(gameName, { gameList: gameIds });
+        }).catch((error: unknown) => {
+            if (this.isActiveEpoch(epoch)) this.showProductionError(error);
+        });
     }
 
     private openCreateRoomSelector(): void {

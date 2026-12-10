@@ -41,11 +41,18 @@ class StartupPresentationView implements InitialPresentationBoundary {
         return Boolean(root && !this.released);
     }
 
-    public release(): void {
+    public release(immediatelyAfterPaint = false): void {
         const root = this.resolveRoot();
         if (!root) return;
         this.released = true;
         this.stopProgressAnimation();
+        if (immediatelyAfterPaint) {
+            // Recovery already crossed the real Cocos draw and browser paint.
+            // Neither an animation to 100% nor another compositor frame is needed.
+            root.hidden = true;
+            root.setAttribute('aria-hidden', 'true');
+            return;
+        }
         const fill = root.querySelector<HTMLElement>('.aoo-startup-progress > i');
         if (fill) fill.style.transform = 'scaleX(1)';
         // The target scene has already painted. Keep 100% for exactly one

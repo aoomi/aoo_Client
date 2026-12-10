@@ -15,7 +15,7 @@ import { resolvePdkHintPolicy } from '../Regional/PdkHintPolicyRegistry';
 import { PdkGameLogic } from './logic/PdkGameLogic';
 import { effectivePdkMaximumSingleRanks, generatePdkFixedPlanCandidates, isStrictlyHigherPdkSingle, largestLegalPdkSubsets, pdkCardRank, pdkOperationTypeForCards, pdkSelectionMask, rankCleanPdkHints, rankPdkDragCandidates, resolvePdkHintRulePlan, type PdkHintCandidate, type PdkHintRulePlan } from './logic/PdkCleanHintRanker';
 import type { PdkRuntime } from './PdkRuntime';
-import { canLeaveRoom } from '../../../../../Common/Code/Room/RoomController';
+import { roomManualExitStatus, type CommonRoomManualExitStatus } from '../../../../../Common/Code/Room/RoomController';
 import { CommonRoomNodePath, PdkRoomNodePath } from './Room/PdkRoomNodePaths';
 import { formatPdkRuleSummary } from '../Rules/PdkRuleSummaryFormatter';
 import { Poker_Card_Presenter } from '../../../../Common/Code/Card/Poker_Card_Presenter';
@@ -1193,20 +1193,20 @@ export class PdkPlayController {
 
     public async requestCommonRoomStart(): Promise<void> { await this.runtime.manualStart(); }
 
-    public assertCommonRoomExitAllowed(): void {
+    public commonRoomExitStatus(): CommonRoomManualExitStatus {
         const room = this.runtime.getRoom();
         const setInfo = this.runtime.getRoomSet().GetRoomSetInfo() ?? {};
         const phase = String(room.GetRoomProperty('authorityPhase')
             ?? setInfo.authorityPhase ?? '').trim().toUpperCase();
-        const legacyState = Number(room.GetRoomProperty('state') ?? 0);
-        const cardsDealt = room.GetRoomProperty('cardsDealt');
-        if (!canLeaveRoom({
-            cardsDealt: typeof cardsDealt === 'boolean' ? cardsDealt : undefined,
-            phase,
-            legacyState,
-        })) {
-            throw new Error('游戏中不能退出');
-        }
+        return roomManualExitStatus(phase, {
+            started: room.GetRoomProperty('cardsDealt') === true || setInfo.cardsDealt === true,
+            finished: setInfo.matchFinished === true || phase === 'DISSOLVED',
+        });
+    }
+
+    public assertCommonRoomExitAllowed(): void {
+        const status = this.commonRoomExitStatus();
+        if (status !== 'waiting' && status !== 'finished') throw new Error('牌局进行中，不能退出房间');
     }
     private pass(): Promise<unknown> {
         const setInfo = this.runtime.getRoomSet().GetRoomSetInfo() ?? {};

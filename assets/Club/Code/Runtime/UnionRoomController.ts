@@ -4,9 +4,10 @@ import { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/L
 import { coverClubViewportOverlay } from './LegacyClubLandscapeAdapter';
 import { clubQuickJoinConfigIdentity } from './ClubQuickJoinIdentity';
 import { CATALOG_GAME_METADATA, getCatalogGameMetadata } from '../../../Games/Common/Code/Catalog/CatalogFamilyBindings';
+import type { ClubRuleEditorHandoff } from '../../../Modules/CreateRoom/Code/PlaySelectorController';
 
 type Mode = 'club' | 'union';
-interface Context { mode?: Mode; roomFeeMode?: Mode; id?: number; clubId?: number; unionId?: number; minister?: number; unionPostType?: number; sourceRoute?: string; cfgData?: unknown; onTemplateSaved?: (value?: unknown) => void | Promise<void> }
+interface Context { mode?: Mode; roomFeeMode?: Mode; id?: number; clubId?: number; unionId?: number; minister?: number; unionPostType?: number; sourceRoute?: string; cfgData?: unknown; onTemplateSaved?: (value?: unknown) => void | Promise<void>; onTemplateChanged?: (enabledRoom?: unknown) => void | Promise<void> }
 interface RoomConfig { id?: number; tagId?: number; configId?: number; gameIndex?: number; gameId?: number; gameType?: string; gameCode?: string; roomName?: string; name?: string; baseScore?: number; playingInfo?: string; wanfaDesc?: string; ruleDescription?: string; rules?: Record<string, unknown>; bRoomConfigure?: Record<string, unknown>; status?: number; sort?: number; isSelect?: boolean | number }
 
 export function expandedRowHeight(
@@ -30,12 +31,12 @@ export class UnionRoomController {
     private context: Context = {};
     private rows: RoomConfig[] = [];
     private livePlayerCounts: Map<string, number> | null = null;
-    private roomStatusesRevealed = false;
     private category = 0;
     private sortMode: 0 | 1 | 2 | 3 = 1;
     private session = 0;
     private loading: symbol | null = null;
     private mutation: symbol | null = null;
+    private openingNewRuleEditor: ClubRuleEditorHandoff | null = null;
     private confirmation: symbol | null = null;
     private confirmationCleanup: (() => void) | null = null;
     private roomScrollGesture = false;
@@ -65,7 +66,7 @@ export class UnionRoomController {
     }
 
     private show(form: LegacyForm, value: unknown): void {
-        this.session += 1; this.form = form; this.context = value && typeof value === 'object' ? value as Context : {}; this.rows = []; this.livePlayerCounts = null; this.roomStatusesRevealed = false; this.category = 0; this.sortMode = 1; this.loading = null;
+        this.session += 1; this.form = form; this.context = value && typeof value === 'object' ? value as Context : {}; this.rows = []; this.livePlayerCounts = null; this.category = 0; this.sortMode = 1; this.loading = null;
         this.failClosedAuthoredControls(form.node);
         this.resetSort(form.node);
         const mode = this.context.mode; const clubId = Number(this.context.clubId ?? this.context.id ?? 0); const unionId = Number(this.context.unionId ?? 0);
@@ -178,14 +179,13 @@ export class UnionRoomController {
             if (toggle) {
                 toggle.node.active = true;
                 toggle.interactable = this.canManage() && !this.mutation;
-                this.setRoomToggleAppearance(toggle, this.roomStatusesRevealed && this.isRoomEnabled(row));
+                this.setRoomToggleAppearance(toggle, this.isRoomEnabled(row));
                 toggle.node.setSiblingIndex(node.children.length - 1);
                 const changeStatus = (): void => {
                     if (this.canManage()) {
-                        this.roomStatusesRevealed = true;
                         this.setRoomToggleAppearance(toggle, toggle.isChecked);
                         void this.updateRoom(row, toggle.isChecked ? 0 : 1);
-                    } else this.setRoomToggleAppearance(toggle, this.roomStatusesRevealed && this.isRoomEnabled(row));
+                    } else this.setRoomToggleAppearance(toggle, this.isRoomEnabled(row));
                 };
                 toggle.node.on(Toggle.EventType.TOGGLE, changeStatus);
                 this.rowDisposers.push(() => toggle.node.isValid && toggle.node.off(Toggle.EventType.TOGGLE, changeStatus));
@@ -390,7 +390,6 @@ export class UnionRoomController {
     private async updateRoom(room: RoomConfig, status: 0 | 1 | 2): Promise<void> {
         const form = this.form; const configId = this.roomConfigId(room);
         if (!form || !this.canManage() || configId <= 0 || this.mutation) return;
-        this.roomStatusesRevealed = true;
         const token = Symbol('union-room-mutation'); const session = this.session; this.mutation = token;
         this.setRoomActionsInteractable(false);
         const mode = this.context.mode!;
@@ -407,7 +406,8 @@ export class UnionRoomController {
             else if (status === 2) this.rows = this.rows.filter(item => item !== room);
             else room.status = status;
             this.render();
-            await this.context.onTemplateSaved?.(result);
+            const refreshLobby = this.context.onTemplateChanged ?? this.context.onTemplateSaved;
+            await refreshLobby?.(status === 0 ? { gameIndex: configId } : undefined);
         } catch (error) {
             if (this.current(form, session) && this.mutation === token) {
                 this.render();
@@ -448,10 +448,47 @@ export class UnionRoomController {
         sure.on(Button.EventType.CLICK, accept); cancel.on(Button.EventType.CLICK, dismiss); close.on(Button.EventType.CLICK, dismiss);
     }
     private async openNext(room: RoomConfig | null): Promise<void> {
-        const form = this.form; if (!form) return; const mode = this.context.mode!;
+        const form = this.form;
+        if (!form || this.openingNewRuleEditor) return;
+        const mode = this.context.mode!;
         const cfg = room?.bRoomConfigure ?? room?.rules ?? this.context.cfgData ?? null;
-        try { await this.forms.show('UICreateRoom', { gameList: room?.gameCode || room?.gameType ? [room.gameCode ?? room.gameType] : [] }, '', { ...this.context, mode, roomFeeMode: mode, clubId: Number(this.context.clubId ?? this.context.id), unionId: Number(this.context.unionId ?? 0), roomKey: '0', gameIndex: Number(room?.gameIndex ?? room?.configId ?? room?.tagId ?? 0), enableGameType: String(room?.gameCode ?? room?.gameType ?? ''), cfgData: cfg, roomConfig: cfg, templateRoomMode: true }); if (this.form === form) this.forms.close(this.path); }
-        catch (error) { if (this.form === form) await this.tip(error instanceof Error ? error.message : '打开创建房间失败'); }
+        const pack = { gameList: room?.gameCode || room?.gameType ? [room.gameCode ?? room.gameType] : [] };
+        const editorContext = {
+            ...this.context, mode, roomFeeMode: mode, clubId: Number(this.context.clubId ?? this.context.id),
+            unionId: Number(this.context.unionId ?? 0), roomKey: '0',
+            gameIndex: Number(room?.gameIndex ?? room?.configId ?? room?.tagId ?? 0),
+            enableGameType: String(room?.gameCode ?? room?.gameType ?? ''), cfgData: cfg, roomConfig: cfg, templateRoomMode: true,
+        };
+        if (room) {
+            try {
+                await this.forms.show('UICreateRoom', pack, '', editorContext);
+                if (this.form === form) this.forms.close(this.path);
+            } catch (error: unknown) {
+                if (this.form === form) await this.tip(error instanceof Error ? error.message : '打开创建房间失败');
+            }
+            return;
+        }
+        const session = this.session;
+        const handoff: ClubRuleEditorHandoff = {
+            isSourceCurrent: () => this.current(form, session) && form.isShown() && this.openingNewRuleEditor === handoff,
+            commitSource: () => {
+                if (!handoff.isSourceCurrent()) return false;
+                this.openingNewRuleEditor = null;
+                this.forms.close(this.path);
+                return true;
+            },
+            abandon: () => { if (this.openingNewRuleEditor === handoff) this.openingNewRuleEditor = null; },
+        };
+        this.openingNewRuleEditor = handoff;
+        try {
+            const editor = await this.forms.mountForRecovery('UICreateRoom', pack, '', editorContext, handoff);
+            if (!editor?.isShown() && handoff.isSourceCurrent()) handoff.abandon();
+        } catch (error: unknown) {
+            if (handoff.isSourceCurrent()) {
+                handoff.abandon();
+                await this.tip(error instanceof Error ? error.message : '打开创建房间失败');
+            }
+        }
     }
 
     private gameClass(row: RoomConfig): number {
@@ -518,7 +555,7 @@ export class UnionRoomController {
         visit(roomInfo);
     }
     private disableActions(form: LegacyForm): void { form.node.getChildByPath('GameRule/Btn_Create')!.getComponent(Button)!.interactable = false; }
-    private release(): void { this.session += 1; this.loading = null; this.mutation = null; this.roomScrollGesture = false; this.suppressMouseUntil = 0; if (this.confirmationCleanup) { this.confirmationCleanup(); this.forms.close('UIMessage'); } this.form = null; this.context = {}; this.rows = []; this.releaseRows(); this.releaseBindings(); }
+    private release(): void { this.session += 1; this.openingNewRuleEditor = null; this.loading = null; this.mutation = null; this.roomScrollGesture = false; this.suppressMouseUntil = 0; if (this.confirmationCleanup) { this.confirmationCleanup(); this.forms.close('UIMessage'); } this.form = null; this.context = {}; this.rows = []; this.releaseRows(); this.releaseBindings(); }
     private releaseBindings(): void { for (const dispose of this.disposers.splice(0)) dispose(); }
     private releaseRows(): void { for (const dispose of this.rowDisposers.splice(0)) dispose(); }
     private click(node: Node, action: () => void): void { node.on(Button.EventType.CLICK, action); this.disposers.push(() => node.isValid && node.off(Button.EventType.CLICK, action)); }

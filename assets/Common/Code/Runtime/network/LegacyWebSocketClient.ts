@@ -54,6 +54,10 @@ class ClientSessionLifecycle {
 
 export const sessionLifecycle = new ClientSessionLifecycle();
 
+export class WebSocketOpenError extends Error {
+    public readonly code = 'WS_OPEN_FAILED';
+}
+
 export class LegacyWebSocketClient {
     private static readonly MAX_PENDING_REQUESTS = 256;
     private static nextClientId = 0;
@@ -65,6 +69,7 @@ export class LegacyWebSocketClient {
     private readonly closeListeners = new Set<(event: CloseEvent) => void>();
     private readonly fragments = new Map<string, FragmentedPacket>();
     private socket: WebSocket | null = null;
+    private cancelSocketOpen: (() => void) | null = null;
     private socketGeneration = 0;
     private sequence = 1;
     private endpoint = '';
@@ -106,39 +111,41 @@ export class LegacyWebSocketClient {
             const settle = (error?: Error): void => {
                 if (settled) return;
                 settled = true;
+                globalThis.clearTimeout(timeoutId);
+                if (this.cancelSocketOpen === cancel) this.cancelSocketOpen = null;
+                socket.onopen = socket.onerror = socket.onclose = null;
+                if (error && this.socket === socket) {
+                    this.socket = null;
+                    socket.close();
+                }
                 if (error) reject(error);
                 else resolve();
             };
+            const cancel = (): void => settle(new Error('连接已中断'));
             const timeoutId = globalThis.setTimeout(() => {
-                if (this.socketGeneration !== generation) return;
-                socket.onopen = null;
-                socket.onerror = null;
-                socket.close();
-                settle(new Error('连接大厅服务器超时'));
+                if (this.socketGeneration !== generation) cancel();
+                else settle(new WebSocketOpenError('连接服务器超时'));
             }, timeoutMs);
+            this.cancelSocketOpen = cancel;
             socket.onopen = () => {
-                if (this.socketGeneration !== generation) {
-                    globalThis.clearTimeout(timeoutId);
-                    socket.close();
-                    settle(new Error('连接已中断'));
-                    return;
-                }
-                globalThis.clearTimeout(timeoutId);
-                settle();
+                if (this.socketGeneration === generation) settle();
+                else cancel();
             };
-            socket.onerror = () => {
-                if (this.socketGeneration !== generation) {
-                    globalThis.clearTimeout(timeoutId);
-                    settle(new Error('连接已中断'));
-                    return;
-                }
-                globalThis.clearTimeout(timeoutId);
-                settle(new Error('无法连接大厅服务器'));
+            const failed = (): void => {
+                if (this.socketGeneration !== generation) cancel();
+                else settle(new WebSocketOpenError('无法建立服务器连接'));
+            };
+            socket.onerror = failed;
+            socket.onclose = event => {
+                if (event.code === 4001 && event.reason === 'SESSION_REPLACED') {
+                    sessionLifecycle.confirmReplacement(`${this.owner}:${this.clientId}:opening`, event.reason);
+                    cancel();
+                } else failed();
             };
         });
         if (this.socketGeneration !== generation) {
             socket.close();
-            return;
+            throw new Error('连接已中断');
         }
         socket.onmessage = (event) => this.handleMessage(event, generation);
         socket.onerror = null;
@@ -228,6 +235,7 @@ export class LegacyWebSocketClient {
         this.intentionalClose = true;
         this.socketGeneration += 1;
         this.endpoint = '';
+        this.cancelSocketOpen?.();
         if (this.socket) {
             this.socket.onclose = null;
             this.socket.close();

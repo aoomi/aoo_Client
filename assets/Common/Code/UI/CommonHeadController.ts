@@ -1,4 +1,4 @@
-import { _decorator, assetManager, Animation, AssetManager, Color, Component, Graphics, Label, Mask, MaskType, Node, Sprite, SpriteFrame, sp, UITransform, view } from 'cc';
+import { _decorator, assetManager, Animation, AssetManager, Color, Component, Graphics, Label, Mask, MaskType, Node, Sprite, SpriteFrame, sp, UITransform, Vec3, view } from 'cc';
 import { UserAvatarService } from './UserAvatarService';
 
 const { ccclass } = _decorator;
@@ -6,6 +6,11 @@ const { ccclass } = _decorator;
 type HeadDirection = 'left' | 'right';
 export type CommonHeadVariant = 'Game' | 'List' | 'Stat';
 export type CommonHeadSkin = 'DEFAULT' | 'XQP_CIRCULAR';
+export interface XqpSquareHeadArt {
+    readonly frame: SpriteFrame;
+    readonly background: SpriteFrame;
+    readonly namePlate: SpriteFrame;
+}
 let emojiSkeletonPromise: Promise<sp.SkeletonData> | null = null;
 
 interface NodeLayout {
@@ -35,6 +40,7 @@ export class CommonHeadController extends Component {
     private defaultRoundMaskType: MaskType | null = null;
     private defaultUserInfoSpriteEnabled: boolean | null = null;
     private readyOffsetX = 0;
+    private tableChatDirection: 'left' | 'right' | null = null;
     private voiceTimer: number | undefined;
 
     protected onLoad(): void {
@@ -62,6 +68,68 @@ export class CommonHeadController extends Component {
         if (skin === 'XQP_CIRCULAR') this.applyXqpCircularSkin();
         else this.restoreDefaultGameSkin();
         this.syncXqpOccupancyVisuals(this.required('Game/Head/UserInfo').active);
+    }
+
+    /** Recreation of the reference square avatar on the retained CommonHead node names. */
+    public useXqpSquareArt(art: XqpSquareHeadArt): void {
+        this.cacheNodes();
+        const head = this.required('Game/Head');
+        const square = this.required('Game/Head/SquareAvatar');
+        const frame = this.required('Game/Head/SquareAvatar/Img_Frame');
+        const mask = this.required('Game/Head/SquareAvatar/Mask');
+        const image = this.required('Game/Head/SquareAvatar/Mask/Img_Avatar');
+        const info = this.required('Game/Head/UserInfo');
+        const name = this.required('Game/Head/UserInfo/Lb_UserName');
+        const score = this.required('Game/Head/UserInfo/Lb_UserScore');
+        this.required('Game/Head/RoundAvatar').active = false;
+        this.layout(head, 0, 0, 90, 90);
+        this.layout(square, 0, 0, 90, 90);
+        this.layout(mask, 0, 0, 85, 85);
+        this.layout(image, 0, 0, 90, 90);
+        this.layout(frame, 0, 0, 90, 90);
+        const frameSprite = frame.getComponent(Sprite);
+        if (frameSprite) {
+            frameSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+            frameSprite.spriteFrame = art.frame;
+        }
+        const infoSprite = info.getComponent(Sprite);
+        if (infoSprite) infoSprite.enabled = false;
+        this.layout(info, 0, 0, 90, 100);
+        this.layout(name, 0, -32.5, 85, 20);
+        this.layout(score, 0, -56, 90, 25);
+        this.referencePlate(square, 'XqpAvatarBackdrop', art.background, 57.5, 115, 135, Sprite.Type.TILED);
+        this.referencePlate(info, 'XqpNicknameBackdrop', art.namePlate, -32.5, 90, 25, Sprite.Type.SLICED);
+    }
+
+    private referencePlate(parent: Node, name: string, frame: SpriteFrame, y: number, width: number,
+        height: number, type: Sprite['type']): void {
+        const node = parent.getChildByName(name) ?? new Node(name);
+        if (!node.parent) {
+            node.layer = parent.layer;
+            parent.addChild(node);
+            node.setSiblingIndex(0);
+        }
+        const sprite = node.getComponent(Sprite) ?? node.addComponent(Sprite);
+        sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        sprite.type = type;
+        sprite.spriteFrame = frame;
+        this.layout(node, 0, y, width, height);
+    }
+
+    /** Layout relative to the visible avatar; other games keep their authored positions. */
+    public setTableChatAnchors(textX: number, textY: number, emojiX: number, emojiY: number): void {
+        this.cacheNodes();
+        const place = (node: Node | null, x: number, y: number): void => {
+            const parent = node?.parent;
+            const avatarSpace = this.avatar?.getComponent(UITransform);
+            if (!node || !parent || !avatarSpace) return;
+            const world = avatarSpace.convertToWorldSpaceAR(new Vec3(x, y, 0));
+            node.setPosition(parent.inverseTransformPoint(new Vec3(), world));
+        };
+        this.tableChatDirection = textX < 0 ? 'left' : 'right';
+        for (const node of [this.chatLeft, this.chatRight, this.chatLeftBottom, this.chatRightBottom,
+            this.voiceLeft, this.voiceRight]) place(node, textX, textY);
+        place(this.faceAnimation, emojiX, emojiY);
     }
 
     public showQuickText(value: string): void {
@@ -350,7 +418,7 @@ export class CommonHeadController extends Component {
     }
 
     private activateDirectedPair(left: Node | null, right: Node | null): void {
-        const direction = this.direction();
+        const direction = this.tableChatDirection ?? this.direction();
         this.setPairActive(left, right, direction === 'left', direction === 'right');
     }
 

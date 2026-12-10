@@ -67,7 +67,7 @@ const MODULE_PREFAB_BY_FORM = Object.freeze<Record<string, ModulePrefabRoute>>({
     ClubRoom: { bundle: 'club', asset: 'Prefab/ClubRoom' },
     ClubQuickJoinRoom: { bundle: 'club', asset: 'Prefab/ClubQuickJoinRoom' },
     UIPromoterAllReport: { bundle: 'club', asset: 'Prefab/x x x x x xPromoterAllReport' },
-    UIPromoterPowerOp: { bundle: 'club', asset: 'Prefab/PromoterPowerOp' },
+    UIPromoterPowerOp: { bundle: 'club', asset: 'Prefab/x x xPromoterPowerOp' },
     UIUserSetBaoMingFei: { bundle: 'club', asset: 'Prefab/UserSelfBaoMingFei' },
     UIUserSelfBaoMingFei: { bundle: 'club', asset: 'Prefab/UserSelfBaoMingFei' },
     ClubUsers: { bundle: 'club', asset: 'Prefab/ClubUsers' },

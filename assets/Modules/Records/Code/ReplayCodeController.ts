@@ -1,4 +1,5 @@
 import { Button, Label, Node } from 'cc';
+import { primeReplayAudio } from '../../../Common/Code/Runtime/Replay/ReplayAudio';
 import type { ProtocolClient } from '../../../Common/Code/Runtime/network/ProtocolClient';
 import type { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
 import { NumKeyHandle, NumKeyService } from '../../../Common/Code/Runtime/ui/NumKeyService';
@@ -67,6 +68,7 @@ export class ReplayCodeController {
         const playBackCode = this.digits.join('');
         try {
             if (!/^(?:\d{6}|\d{7}|\d{8}|\d{11})$/.test(playBackCode)) throw new Error('回放码须为6、7、8或11位纯数字');
+            primeReplayAudio();
             const resolution = await this.resolveReplayCode(playBackCode);
             if (epoch !== this.epoch || !this.form) return;
             if (resolution.type === 'SHORT') {

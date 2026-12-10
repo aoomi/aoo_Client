@@ -12,12 +12,14 @@ import type { PdkRuntime } from './PdkRuntime';
 export class PdkDissolveAdapter {
     private readonly listeners = new Set<CommonRoomDissolveCallbacks>();
     private disposed = false;
+    private terminalResult: { readonly result: unknown } | null = null;
     private readonly portValue: CommonRoomDissolvePort;
 
     public constructor(
         private readonly runtime: () => PdkRuntime | null,
         private readonly showMessage: (message: string) => void,
         private readonly onTerminal: (result: unknown) => void,
+        private readonly presentFinal?: (result: unknown) => Promise<boolean>,
     ) {
         this.portValue = Object.freeze({
             read: (): CommonRoomDissolveSnapshot => this.read(),
@@ -28,10 +30,17 @@ export class PdkDissolveAdapter {
                 return this.runtime()?.acceptDissolveVoteResult(result) ?? false;
             },
             message: (message: string): void => this.showMessage(message),
+            presentTerminalSettlement: this.presentFinal,
             terminal: (result: unknown): void => this.onTerminal(result),
             subscribe: (callbacks: CommonRoomDissolveCallbacks): (() => void) => {
                 if (this.disposed) return () => undefined;
                 this.listeners.add(callbacks);
+                const terminal = this.terminalResult;
+                if (terminal) queueMicrotask(() => {
+                    if (!this.disposed && this.listeners.has(callbacks) && this.terminalResult === terminal) {
+                        callbacks.onTerminal(terminal.result);
+                    }
+                });
                 return () => this.listeners.delete(callbacks);
             },
         });
@@ -58,12 +67,14 @@ export class PdkDissolveAdapter {
 
     public notifyTerminal(result: unknown): void {
         if (this.disposed) return;
+        this.terminalResult = { result };
         for (const listener of this.listeners) listener.onTerminal(result);
     }
 
     public destroy(): void {
         if (this.disposed) return;
         this.disposed = true;
+        this.terminalResult = null;
         this.listeners.clear();
     }
 

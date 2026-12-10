@@ -12,9 +12,11 @@ import {
     Toggle,
     Tween,
     instantiate,
+    isValid,
     assetManager,
     tween,
     UITransform,
+    UIOpacity,
     Vec3,
     Widget,
 } from 'cc';
@@ -142,7 +144,7 @@ export class LegacyFormManager {
     private readonly interactionGuard = new Map<string, number>();
     private readonly creating = new Map<string, {
         promise: Promise<LegacyForm | null>; args: unknown[]; epoch: number; loading: boolean;
-        transition: PresentationTransition;
+        transition: PresentationTransition | null;
     }>();
     private readonly options = new Map<string, LegacyFormOptions>();
     private readonly pathEpoch = new Map<string, number>();
@@ -152,12 +154,21 @@ export class LegacyFormManager {
     private warmupPausedUntil = 0;
     private readonly defaults: string[] = [];
     private readonly shownStack: string[] = [];
+    private readonly roomUnderlays = new Set<Node>();
+    private readonly suspendedRoomEntryForms = new Set<LegacyForm>();
     private readonly modalMask = new Node('LegacyModalInputMask');
-    private readonly syncModalInputShield = (): void => {
-        if (!this.modalMask.isValid || !this.uiLayer.isValid) return;
+    private readonly syncModalInputShield = (): boolean => {
+        if (this.disposed || !isValid(this.modalMask, true) || !isValid(this.uiLayer, true)) return false;
         const host = this.uiLayer.getComponent(UITransform);
         const shield = this.modalMask.getComponent(UITransform);
-        if (host && shield) shield.setContentSize(host.width, host.height);
+        if (!isValid(host, true) || !isValid(shield, true)) return false;
+        // Scene destruction can clear the UITransform data before the owning
+        // bootstrap's onDestroy is reached. Do not use its width/height getters
+        // or size a mask whose underlying transform has already been released.
+        const size = host.contentSize;
+        if (!size || !shield.contentSize) return false;
+        shield.setContentSize(size.width, size.height);
+        return true;
     };
     private epoch = 0;
 
@@ -285,12 +296,22 @@ export class LegacyFormManager {
     }
 
     public async show(formPath: string, ...args: unknown[]): Promise<LegacyForm | null> {
+        return this.showForm(formPath, args, false);
+    }
+
+    /** Mount a recovery target; its outer transaction alone owns draw, paint and retry. */
+    public async mountForRecovery(formPath: string, ...args: unknown[]): Promise<LegacyForm | null> {
+        return this.showForm(formPath, args, true);
+    }
+
+    private async showForm(formPath: string, args: unknown[], recoveryOwnsPresentation: boolean): Promise<LegacyForm | null> {
         this.assertAlive();
         // Foreground navigation always wins over speculative decoding. An already
         // running Creator asset callback cannot be cancelled safely, but this gate
         // prevents the warmup queue from starting another decode behind the click.
         this.deferBackgroundWarmup(1_200);
         const path = this.normalize(formPath);
+        const isToast = this.formName(path) === 'UIMessage_Drift';
         const cached = this.loaded.get(path);
         if (cached?.node.isValid) {
             this.activate(path, cached, args);
@@ -300,7 +321,7 @@ export class LegacyFormManager {
         if (pending) {
             // Drift messages are events, not replaceable form state. During the
             // first asset load every trigger must reach the lifecycle queue once.
-            if (path === 'UIMessage_Drift') {
+            if (isToast) {
                 const form = await pending.promise;
                 if (form?.node.isValid) this.activate(path, form, args);
                 return form;
@@ -311,38 +332,51 @@ export class LegacyFormManager {
 
         const epoch = this.epoch;
         const pathEpoch = this.pathEpoch.get(path) ?? 0;
-        const transition = presentationTransition.begin({
+        const retry = (): void => {
+            if (this.disposed || epoch !== this.epoch || pathEpoch !== (this.pathEpoch.get(path) ?? 0)) return;
+            if (this.creating.get(path) === request) {
+                this.pathEpoch.set(path, pathEpoch + 1);
+                this.cancelPending(path);
+                this.prefabLoading.delete(path);
+            }
+            void this.show(path, ...request.args).catch(error => {
+                console.warn('[LegacyFormManager] form retry failed', { path, error });
+            });
+        };
+        const transition = recoveryOwnsPresentation ? null : presentationTransition.begin({
             name: `form:${path}`, message: '正在加载界面...', progress: 0,
             // A transient toast must never flash a full-screen loading cover while
             // its prefab is being loaded for the first time.
-            progressKind: 'STAGE', showAfterMs: this.transitionShowDelay(
-                path === 'UIMessage_Drift' ? 15_000 : NAVIGATION_REVEAL_DELAY_MS,
-            ), timeoutMs: this.formLoadTimeout(path),
+            progressKind: 'STAGE', showDuringProgress: !isToast,
+            showAfterMs: this.transitionShowDelay(NAVIGATION_REVEAL_DELAY_MS),
+            timeoutMs: isToast ? 0 : this.formLoadTimeout(path),
+            retryAfterTimeout: isToast ? undefined : retry,
         });
-        if (!this.externalLoadingPresentation) this.changeLoading(1);
+        const trackLoading = !recoveryOwnsPresentation && !isToast && !this.externalLoadingPresentation;
+        if (trackLoading) this.changeLoading(1);
         const request = {
             args,
             epoch,
-            loading: !this.externalLoadingPresentation,
+            loading: trackLoading,
             transition,
             promise: Promise.resolve(null) as Promise<LegacyForm | null>,
         };
         request.promise = (async (): Promise<LegacyForm | null> => {
           try {
             if (this.disposed || epoch !== this.epoch || pathEpoch !== (this.pathEpoch.get(path) ?? 0)) {
-                transition.cancel();
+                transition?.cancel();
                 return null;
             }
             const existing = this.loaded.get(path);
             if (existing?.node.isValid) {
                 this.activate(path, existing, request.args);
-                if (this.options.get(path)?.presentationOwnedExternally) transition.cancel();
-                else await transition.commitAfterPresentation({ ready: () => existing.isShown() });
+                if (isToast || this.options.get(path)?.presentationOwnedExternally) transition?.cancel();
+                else if (transition) await transition.commitAfterPresentation({ ready: () => existing.isShown() });
                 return existing;
             }
             const lifecycle = this.options.get(path)?.lifecycle;
             let form: LegacyForm | null = null;
-            transition.update('正在加载界面资源...', 0.25, 'STAGE');
+            transition?.update('正在加载界面资源...', 0.25, 'STAGE');
             const node = await this.instantiateWithFallback(
                 path,
                 (payload, sourceNode, event) => {
@@ -352,17 +386,17 @@ export class LegacyFormManager {
             this.adaptLegacyFullscreenForm(node, path);
             if (this.disposed || epoch !== this.epoch || pathEpoch !== (this.pathEpoch.get(path) ?? 0)) {
                 node.destroy();
-                transition.cancel();
+                transition?.cancel();
                 return null;
             }
             form = new LegacyForm(node, path, this.uiLayer, this.options.get(path) ?? {});
             this.loaded.set(path, form);
             this.bindNumericNumKeys(form);
             this.options.get(path)?.lifecycle?.onCreate?.(form);
-            transition.update('正在挂载界面...', 0.82, 'STAGE');
+            transition?.update('正在挂载界面...', 0.82, 'STAGE');
             this.activate(path, form, request.args);
-            if (this.options.get(path)?.presentationOwnedExternally) transition.cancel();
-            else await transition.commitAfterPresentation({
+            if (isToast || this.options.get(path)?.presentationOwnedExternally) transition?.cancel();
+            else if (transition) await transition.commitAfterPresentation({
                 // Non-modal forms such as the notice bar may intentionally hide their
                 // root after onShow when there is no content. Being attached and marked
                 // shown is sufficient; requiring activeInHierarchy leaves the global
@@ -372,7 +406,12 @@ export class LegacyFormManager {
             });
             return form;
           } catch (error: unknown) {
-            transition.fail(error, () => { void this.show(path, ...request.args); });
+            if (isToast) {
+                transition?.cancel();
+                console.warn('[LegacyFormManager] non-blocking toast failed', { path, error });
+                return null;
+            }
+            transition?.fail(error, retry);
             throw error;
           } finally {
             if (this.creating.get(path) === request) this.creating.delete(path);
@@ -748,7 +787,7 @@ export class LegacyFormManager {
             const path = this.shownStack[index];
             if (!path) continue;
             const form = this.loaded.get(path);
-            if (!form?.isShown() || form.zOrder <= 0) continue;
+            if (!form?.isShown() || form.zOrder <= 0 || this.suspendedRoomEntryForms.has(form)) continue;
             this.close(path);
             return true;
         }
@@ -757,9 +796,10 @@ export class LegacyFormManager {
 
     public destroy(): void {
         if (this.disposed) return;
-        this.releasePointerContinuationSuppression();
-        this.closeAll(true);
+        // Mark the manager closed before form callbacks run. They may refresh
+        // stacking while the old Canvas and its transforms are being destroyed.
         this.disposed = true;
+        this.releasePointerContinuationSuppression();
         this.interactionGuard.clear();
         if (this.uiLayer.isValid) {
             this.uiLayer.off(Node.EventType.TOUCH_START, this.pointerStart, this, true);
@@ -769,7 +809,11 @@ export class LegacyFormManager {
             this.uiLayer.off(Button.EventType.CLICK, this.pointerContinuation, this, true);
         }
         if (this.uiLayer.isValid) this.uiLayer.off(Node.EventType.SIZE_CHANGED, this.syncModalInputShield, this);
-        if (this.modalMask.isValid) this.modalMask.destroy();
+        try {
+            this.closeAll(true);
+        } finally {
+            if (isValid(this.modalMask, true)) this.modalMask.destroy();
+        }
     }
 
     public isAlive(): boolean {
@@ -864,12 +908,75 @@ export class LegacyFormManager {
         }
     }
 
+    /** Hide only the shown forms behind a ready full-screen presentation.
+     * Keep their scene and navigation state intact so returning restores it.
+     */
+    public hideUnderlayFor(foreground: LegacyForm): () => void {
+        const index = foreground.node.getSiblingIndex();
+        const previous: Array<{ component: UIOpacity; opacity: number }> = [];
+        for (const path of this.shownStack) {
+            const form = this.loaded.get(path);
+            if (!form || form === foreground || !form.isShown() || !isValid(form.node, true)
+                || form.node.parent !== foreground.node.parent || form.node.getSiblingIndex() >= index) continue;
+            const component = form.node.getComponent(UIOpacity) ?? form.node.addComponent(UIOpacity);
+            previous.push({ component, opacity: component.opacity });
+            component.opacity = 0;
+        }
+        return () => {
+            for (const { component, opacity } of previous) {
+                if (isValid(component, true) && component.opacity === 0) component.opacity = opacity;
+            }
+        };
+    }
+
+    /** Put a staged room below managed dialogs without closing its entry forms. */
+    public stageRoomPresentation(host: Node): Readonly<{ present: () => void; release: () => void }> {
+        if (!this.isAlive() || !isValid(host, true) || host.parent !== this.uiLayer || !host.activeInHierarchy) {
+            throw new Error('COMMON_ROOM_FORM_HOST_INVALID');
+        }
+        const sources = this.shownStack.map(path => this.loaded.get(path)).filter((form): form is LegacyForm =>
+            Boolean(form?.isShown() && form.node.activeInHierarchy));
+        const suspended: LegacyForm[] = [];
+        let released = false;
+        this.roomUnderlays.add(host);
+        this.refreshLayers();
+        return {
+            present: () => {
+                if (released || !this.isAlive() || !isValid(host, true) || host.parent !== this.uiLayer
+                    || !host.activeInHierarchy) throw new Error('COMMON_ROOM_FORM_HOST_INVALID');
+                // Do not hide the original club/lobby until gameplay and the
+                // shared shell have both committed. Keep the exact cached forms
+                // and their navigation state for return or teardown.
+                for (const form of sources) {
+                    if (!form.isShown() || !isValid(form.node, true) || !form.node.activeInHierarchy) continue;
+                    this.suspendedRoomEntryForms.add(form);
+                    suspended.push(form);
+                    form.node.active = false;
+                }
+                this.refreshLayers();
+            },
+            release: () => {
+                if (released) return;
+                released = true;
+                this.roomUnderlays.delete(host);
+                for (const form of suspended) {
+                    this.suspendedRoomEntryForms.delete(form);
+                    if (!this.disposed && form.isShown() && isValid(form.node, true)) form.node.active = true;
+                }
+                if (!this.disposed) this.refreshLayers();
+            },
+        };
+    }
+
     private refreshLayers(): void {
-        if (!this.uiLayer.isValid || !this.modalMask.isValid) return;
-        this.syncModalInputShield();
+        if (!this.syncModalInputShield()) return;
+        for (const form of this.suspendedRoomEntryForms) {
+            if (form.isShown() && isValid(form.node, true)) form.node.active = false;
+        }
         const visible = this.shownStack
             .map((path, order) => ({ path, order, form: this.loaded.get(path) }))
-            .filter((entry): entry is { path: string; order: number; form: LegacyForm } => Boolean(entry.form?.isShown()))
+            .filter((entry): entry is { path: string; order: number; form: LegacyForm } =>
+                Boolean(entry.form?.isShown() && !this.suspendedRoomEntryForms.has(entry.form)))
             .sort((left, right) => left.form.zOrder - right.form.zOrder || left.order - right.order);
         const topModal = [...visible].reverse().find((entry) => entry.form.modal);
         if (!topModal) {
@@ -880,6 +987,9 @@ export class LegacyFormManager {
             this.modalMask.active = true;
         }
         let sibling = 0;
+        for (const host of this.roomUnderlays) {
+            if (isValid(host, true) && host.parent === this.uiLayer) host.setSiblingIndex(sibling++);
+        }
         for (const entry of visible) {
             if (topModal?.path === entry.path) this.modalMask.setSiblingIndex(sibling++);
             entry.form.node.setSiblingIndex(sibling++);
@@ -889,7 +999,7 @@ export class LegacyFormManager {
     private invalidatePending(): void {
         this.epoch += 1;
         for (const request of this.creating.values()) {
-            request.transition.cancel();
+            request.transition?.cancel();
             if (!request.loading) continue;
             request.loading = false;
             this.changeLoading(-1);
@@ -901,7 +1011,7 @@ export class LegacyFormManager {
     private cancelPending(path: string): void {
         const request = this.creating.get(path);
         if (!request) return;
-        request.transition.cancel();
+        request.transition?.cancel();
         if (request.loading) {
             request.loading = false;
             this.changeLoading(-1);
@@ -974,8 +1084,20 @@ export class LegacyFormManager {
         const normalizedPath = this.normalize(path);
         const pending = this.prefabLoading.get(normalizedPath);
         if (pending) return pending;
-        const task = this.loadNativePrefabUncached(normalizedPath)
-            .finally(() => this.prefabLoading.delete(normalizedPath));
+        // The engine's callback can be lost during a local asset refresh. Settle
+        // ourselves before the presentation deadline so retry starts a new load.
+        const task = new Promise<Prefab | null>(resolve => {
+            const timer = globalThis.setTimeout(() => {
+                console.warn('[LegacyFormManager] prefab load deadline', { path: normalizedPath });
+                resolve(null);
+            }, this.formLoadTimeout(normalizedPath) - 500);
+            this.loadNativePrefabUncached(normalizedPath).then(resolve, error => {
+                console.warn('[LegacyFormManager] prefab load rejected', { path: normalizedPath, error });
+                resolve(null);
+            }).finally(() => globalThis.clearTimeout(timer));
+        }).finally(() => {
+            if (this.prefabLoading.get(normalizedPath) === task) this.prefabLoading.delete(normalizedPath);
+        });
         this.prefabLoading.set(normalizedPath, task);
         return task;
     }
@@ -1024,6 +1146,9 @@ export class LegacyFormManager {
                         }
                         resolve(prefab);
                     });
+                }).catch((error: unknown) => {
+                    console.warn('[LegacyFormManager] prefab route failed', { path, ...candidate, error });
+                    loadNext(index + 1);
                 });
             };
             loadNext(0);

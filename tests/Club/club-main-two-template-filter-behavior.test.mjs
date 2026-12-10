@@ -148,10 +148,11 @@ const buildClubDeskRoot = () => {
     return build(clubDeskPrefab[0].data.__id__);
 };
 
-test('ClubDesk applies all four configured colors independently to long and round desk sprites', async () => {
+test('ClubDesk applies all four configured colors to long, round and Mahjong square desk sprites', async () => {
     const expected = {
         Long: ['1e525', '5a92c', '7769a', '29f14'],
         Round: ['fc636', '40dac', '1c107', 'fb2e2'],
+        Square: ['72a6c', 'cd33b', '73a1f', '9eceb'],
     };
     for (const [shape, suffixes] of Object.entries(expected)) {
         for (let color = 0; color < 4; color += 1) {
@@ -167,7 +168,6 @@ test('ClubDesk applies all four configured colors independently to long and roun
             assert.equal(sprite.spriteFrame.uuid, `19845413-f5d5-401e-ac9d-9ce7eeb85976@${suffixes[color]}`);
         }
     }
-    assert.equal(resolveClubDeskColorFrame('Square', 0), null, 'mahjong square desk retains its authored sprite');
     assert.equal(resolveClubDeskColorFrame('Long', -1), null);
     assert.equal(resolveClubDeskColorFrame('Round', 4), null);
 });
@@ -206,6 +206,22 @@ test('template normalization preserves saved deskColor for ClubDesk rendering', 
     } }]);
     assert.equal(normalized.length, 1);
     assert.equal(normalized[0].deskColor, 3);
+});
+
+test('active desks inherit color from their own template, never from another same-game desk', () => {
+    const controller = Object.create(Main.prototype);
+    const templates = [
+        { templateCode: 'green', gameId: 5, gameIndex: 1, deskColor: 0 },
+        { templateCode: 'red', gameId: 5, gameIndex: 2, deskColor: 3 },
+    ];
+    const [red, green, unmatched] = controller.mergeLobbyRooms(templates, [
+        { roomId: 100, gameId: 5, templateCode: 'red', deskColor: 1 },
+        { roomId: 101, gameId: 5, configId: 1 },
+        { roomId: 102, gameId: 5, templateCode: 'other', configId: 1 },
+    ]);
+    assert.equal(red.deskColor, 3);
+    assert.equal(green.deskColor, 0);
+    assert.equal(unmatched.deskColor, undefined);
 });
 
 test('ClubDesk base score comes from the created template instead of the authored six placeholder', () => {

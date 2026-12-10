@@ -1,6 +1,7 @@
 import {
     AssetManager,
     Button,
+    Director,
     EditBox,
     EventTouch,
     Label,
@@ -18,12 +19,15 @@ import {
     UITransform,
     Widget,
     assetManager,
+    director,
     instantiate,
     sys,
     tween,
     view,
 } from 'cc';
 import { ProtocolClient } from '../../../Common/Code/Runtime/network/ProtocolClient';
+import { AppError } from '../../../Common/Code/Runtime/core/AppError';
+import type { ClubHostRoute } from '../../../Common/Code/Runtime/navigation/Route';
 import type { RoomLifecycleGateway } from '../../../Common/Code/Runtime/room/RoomLifecycleGateway';
 import {
     CATALOG_GAME_METADATA,
@@ -36,14 +40,18 @@ import {
 } from '../../../Games/Common/Code/Catalog/CanonicalRuntimeMetadataBindings';
 import { requireCanonicalIdentityProjection } from '../../../Games/Common/Code/Catalog/CanonicalIdentityRuntimeGate';
 import { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
-import type { HallCatalogGame, HallRoomConfiguration, HallRoomRuleField } from '../../../Lobby/Code/HallRoomGateway';
+import type { HallCatalogGame, HallQuickStartMembership, HallRoomConfiguration, HallRoomRuleField } from '../../../Lobby/Code/HallRoomGateway';
+import { xmlRoomCardQuote } from '../../../Modules/CreateRoom/Code/XmlRoomRuleGroups';
 import { NumKeyService } from '../../../Common/Code/Runtime/ui/NumKeyService';
 import type { NumKeyHandle } from '../../../Common/Code/Runtime/ui/NumKeyService';
 import { LegacyClubRecordListController } from './LegacyClubRecordListController';
 import type { ClubTopBarPort } from './ClubTopBarPort';
 import { ClubUsersController } from './ClubUsersController';
 import { ClubDynamicController } from './ClubDynamicController';
-import { clubQuickJoinConfigIdentity } from './ClubQuickJoinIdentity';
+import {
+    authoritativeQuickStartTemplateCode, quickStartRoomMatchesVisit, readClubQuickStartVisit,
+    uniqueEnabledQuickStartTemplate, type ClubQuickStartVisit,
+} from './ClubQuickJoinIdentity';
 import { LegacyClubForbidController } from './LegacyClubForbidController';
 import { ClubSetController } from './ClubSetController';
 import { LegacyClubCentController } from './LegacyClubCentController';
@@ -82,6 +90,13 @@ const CLUB_DESK_COLOR_FRAMES = {
         '19845413-f5d5-401e-ac9d-9ce7eeb85976@1c107',
         '19845413-f5d5-401e-ac9d-9ce7eeb85976@fb2e2',
     ],
+    // Desk.plist f_0 … f_3, using the same slot order as the room settings.
+    Square: [
+        '19845413-f5d5-401e-ac9d-9ce7eeb85976@72a6c',
+        '19845413-f5d5-401e-ac9d-9ce7eeb85976@cd33b',
+        '19845413-f5d5-401e-ac9d-9ce7eeb85976@73a1f',
+        '19845413-f5d5-401e-ac9d-9ce7eeb85976@9eceb',
+    ],
 } as const;
 const COMMON_HEAD_PREFAB = { bundle: COMMON_ASSET_BUNDLE, path: COMMON_HEAD_ASSET } as const;
 
@@ -117,26 +132,6 @@ const CLUB_BACKGROUND_SKINS: readonly ClubSkinSpriteSpec[] = [
         label: 'bg_club_3',
         bundlePath: 'Texture/bg_club_3/spriteFrame',
         spriteUuid: 'a275791f-afce-420a-8cbb-574760ac2427@f9941',
-    },
-    {
-        label: 'bg05',
-        bundlePath: 'Legacy/assets/texture/clubmain/bg05/spriteFrame',
-        spriteUuid: '15c382c3-4b74-4ac1-aac0-9d3c95f8557f@f9941',
-    },
-    {
-        label: 'bg06',
-        bundlePath: 'Legacy/assets/texture/clubmain/bg06/spriteFrame',
-        spriteUuid: '31b7e060-b70c-4ffe-ae78-5eb0f9d2ea72@f9941',
-    },
-    {
-        label: 'bg07',
-        bundlePath: 'Legacy/assets/texture/clubmain/bg07/spriteFrame',
-        spriteUuid: 'fde99b71-eff4-444c-a115-0ff027cf1716@f9941',
-    },
-    {
-        label: 'bg08',
-        bundlePath: 'Legacy/assets/texture/clubmain/bg08/spriteFrame',
-        spriteUuid: '0f5107e0-fd54-4d10-97f2-ac99eea537dc@f9941',
     },
 ];
 
@@ -201,6 +196,13 @@ export interface LegacyClubDetail {
     [key: string]: unknown;
 }
 
+interface ClubDetailRead {
+    readonly form: LegacyForm;
+    readonly clubId: number;
+    readonly generation: number;
+    readonly sequence: number;
+}
+
 interface ClubRoom {
     roomId?: number;
     roomID?: number;
@@ -219,6 +221,7 @@ interface ClubRoom {
 }
 
 interface RoomRuleMetadataGateway extends RoomLifecycleGateway {
+    readQuickStartMembership?: () => Promise<HallQuickStartMembership | null>;
     catalog?: (regionCode?: string) => Promise<HallCatalogGame[]>;
     configuration?: (game: HallCatalogGame, options?: { readonly refresh?: boolean }) => Promise<HallRoomConfiguration>;
 }
@@ -248,6 +251,20 @@ export function requireCanonicalClubRoomProjection(room: ClubRoom) {
 interface ClubMainContext {
     club: LegacyClubDetail;
     rooms: unknown;
+    deferTemplateRestore?: boolean;
+    preparedTemplateRestore?: boolean;
+}
+
+/** Reuse the freshly verified detail bound to this form only for its initial template read. */
+export interface PreparedClubTemplates {
+    readonly clubId: number;
+    readonly unionId: number;
+    readonly data: Promise<unknown>;
+}
+
+export function requestAuthoritativeClubTemplates(client: ProtocolClient, clubId: number, unionId: number): Promise<unknown> {
+    const packet = unionId > 0 ? 'union.CUnionRoomConfigItemList' : 'club.CClubRoomConfigItemList';
+    return client.request<unknown>(packet, { clubId, unionId: unionId || undefined });
 }
 
 interface QuickJoinSelection {
@@ -258,14 +275,6 @@ interface QuickJoinSelection {
     templateCode?: string;
     gameId?: number | string;
     gameCode?: string;
-}
-
-interface QuickJoinRecentRoom {
-    playerId: number;
-    clubId: number;
-    unionId: number;
-    roomId: number;
-    configKey?: string;
 }
 
 const CLUB_QUICK_JOIN_PATH = 'ui/club/ClubQuickJoinRoom';
@@ -279,7 +288,7 @@ export function resolveClubDeskColorFrame(
     shapeName: ClubDeskVariantSelection['shapeName'],
     deskColor: number,
 ): string | null {
-    if (shapeName === 'Square' || !Number.isInteger(deskColor) || deskColor < 0 || deskColor > 3) return null;
+    if (!Number.isInteger(deskColor) || deskColor < 0 || deskColor > 3) return null;
     return CLUB_DESK_COLOR_FRAMES[shapeName][deskColor];
 }
 
@@ -312,6 +321,11 @@ export class LegacyClubMainController {
     private readonly gameNames = new Map<number, string>();
     private activeForm: LegacyForm | null = null;
     private activePath = '';
+    private retainedClubVerifiedUntil = 0;
+    private retainedReturnRoleRefreshPending = false;
+    private retainedReturnedClubForm: LegacyForm | null = null;
+    private returnDeskProjectionRevision = 0;
+    private closedReturnDesk: { roomId: number; epoch: number; expiresAt: number } | null = null;
     private club: LegacyClubDetail | null = null;
     private rooms: ClubRoom[] = [];
     private selectedGameFilter = '';
@@ -331,6 +345,8 @@ export class LegacyClubMainController {
     private roomDetails: Node | null = null;
     private currentRoom: ClubRoom | null = null;
     private selectedBackground = -1;
+    private backgroundRequest = 0;
+    private readonly authoredClubBackgrounds = new WeakMap<Node, SpriteFrame | null>();
     private selectedTable = 7;
     private quickJoinEpoch = 0;
     private quickStartEpoch = 0;
@@ -357,9 +373,12 @@ export class LegacyClubMainController {
     private clubDeskPrefabLoading: Promise<Prefab | null> | null = null;
     private commonHeadPrefab: Prefab | null = null;
     private commonHeadPrefabLoading: Promise<Prefab | null> | null = null;
+    private deskAvatarHydration: { form: LegacyForm; clubId: number; account: string } | null = null;
     private assetLoadGeneration = 0;
     private roomRenderEpoch = 0;
+    private roomRenderWork: Promise<boolean> | null = null;
     private prewarmedClubId = 0;
+    private chengduDeskPrewarmRequested = false;
     private templateRestoreGeneration = 0;
     private visualEpoch = 0;
     private currentRoomCheckGeneration = 0;
@@ -374,7 +393,11 @@ export class LegacyClubMainController {
     private clubAddUserController: ClubAddUserController | null = null;
     private unionRoomController: UnionRoomController | null = null;
     private clubCentRefreshTimer: ReturnType<typeof setInterval> | null = null;
-    private clubCentRefreshPending = false;
+    private clubCentRefreshPending: ClubDetailRead | null = null;
+    private clubDetailGeneration = 0;
+    private clubDetailReadSequence = 0;
+    private clubRoleAppliedSequence = 0;
+    private clubRoleRefreshFlight: { generation: number; dirty: boolean } | null = null;
     private activeRoomRefreshTimer: ReturnType<typeof setInterval> | null = null;
     private activeRoomRefreshPending = false;
     private waitingBackPending = false;
@@ -395,6 +418,7 @@ export class LegacyClubMainController {
         private readonly playerName: string,
         private readonly onReturnLobby: () => void = () => undefined,
         private readonly internalAccountId: number = playerId,
+        private readonly internalAccountKey: string = String(playerId),
     ) {
         UnifiedScroll.ensureTree(this.mainNode);
     }
@@ -407,7 +431,7 @@ export class LegacyClubMainController {
         this.clubAddUserController.install();
         this.unionRoomController = new UnionRoomController(this.forms, this.client);
         this.unionRoomController.install();
-        this.memberController = new ClubUsersController(this.forms, this.client, this.playerId);
+        this.memberController = new ClubUsersController(this.forms, this.client, this.internalAccountId);
         this.memberController.install();
         this.messageController = new ClubDynamicController(this.forms, this.client);
         this.messageController.install();
@@ -506,10 +530,18 @@ export class LegacyClubMainController {
         this.disposers.push(() => {
             if (this.mainNode.isValid) this.mainNode.off('legacy-club-rooms-refreshed', refreshRooms);
         });
+        this.disposers.push(this.client.on('club.permissions_changed', (body) => {
+            if (!body || typeof body !== 'object') return;
+            const event = body as { clubId?: unknown; accountId?: unknown; roleKind?: unknown };
+            if (event.accountId !== this.internalAccountKey || event.clubId !== this.clubId()
+                || (event.roleKind !== 'administrator' && event.roleKind !== 'captain')) return;
+            this.queueClubRoleRefresh();
+        }));
         this.disposers.push(this.client.onReconnect(() => this.restoreTemplatesAfterReconnect()));
     }
 
     public dispose(): void {
+        this.invalidateClubDetailReads();
         this.assetLoadGeneration += 1;
         this.templateRestoreGeneration += 1;
         this.roomRenderEpoch += 1;
@@ -600,23 +632,22 @@ export class LegacyClubMainController {
             void this.forms.show('ui/club/ClubUsers', this.club ?? {});
         });
         this.onClick(node('Btn_Set'), () => {
+            const clubId = this.clubId();
             const unionId = Number(this.club?.unionId ?? 0);
             const unionPostType = Number(this.club?.unionPostType ?? 0);
             const mode = unionId > 0 ? 'union' : 'club';
+            const visualEpoch = this.visualEpoch;
             void this.forms.show('ui/club/ClubSet', {
                 ...(this.club ?? {}),
-                clubId: this.clubId(),
+                clubId,
                 mode,
                 unionId,
                 unionPostType,
-                canSelectSkin: mode === 'union' ? unionPostType === 3 : this.isClubOwner(),
-                onApplySkin: async (index: number) => {
-                    if (mode === 'union') {
-                        const refreshed = await this.refreshCurrentClub(this.clubId());
-                        if (!this.applyAuthoritativeUnionSkin(refreshed)) throw new Error('联盟皮肤保存后读取失败');
-                        return;
-                    }
-                    this.selectBackground(index);
+                canSyncUnionBackground: mode === 'union' && unionPostType === 3,
+                onApplySkin: async (index: number, scope: 'personal' | 'union') => {
+                    if (this.visualEpoch !== visualEpoch || this.clubId() !== clubId
+                        || Number(this.club?.unionId ?? 0) !== unionId) return;
+                    await this.selectBackground(clubId, unionId, index, scope);
                 },
             });
         });
@@ -844,18 +875,37 @@ export class LegacyClubMainController {
 
     private readSkinSetting(key: string): number {
         const raw = sys.localStorage.getItem(key);
-        if (key === 'ClubNewBg' && sys.localStorage.getItem('ClubNewCuntom') !== '1') return -1;
         const value = raw === null ? 7 : Number(raw);
         const normalized = Number.isInteger(value) && value >= 0 && value < 8 ? value : 7;
         if (raw === null || normalized !== value) sys.localStorage.setItem(key, String(normalized));
         return normalized;
     }
 
-    private selectBackground(index: number): void {
+    private backgroundPreferenceKey(clubId: number): string {
+        return `aoo.club.background.v2.account.${this.internalAccountKey}.${clubId}`;
+    }
+
+    private readClubBackground(clubId: number): number {
+        try {
+            // Keep older individual preferences for the same authenticated player.
+            const saved = sys.localStorage.getItem(this.backgroundPreferenceKey(clubId))
+                ?? sys.localStorage.getItem(`aoo.club.background.v1.${this.playerId}.${clubId}`);
+            const index = saved === null || saved === '' ? -1 : Number(saved);
+            return Number.isInteger(index) && index >= 0 && index <= 3 ? index : -1;
+        } catch { return -1; }
+    }
+
+    private async selectBackground(clubId: number, unionId: number, index: number, scope: 'personal' | 'union'): Promise<void> {
+        if (!await this.applyBackground(index)) return;
+        if (this.clubId() !== clubId || Number(this.club?.unionId ?? 0) !== unionId) return;
         this.selectedBackground = index;
-        sys.localStorage.setItem('ClubNewBg', String(index));
-        sys.localStorage.setItem('ClubNewCuntom', '1');
-        this.applyBackground(index);
+        if (scope === 'union') {
+            // ClubSet invoked this only after the authority accepted the union default.
+            if (this.club) this.club.skinBackColor = index;
+        } else {
+            try { sys.localStorage.setItem(this.backgroundPreferenceKey(clubId), String(index)); }
+            catch { console.warn('[ClubSkin] club background preference could not be saved'); }
+        }
     }
 
     private selectTable(index: number): void {
@@ -867,33 +917,41 @@ export class LegacyClubMainController {
 
     private applyAuthoritativeUnionSkin(detail: LegacyClubDetail): boolean {
         if (Number(detail.unionId ?? this.club?.unionId ?? 0) <= 0) return false;
-        const background = Number(detail.skinBackColor);
-        const table = Number(detail.skinTable);
-        if (![background, table].every(value => Number.isInteger(value) && value >= 0 && value <= 3)) return false;
-        this.selectedBackground = background;
-        this.selectedTable = table;
-        sys.localStorage.setItem('ClubNewBg', String(background));
-        sys.localStorage.setItem('ClubNewTb', String(table));
-        sys.localStorage.setItem('ClubNewCuntom', '1');
-        this.applyBackground(background);
-        this.applyTable(table);
+        const background = Number(detail.skinBackColor ?? -1);
+        const table = Number(detail.skinTable ?? -1);
+        const unionBackground = Number.isInteger(background) && background >= 0 && background <= 3 ? background : -1;
+        const personalBackground = Number(detail.unionPostType ?? 0) === 3 ? -1 : this.readClubBackground(this.clubId());
+        this.selectedBackground = personalBackground >= 0 ? personalBackground : unionBackground;
+        this.restoreBackground(this.selectedBackground);
+        // Personal backgrounds have no effect on which table is supplied by the union.
+        if (unionBackground >= 0 && Number.isInteger(table) && table >= 0 && table <= 3) {
+            this.selectedTable = table;
+            sys.localStorage.setItem('ClubNewTb', String(table));
+            sys.localStorage.setItem('ClubNewCuntom', '1');
+            this.applyTable(table);
+        }
         return true;
     }
 
-    private applyBackground(index: number): void {
-        // Keep the SpriteFrame authored on ClubMain/Bg as the default background.
-        // Runtime replacement is reserved for a skin explicitly selected by the player.
-        if (index < 0) return;
-        const background = this.activeForm ? this.findMainNode(this.activeForm, 'Bg') : null;
+    private restoreBackground(index: number): void {
+        void this.applyBackground(index).catch(error => console.warn('[ClubSkin] background restore failed', error));
+    }
+
+    private async applyBackground(index: number): Promise<boolean> {
+        // ClubMain has three Bg nodes. Only the direct child is the backdrop;
+        // descendants named Bg belong to the player filter controls.
+        const background = this.activeForm?.node.getChildByName('Bg');
         const sprite = background?.getComponent(Sprite);
-        if (!sprite) return;
+        if (!background || !sprite) throw new Error('亲友圈全屏背景节点缺失');
+        if (!this.authoredClubBackgrounds.has(background)) this.authoredClubBackgrounds.set(background, sprite.spriteFrame);
+        const request = ++this.backgroundRequest;
         const epoch = this.visualEpoch;
-        const spec = CLUB_BACKGROUND_SKINS[index];
-        if (!spec) return;
-        this.loadClubSkinSpriteFrame(spec, (frame) => {
-            if (epoch !== this.visualEpoch || !sprite.node.isValid || !frame) return;
-            this.setSpriteFrame(sprite, frame);
-        });
+        const spec = index >= 0 && index <= 3 ? CLUB_BACKGROUND_SKINS[index] : undefined;
+        const frame = spec ? await this.loadClubSkinSpriteFrameFromBundles(spec) : this.authoredClubBackgrounds.get(background);
+        if (epoch !== this.visualEpoch || request !== this.backgroundRequest || !sprite.node.isValid) return false;
+        if (!frame) throw new Error('对应的亲友圈背景图片加载失败');
+        this.setSpriteFrame(sprite, frame);
+        return true;
     }
 
     private applyTable(index: number): void {
@@ -929,7 +987,8 @@ export class LegacyClubMainController {
         for (const bundleName of CLUB_SKIN_BUNDLE_FALLBACKS) {
             const bundle = await this.loadSkinBundle(bundleName);
             if (!bundle) continue;
-            const assetPath = bundleName === 'club' ? `Atlas/${spec.bundlePath}` : `Club/Atlas/${spec.bundlePath}`;
+            const inClub = spec.bundlePath.startsWith('Texture/') ? spec.bundlePath : `Atlas/${spec.bundlePath}`;
+            const assetPath = bundleName === 'club' ? inClub : `Club/${inClub}`;
             const frame = await this.loadSpriteFrameFromBundle(bundle, assetPath);
             if (frame) return frame;
         }
@@ -1063,7 +1122,8 @@ export class LegacyClubMainController {
                 && (status === 'OPEN' || status === 'WAITING') && (capacity <= 0 || positions < capacity);
             if (!joinable) { await this.forms.show('UIMessage_Drift', null, null, '当前亲友圈未找到可加入的房间'); return; }
             this.forms.closeAfterPointer('ui/club/ClubFindRoom');
-            this.mainNode.emit('legacy-club-join-room', { ...room, clubId: this.clubId(), playerId: this.playerId, roomId });
+            this.mainNode.emit('legacy-club-join-room', { ...room, clubId: context.clubId,
+                unionId: context.unionId, playerId: this.playerId, roomId });
         } catch (error: unknown) {
             if (this.clubFindRoomRequest === token && this.clubFindRoomRevision === revision) {
                 const message = error && typeof error === 'object' && 'message' in error
@@ -1154,14 +1214,90 @@ export class LegacyClubMainController {
         await this.restoreAuthoritativeTemplates(this.clubId(), source);
     }
 
+    private currentClubDetailRead(expectedClubId = this.clubId()): ClubDetailRead | null {
+        const form = this.activeForm;
+        if (!form?.node.isValid || !form.isShown() || expectedClubId <= 0 || this.clubId() !== expectedClubId) return null;
+        return { form, clubId: expectedClubId, generation: this.clubDetailGeneration, sequence: ++this.clubDetailReadSequence };
+    }
+
+    private invalidateClubDetailReads(): void {
+        this.clubDetailGeneration += 1;
+        this.clubRoleRefreshFlight = null;
+    }
+
+    private currentClubDetailMatches(read: ClubDetailRead, detail: LegacyClubDetail): boolean {
+        return Boolean(detail) && this.activeForm === read.form && read.form.node.isValid && read.form.isShown()
+            && this.clubDetailGeneration === read.generation && this.clubId() === read.clubId
+            && Number(detail.id ?? detail.clubId ?? detail.clubID ?? 0) === read.clubId;
+    }
+
+    private clubRoleSignature(): string {
+        return `${this.clubMinister()}:${this.isCaptain()}:${Number(this.club?.unionPostType ?? 0)}`;
+    }
+
+    private commitClubDetail(read: ClubDetailRead, detail: LegacyClubDetail, mode: 'full' | 'balance' | 'roles'): void {
+        if (!this.currentClubDetailMatches(read, detail)) return;
+        if (this.retainedReturnRoleRefreshPending && Number(detail.unionId ?? 0) !== Number(this.club?.unionId ?? 0)) {
+            this.leaveRevokedRetainedClub(read.form);
+            return;
+        }
+        const previousRoles = this.clubRoleSignature();
+        // A wake-up changes no template, skin, balance, room or seat projection.
+        // Even a slower, older balance read must not restore old role flags.
+        const { minister, myisminister, isPromotionManage, levelPromotion, unionPostType, ...other } = detail;
+        if (mode !== 'roles') this.club = { ...(this.club ?? {}), ...other, id: read.clubId };
+        let confirmedRetainedRoles = false;
+        if (read.sequence > this.clubRoleAppliedSequence
+            && (minister === 0 || minister === 1 || minister === 2 || minister === 3)
+            && typeof isPromotionManage === 'boolean'
+            && Number.isSafeInteger(levelPromotion) && Number(levelPromotion) >= 0
+            && Number.isSafeInteger(unionPostType)) {
+            this.clubRoleAppliedSequence = read.sequence;
+            this.club = { ...(this.club ?? {}), minister, myisminister: myisminister ?? minister, isPromotionManage, levelPromotion, unionPostType };
+            confirmedRetainedRoles = this.retainedReturnRoleRefreshPending;
+            this.retainedReturnRoleRefreshPending = false;
+        }
+        if (mode === 'full' && this.club) this.applyAuthoritativeUnionSkin(this.club);
+        if (mode === 'full' || confirmedRetainedRoles || previousRoles !== this.clubRoleSignature()) {
+            this.persistCurrentClub();
+            this.applyClubModeVisibility(read.form);
+        }
+        if (mode === 'balance') this.setClubCent(Number(detail.clubCent ?? 0));
+    }
+
     private async refreshCurrentClub(expectedClubId: number): Promise<LegacyClubDetail> {
+        const read = this.currentClubDetailRead(expectedClubId);
         const detail = await this.client.request<LegacyClubDetail>('club.CGetClubListById', { clubId: expectedClubId });
-        if (this.clubId() !== expectedClubId) return detail;
-        this.club = { ...(this.club ?? {}), ...detail, id: expectedClubId };
-        this.applyAuthoritativeUnionSkin(this.club);
-        this.persistCurrentClub();
-        if (this.activeForm) this.applyClubModeVisibility(this.activeForm);
+        if (read) this.commitClubDetail(read, detail, 'full');
         return detail;
+    }
+
+    private queueClubRoleRefresh(): void {
+        const active = this.currentClubDetailRead();
+        if (!active) return;
+        if (this.clubRoleRefreshFlight?.generation === active.generation) {
+            this.clubRoleRefreshFlight.dirty = true;
+            return;
+        }
+        const flight = { generation: active.generation, dirty: false };
+        this.clubRoleRefreshFlight = flight;
+        void (async () => {
+            let next: ClubDetailRead | null = active;
+            do {
+                flight.dirty = false;
+                const read = next;
+                if (!read || this.clubRoleRefreshFlight !== flight || read.generation !== flight.generation) return;
+                try {
+                    const detail = await this.client.request<LegacyClubDetail>('club.CGetClubListById', { clubId: read.clubId });
+                    this.commitClubDetail(read, detail, 'roles');
+                } catch {
+                    // Leave the last authoritative projection; normal reconnect re-reads it.
+                }
+                next = flight.dirty ? this.currentClubDetailRead(active.clubId) : null;
+            } while (next);
+        })().finally(() => {
+            if (this.clubRoleRefreshFlight === flight) this.clubRoleRefreshFlight = null;
+        });
     }
 
     private persistCurrentClub(): void {
@@ -1221,12 +1357,8 @@ export class LegacyClubMainController {
                 : configs;
             setQuickJoinState(selectedConfigs.length > 0 ? 'content' : 'empty');
             const recentRoom = this.readRecentQuickJoinRoom(clubId, unionId);
-            const recentConfigKey = String(recentRoom?.configKey ?? '');
-            const recentConfigMatches = recentConfigKey
-                ? configs.filter(config => clubQuickJoinConfigIdentity(config) === recentConfigKey).length
-                : 0;
-            const visibleRecentConfigKey = recentRoom && recentRoom.roomId > 0 && recentConfigMatches === 1
-                ? recentConfigKey : '';
+            const visibleRecentConfigKey = recentRoom
+                ? authoritativeQuickStartTemplateCode(uniqueEnabledQuickStartTemplate(configs, recentRoom)) : '';
             let selectedBadgeAssigned = false;
             for (const config of selectedConfigs) {
                 const tagId = Number(config.tagId ?? 0);
@@ -1244,7 +1376,7 @@ export class LegacyClubMainController {
                 this.setLabel(node, tagPath, String(tagId));
                 const sort = node.getChildByPath(tagPath);
                 if (sort) {
-                    const configKey = clubQuickJoinConfigIdentity(config);
+                    const configKey = authoritativeQuickStartTemplateCode(config);
                     sort.active = Boolean(visibleRecentConfigKey)
                         && configKey === visibleRecentConfigKey && !selectedBadgeAssigned;
                     if (sort.active) selectedBadgeAssigned = true;
@@ -1282,66 +1414,123 @@ export class LegacyClubMainController {
 
     private async startQuickJoin(): Promise<void> {
         if (this.quickStartPending) return;
+        const form = this.activeForm;
         const clubId = this.clubId();
         const unionId = Number(this.club?.unionId ?? 0);
-        const playerId = this.playerId;
-        const recentRoom = this.readRecentQuickJoinRoom(clubId, unionId);
-        if (!recentRoom) {
-            await this.forms.show(CLUB_QUICK_JOIN_PATH, { clubId, unionId });
-            return;
-        }
-        const packet = unionId > 0 ? 'union.CUnionGetAllRoomMin' : 'club.CClubGetAllRoomMin';
+        const visualEpoch = this.visualEpoch;
+        if (!form?.isShown() || clubId <= 0) return;
         const epoch = ++this.quickStartEpoch;
+        const current = (): boolean => this.activeForm === form && form.isShown() && this.visualEpoch === visualEpoch
+            && this.quickStartEpoch === epoch && this.clubId() === clubId && Number(this.club?.unionId ?? 0) === unionId;
         this.quickStartPending = true;
         try {
-            const response = await this.client.request<unknown>(packet, { clubId, unionId: unionId || undefined });
-            if (epoch !== this.quickStartEpoch || clubId !== this.clubId()
-                || unionId !== Number(this.club?.unionId ?? 0) || playerId !== this.playerId) return;
-            const currentRecentRoom = this.readRecentQuickJoinRoom(clubId, unionId);
-            if (!currentRecentRoom) {
+            const recent = this.readRecentQuickJoinRoom(clubId, unionId);
+            const gateway: RoomRuleMetadataGateway = this.hallRoomGateway;
+            // Use our recently confirmed, same-scope desk snapshot on the common fast path.
+            // The existing Lobby join still rechecks the user's real Hall membership.
+            const cached = (!recent || this.closedReturnDesk?.roomId === recent.roomId
+                || Date.now() >= this.retainedClubVerifiedUntil) ? [] : this.rooms.filter(room => quickStartRoomMatchesVisit(room, recent));
+            if (cached.length === 1 && this.isOpenQuickStartDesk(cached[0]) && !this.isFullRoom(cached[0])
+                && !this.isWaitingEntry(cached[0])) {
+                this.emitQuickJoin(cached[0], clubId, unionId, false, true);
+                return;
+            }
+
+            if (!gateway.readQuickStartMembership) throw new Error('大厅未确认当前房间，请稍后重试');
+            const membership = await gateway.readQuickStartMembership();
+            if (!current()) return;
+            const packet = unionId > 0 ? 'union.CUnionGetAllRoomMin' : 'club.CClubGetAllRoomMin';
+            const loadEntityDesks = async (): Promise<ClubRoom[]> => {
+                const response = await this.client.request<unknown>(packet, { clubId, unionId: unionId || undefined });
+                const values = response && typeof response === 'object' && !Array.isArray(response)
+                    ? (response as Record<string, unknown>).roomList : response;
+                if (!Array.isArray(values)) throw new Error('大厅未确认俱乐部房间列表，请稍后重试');
+                return values.filter((value): value is ClubRoom => Boolean(value && typeof value === 'object'));
+            };
+            if (membership) {
+                if (membership.scopeType !== 'CLUB' || membership.clubId !== clubId) {
+                    throw new Error('你当前仍在其他房间，请先返回或退出原房');
+                }
+                // A union's shared list proves the seat belongs to this union surface;
+                // a standalone club owns its Hall membership directly.
+                const sameGame = (room: ClubRoom): boolean => Number(room.roomId ?? room.roomID ?? 0) === membership.roomId
+                    && Number(room.gameId ?? 0) === membership.gameId && String(room.playVersion ?? '') === membership.playVersion;
+                let matched = this.rooms.filter(sameGame);
+                if (unionId > 0 && (matched.length !== 1 || Date.now() >= this.retainedClubVerifiedUntil)) {
+                    matched = (await loadEntityDesks()).filter(sameGame);
+                    if (!current()) return;
+                }
+                if (unionId > 0 && (matched.length !== 1 || this.isUnavailableQuickStartDesk(matched[0])
+                    || Number(matched[0].unionId ?? unionId) !== unionId || Number(matched[0].clubId ?? clubId) !== clubId)) {
+                    throw new Error('当前房间不属于此联盟的可进入桌卡');
+                }
+                const binding = CANONICAL_RUNTIME_METADATA_BINDINGS.filter(item => item.gameId === membership.gameId
+                    && item.playVersion === membership.playVersion);
+                if (binding.length !== 1) throw new Error('当前房间玩法身份未确认，请稍后重试');
+                const currentRoom = { ...(matched.length === 1 ? matched[0] : {}), roomId: membership.roomId,
+                    roomKey: membership.roomId, gameId: membership.gameId, gameCode: binding[0].gameCode,
+                    game_code: binding[0].gameCode, family: binding[0].family, playVersion: membership.playVersion };
+                this.setQuickStartLabel(matched.length === 1 ? this.roomDisplayName(matched[0]) : '快速开始');
+                this.emitQuickJoin(currentRoom, clubId, unionId, true, true);
+                return;
+            }
+
+            if (!recent) {
                 await this.forms.show(CLUB_QUICK_JOIN_PATH, { clubId, unionId });
                 return;
             }
-            const source = response && typeof response === 'object' && !Array.isArray(response)
-                ? (response as Record<string, unknown>).roomList : response;
-            if (!Array.isArray(source)) throw new Error('快速开始房间列表响应格式错误');
-            const matchingRooms = source.filter((value): value is ClubRoom => Boolean(value && typeof value === 'object'))
-                .filter(room => Number(room.roomId ?? room.roomID ?? 0) === currentRecentRoom.roomId);
-            const entity = matchingRooms.length === 1 ? matchingRooms[0] : null;
-            if (!entity || !this.recentQuickJoinRoomIsEnterable(entity, currentRecentRoom)) {
-                this.clearRecentQuickJoinRoom(clubId, unionId);
-                await this.forms.show(CLUB_QUICK_JOIN_PATH, { clubId, unionId });
+
+            const matching = (await loadEntityDesks())
+                .filter(room => Number(room.roomId ?? room.roomID ?? 0) === recent.roomId);
+            if (!current()) return;
+            if (matching.length > 1) throw new Error('最近房间身份不唯一，未进入房间');
+            if (matching.length === 1) {
+                const canonical = this.templateRoomArray(matching)[0];
+                if (!canonical || !quickStartRoomMatchesVisit(canonical, recent)) {
+                    throw new Error('最近房间身份已变化，未进入其他房间');
+                }
+                if (!this.isClosedQuickStartDesk(canonical)) {
+                    if (!this.isOpenQuickStartDesk(canonical) || this.isFullRoom(canonical)) {
+                        throw new Error('最近房间已满、已开始或暂不可加入，未进入其他房间');
+                    }
+                    this.emitQuickJoin(canonical, clubId, unionId, false, true);
+                    return;
+                }
+            }
+
+            // Only a confirmed visit with a stable template key may fall back to
+            // a new desk. Check the current enabled list, never a similarly named table.
+            const response = await requestAuthoritativeClubTemplates(this.client, clubId, unionId);
+            if (!current()) return;
+            const template = uniqueEnabledQuickStartTemplate(this.templateRoomArray(response), recent);
+            if (!template) throw new Error('最近房间已关闭，原玩法不可用，请从选择入口重新选择');
+            if (String(template.password ?? '').length > 0
+                && !sys.localStorage.getItem(`password_${clubId}_${Number(template.tagId ?? 0)}`)) {
+                await this.forms.show('ui/club/UIClubRoomPassword', template, clubId);
                 return;
             }
-            const roomKey = String(entity.roomKey ?? '').trim();
-            if (!roomKey) {
-                this.clearRecentQuickJoinRoom(clubId, unionId);
-                await this.forms.show(CLUB_QUICK_JOIN_PATH, { clubId, unionId });
-                return;
-            }
-            this.emitQuickJoin(entity, clubId, unionId);
+            this.setQuickStartLabel(this.roomDisplayName(template));
+            this.emitQuickJoin(template, clubId, unionId, false, true);
         } catch (error: unknown) {
-            if (epoch !== this.quickStartEpoch) return;
-            const message = error && typeof error === 'object' && typeof (error as { message?: unknown }).message === 'string'
-                ? String((error as { message: string }).message) : '快速开始房间加载失败，请稍后重试';
-            await this.forms.show('UIMessage_Drift', null, null,
-                message);
+            if (!current()) return;
+            const message = error instanceof Error ? error.message : '快速开始房间加载失败，请稍后重试';
+            await this.forms.show('UIMessage_Drift', null, null, message);
         } finally {
             if (epoch === this.quickStartEpoch) this.quickStartPending = false;
         }
     }
 
-    private recentQuickJoinRoomIsEnterable(room: ClubRoom, recent: QuickJoinRecentRoom): boolean {
-        const roomId = Number(room.roomId ?? room.roomID ?? 0);
-        if (!Number.isSafeInteger(roomId) || roomId !== recent.roomId) return false;
-        const roomClubId = Number(room.clubId ?? 0);
-        const roomUnionId = Number(room.unionId ?? 0);
-        if (roomClubId > 0 && roomClubId !== recent.clubId) return false;
-        if (roomUnionId > 0 && roomUnionId !== recent.unionId) return false;
-        if (room.isClose || room.hidden || room.isHidden || room.isHide) return false;
-        const status = String(room.state ?? room.status ?? 'OPEN').trim().toUpperCase();
-        if (status !== 'OPEN' && status !== 'WAITING') return false;
-        return !this.isFullRoom(room);
+    private isUnavailableQuickStartDesk(room: ClubRoom): boolean {
+        return this.isClosedQuickStartDesk(room) || Boolean(room.hidden || room.isHidden || room.isHide
+            || room.disabled || room.isDisabled || room.enabled === false);
+    }
+
+    private isClosedQuickStartDesk(room: ClubRoom): boolean {
+        return room.isClose === true || /^(?:CLOSED|DISSOLVED|EXPIRED|FINISHED)$/.test(String(room.state ?? room.status ?? '').trim().toUpperCase());
+    }
+
+    private isOpenQuickStartDesk(room: ClubRoom): boolean {
+        return !this.isUnavailableQuickStartDesk(room) && /^(?:OPEN|WAITING)$/.test(String(room.state ?? room.status ?? '').trim().toUpperCase());
     }
 
     private openClubDynamic(): void {
@@ -1472,29 +1661,8 @@ export class LegacyClubMainController {
         return `club_quick_join_${this.playerId}_${clubId}`;
     }
 
-    private quickJoinRecentRoomStorageKey(clubId: number, unionId: number): string {
-        return `club_quick_join_recent_${this.playerId}_${clubId}_${unionId}`;
-    }
-
-    private readRecentQuickJoinRoom(clubId: number, unionId: number): QuickJoinRecentRoom | null {
-        const raw = sys.localStorage.getItem(this.quickJoinRecentRoomStorageKey(clubId, unionId));
-        if (!raw) return null;
-        try {
-            const recent = JSON.parse(raw) as QuickJoinRecentRoom;
-            const roomId = Number(recent?.roomId ?? 0);
-            if (Number(recent?.playerId) !== this.playerId
-                || Number(recent?.clubId) !== clubId
-                || Number(recent?.unionId) !== unionId
-                || !Number.isSafeInteger(roomId) || roomId <= 0) return null;
-            const configKey = typeof recent.configKey === 'string' ? recent.configKey.trim() : '';
-            return { playerId: this.playerId, clubId, unionId, roomId, configKey: configKey || undefined };
-        } catch {
-            return null;
-        }
-    }
-
-    private clearRecentQuickJoinRoom(clubId: number, unionId: number): void {
-        sys.localStorage.removeItem(this.quickJoinRecentRoomStorageKey(clubId, unionId));
+    private readRecentQuickJoinRoom(clubId: number, unionId: number): ClubQuickStartVisit | null {
+        return readClubQuickStartVisit(sys.localStorage, { accountId: this.internalAccountKey, clubId, unionId });
     }
 
     private saveQuickJoinSelection(config: ClubRoom, clubId = this.clubId()): void {
@@ -1526,13 +1694,18 @@ export class LegacyClubMainController {
     }
 
     private refreshQuickJoinLabel(): void {
-        if (!this.activeForm) return;
-        const selection = this.readQuickJoinSelection();
-        this.setDescendantLabel(this.findMainNode(this.activeForm, 'Btn_QuickJoin') ?? this.activeForm.node,
-            'Lb_RoomName', selection?.roomName || '快速开始');
+        const visit = this.readRecentQuickJoinRoom(this.clubId(), Number(this.club?.unionId ?? 0));
+        this.setQuickStartLabel(visit?.roomName || '快速开始');
     }
 
-    private emitQuickJoin(config: ClubRoom, clubId: number, unionId: number): void {
+    private setQuickStartLabel(label: string): void {
+        if (!this.activeForm) return;
+        this.setDescendantLabel(this.findMainNode(this.activeForm, 'Btn_QuickJoin') ?? this.activeForm.node,
+            'Lb_RoomName', label);
+    }
+
+    private emitQuickJoin(config: ClubRoom, clubId: number, unionId: number,
+        resumeSeat = false, quickStart = false): boolean {
         const tagId = Number(config.tagId ?? 0);
         const storedPassword = sys.localStorage.getItem(`password_${clubId}_${tagId}`) ?? '';
         try {
@@ -1540,13 +1713,15 @@ export class LegacyClubMainController {
             this.mainNode.emit('legacy-club-join-room', {
                 ...config,
                 gameName: this.roomGameCode(config) || config.gameName,
-                clubId, unionId, password: storedPassword, quickJoin: true,
+                clubId, unionId, password: storedPassword, quickJoin: true, quickStart, quickJoinResumeSeat: resumeSeat,
                 canonicalIdentity: canonicalIdentity.client,
-                waitingEntry: this.isWaitingEntry(config),
+                waitingEntry: !resumeSeat && this.isWaitingEntry(config),
             });
+            return true;
         } catch (error: unknown) {
             void this.forms.show('UIMessage_Drift', null, null,
                 error instanceof Error ? error.message : '房间身份合同缺失或不匹配，已拒绝进入');
+            return false;
         }
     }
 
@@ -1655,6 +1830,9 @@ export class LegacyClubMainController {
                     this.forms.close(path);
                     await this.restoreAuthoritativeTemplates(clubId, '保存俱乐部模板后的刷新', savedRoom);
                 },
+                onTemplateChanged: async (enabledRoom?: unknown) => {
+                    await this.restoreAuthoritativeTemplates(clubId, '俱乐部模板状态刷新', enabledRoom);
+                },
             });
             return;
         }
@@ -1676,10 +1854,12 @@ export class LegacyClubMainController {
         expectedClubId = this.clubId(),
         source = '俱乐部模板恢复',
         savedRoom?: unknown,
+        waitForPresentation?: { unionId?: number; preparedTemplates?: PreparedClubTemplates },
     ): Promise<boolean> {
         const clubId = this.clubId();
         if (!this.activeForm?.node.isValid || clubId <= 0 || clubId !== expectedClubId) return false;
         const generation = ++this.templateRestoreGeneration;
+        const previousUnionId = Number(this.club?.unionId ?? 0);
         const roomList = this.findMainNode(this.activeForm, 'RoomList');
         const mark = roomList?.getChildByName('Mark') ?? null;
         const hasRenderedSnapshot = this.rooms.length > 0;
@@ -1689,54 +1869,50 @@ export class LegacyClubMainController {
         try {
             // A return/reconnect can carry an older unionId from local storage. Resolve
             // current club membership first so the snapshot packet and unionId agree.
-            const detail = await this.client.request<LegacyClubDetail>('club.CGetClubListById', { clubId });
+            const prepared = waitForPresentation?.preparedTemplates;
+            const usePrepared = prepared?.clubId === clubId && prepared.unionId === previousUnionId
+                && Number(this.club?.id) === clubId;
+            const detail = usePrepared ? this.club!
+                : await this.client.request<LegacyClubDetail>('club.CGetClubListById', { clubId });
             if (generation !== this.templateRestoreGeneration || this.clubId() !== clubId
                 || !this.activeForm?.node.isValid) return false;
+            if (waitForPresentation?.unionId !== undefined && Number(detail.unionId ?? 0) !== waitForPresentation.unionId) {
+                throw new Error('原联盟入口已不可用');
+            }
             this.club = { ...(this.club ?? {}), ...detail, id: clubId };
             this.applyClubModeVisibility(this.activeForm);
             const unionId = Number(this.club.unionId ?? 0);
-            const packet = unionId > 0 ? 'union.CUnionRoomConfigItemList' : 'club.CClubRoomConfigItemList';
-            const scope = { clubId, unionId: unionId || undefined };
-            const roomPacket = unionId > 0 ? 'union.CUnionGetAllRoomMin' : 'club.CClubGetAllRoomMin';
-            // 2.2.2 receives instantiated rooms and the replacement idle desk in one
-            // roomList. The migrated services expose those as two projections, so both
-            // must be read from the same scope and combined atomically.
-            // Template desks are the permanent lobby entry points. The active-room
-            // projection is supplementary and may be temporarily unavailable while
-            // Hall/Room services recover; that must never blank the template desks.
-            let result = await this.client.request<unknown>(packet, scope);
-            if (this.templateRoomArray(result).length === 0) {
-                // Some 2.2.2 deployments expose the authoritative templates only
-                // through the management projection. Keep the lightweight lobby
-                // packet as the primary source, then fall back to that original
-                // protocol instead of treating a valid configured club as empty.
-                const fallbackPacket = unionId > 0
-                    ? 'union.CUnionRoomCfgList' : 'club.CClubGetCreateGameSet';
-                const fallbackScope = unionId > 0
-                    ? { ...scope, pageNum: 1, classType: 0 } : scope;
-                result = await this.client.request<unknown>(fallbackPacket, fallbackScope);
-            }
-            const activeResult = await this.client.request<unknown>(roomPacket, scope);
+            const result = await (usePrepared ? prepared.data
+                : requestAuthoritativeClubTemplates(this.client, clubId, unionId));
             if (generation !== this.templateRestoreGeneration || this.clubId() !== clubId
                 || !this.activeForm?.node.isValid) return false;
-            // 2.2.2 renders every template returned by the authoritative room-config
-            // projection. `status` is protocol-specific metadata (and commonly 1/2),
-            // not a cross-protocol visibility flag; filtering it blanks valid desks.
-            const templates = this.templateRoomArray(result);
-            this.rooms = this.mergeLobbyRooms(templates, this.activeRoomArray(activeResult));
-            // The create response remains authoritative until the read projection catches up.
-            const saved = this.templateRoomArray(savedRoom);
-            if (saved.length > 0) {
-                const savedKey = String(saved[0].roomKey);
-                const index = this.rooms.findIndex((room) => String(room.roomKey) === savedKey);
-                // The club create response is a management projection and may omit
-                // player count/game identity. Keep the authoritative lobby snapshot
-                // on top so an incomplete create response cannot make the desk invalid.
-                if (index >= 0) this.rooms[index] = { ...saved[0], ...this.rooms[index] };
-                else this.rooms.push(saved[0]);
+            // Only the enabled room-config projection can supply idle desks. An
+            // empty list is valid; management/save responses may contain disabled rows.
+            const templates = await Promise.all(this.templateRoomArray(result).map(room => this.withXmlTemplateDimensions(room)));
+            if (generation !== this.templateRestoreGeneration || this.clubId() !== clubId
+                || Number(this.club?.unionId ?? 0) !== unionId || !this.activeForm?.node.isValid) return false;
+            const cachedActive = previousUnionId === unionId
+                ? this.rooms.filter(room => Number(room.roomId ?? room.roomID ?? 0) > 0) : [];
+            this.rooms = this.mergeLobbyRooms(templates, cachedActive);
+            const saved = this.templateRoomArray(savedRoom)[0];
+            const visible = saved && templates.find(room => String(room.roomKey) === String(saved.roomKey));
+            if (visible && !this.roomsForCurrentFilter().includes(visible)) {
+                this.selectedGameFilter = this.gameFilterKey(visible);
+                this.selectedRoomFilter = null;
+                this.saveGameTabSelection(this.selectedGameFilter);
+                this.saveRoomTabSelection('');
             }
             this.renderRoomTabs();
             this.renderRooms();
+            if (waitForPresentation) {
+                const ready = await this.waitForClubDesks();
+                if (!ready || !this.activeForm?.node.isValid || this.clubId() !== clubId
+                    || Number(this.club?.unionId ?? 0) !== unionId) return false;
+                if (prepared) this.startClubCentRefresh(false);
+            }
+            // Publish the idle desks now. The existing live-room refresh fills
+            // in the separate Hall projection without blanking known same-scope desks.
+            void this.refreshActiveRooms();
             return true;
         } catch (error: unknown) {
             if (generation !== this.templateRestoreGeneration || this.clubId() !== clubId
@@ -1750,10 +1926,12 @@ export class LegacyClubMainController {
 
     private restoreTemplatesAfterReconnect(): void {
         const expectedClubId = this.clubId();
+        const generation = this.clubDetailGeneration;
         // StableTransportFacade invokes reconnect listeners while the candidate is
         // still RECOVERING. Defer this UI projection read until the slot commits READY;
         // otherwise a transient recovery-phase query failure leaves no later refresh.
         globalThis.setTimeout(() => {
+            if (generation === this.clubDetailGeneration && this.clubId() === expectedClubId) this.queueClubRoleRefresh();
             void this.restoreAuthoritativeTemplates(expectedClubId, '断线重连后的俱乐部模板恢复');
         }, 0);
     }
@@ -1858,9 +2036,11 @@ export class LegacyClubMainController {
     }
 
     private mergeLobbyRooms(templates: ClubRoom[], activeRooms: ClubRoom[]): ClubRoom[] {
-        const active = activeRooms.filter((room) => room.isClose !== true).map((room) => {
-            const templateCode = String(room.templateCode ?? room.clubTemplateCode ?? room.roomName ?? '');
-            const template = templates.find((item) => String(item.templateCode ?? '') === templateCode)
+        const active = activeRooms.filter(room => !this.isClosedDeskProjection(room)).map((room) => {
+            const templateLabel = String(room.templateCode ?? room.clubTemplateCode ?? room.roomName ?? '');
+            const exactTemplate = this.exactDeskTemplate(room, templates);
+            const template = exactTemplate
+                ?? templates.find((item) => String(item.templateCode ?? '') === templateLabel)
                 ?? templates.find((item) => Number(item.gameId ?? 0) === Number(room.gameId ?? 0));
             const merged = { ...(template ?? {}), ...room };
             // The Hall projection historically used zero as "field omitted". Do not
@@ -1870,14 +2050,43 @@ export class LegacyClubMainController {
                 ? Number(room.playerNum) : Number(template?.playerNum ?? 0);
             merged.setCount = Number(room.setCount ?? 0) > 0
                 ? Number(room.setCount) : Number(template?.setCount ?? 0);
-            if (template && (!room.roomName || String(room.roomName) === templateCode)) {
+            if (template && (!room.roomName || String(room.roomName) === templateLabel)) {
                 merged.roomName = template.roomName;
             }
-            return { ...merged, roomId: Number(room.roomId ?? room.roomKey ?? 0) };
+            // The same game can have several templates of different colours.
+            // Only the exact saved template can supply an instantiated desk's colour.
+            merged.deskColor = this.roomDeskColor(exactTemplate) ?? this.roomDeskColor(room);
+            return { ...merged, roomId: Number(room.roomId ?? room.roomKey ?? 0),
+                quickStartAuthorityTemplateCode: authoritativeQuickStartTemplateCode(room) };
         });
         // An occupied/playing room does not consume its template desk. As in 2.2.2,
         // members see the real room plus one idle desk for every enabled template.
         return [...active, ...templates];
+    }
+
+    private exactDeskTemplate(room: ClubRoom, templates: readonly ClubRoom[]): ClubRoom | undefined {
+        const templateCode = String(room.templateCode ?? room.clubTemplateCode ?? '').trim();
+        if (templateCode) {
+            return templates.find(item =>
+                String(item.templateCode ?? item.clubTemplateCode ?? '').trim() === templateCode);
+        }
+        const index = this.firstPositiveInteger([room.gameIndex, room.tagId, room.configId]);
+        if (index === null) return undefined;
+        const matches = templates.filter(item =>
+            this.firstPositiveInteger([item.gameIndex, item.tagId, item.configId]) === index);
+        return matches.length === 1 ? matches[0] : undefined;
+    }
+
+    private roomDeskColor(room?: ClubRoom): number | undefined {
+        if (!room) return undefined;
+        const cfg = this.roomRuleRecord(room.roomCfg);
+        const templateCfg = this.roomRuleRecord(room.bRoomConfigure);
+        for (const raw of [room.deskColor, room.tableColor, cfg?.deskColor, templateCfg?.deskColor]) {
+            if (typeof raw !== 'number' && (typeof raw !== 'string' || !raw.trim())) continue;
+            const color = Number(raw);
+            if (Number.isInteger(color) && color >= 0 && color <= 3) return color;
+        }
+        return undefined;
     }
 
     private togglePanel(form: LegacyForm, semanticName: string): void {
@@ -2002,6 +2211,7 @@ export class LegacyClubMainController {
     }
 
     private show(form: LegacyForm, path: string, context: ClubMainContext): void {
+        this.invalidateClubDetailReads();
         this.templateRestoreGeneration += 1;
         this.visualEpoch += 1;
         this.mainNode.active = false;
@@ -2011,11 +2221,14 @@ export class LegacyClubMainController {
         this.closeMoreMenu(form);
         this.bindMoreMenuOutsideDismiss(form);
         this.club = context?.club ?? {};
+        this.retainedClubVerifiedUntil = this.clubId() > 0 ? Date.now() + 5_000 : 0;
+        this.retainedReturnRoleRefreshPending = false;
+        this.retainedReturnedClubForm = null;
         this.rooms = this.templateRoomArray(context?.rooms);
         if (!this.applyAuthoritativeUnionSkin(this.club)) {
-            this.selectedBackground = this.readSkinSetting('ClubNewBg');
+            this.selectedBackground = this.readClubBackground(this.clubId());
             this.selectedTable = this.readSkinSetting('ClubNewTb');
-            this.applyBackground(this.selectedBackground);
+            this.restoreBackground(this.selectedBackground);
         }
         this.setDescendantLabel(form.node, 'Lab_ClubName', String(this.club.name ?? ''));
         this.setDescendantLabel(form.node, 'Lab_ClubId', `ID:${this.club.clubsign ?? ''}`);
@@ -2026,7 +2239,10 @@ export class LegacyClubMainController {
         }
         this.applyClubModeVisibility(form);
         this.setClubCent(Number(this.club.clubCent ?? 0));
-        this.startClubCentRefresh();
+        // Startup already has current club detail; repeated balance polling
+        // must not contend with the initial authoritative template snapshot.
+        if (context?.preparedTemplateRestore) this.stopClubCentRefresh();
+        else this.startClubCentRefresh();
         this.startActiveRoomRefresh();
         if (Number(this.club?.unionId ?? 0) <= 0) this.applyTable(this.selectedTable);
         this.refreshQuickJoinLabel();
@@ -2043,7 +2259,9 @@ export class LegacyClubMainController {
         // 2.2.2 Event_InitClubRoom always followed it with InitNullTable, which reads
         // every enabled template. Restore that authoritative snapshot on every entry
         // so idle templates are not replaced by the last active/created room.
-        void this.restoreAuthoritativeTemplates(this.clubId(), '进入俱乐部后的模板恢复');
+        if (!context?.deferTemplateRestore) {
+            void this.restoreAuthoritativeTemplates(this.clubId(), '进入俱乐部后的模板恢复');
+        }
         void this.checkCurrentRoom();
     }
 
@@ -2229,6 +2447,144 @@ export class LegacyClubMainController {
         });
     }
 
+    public hasRetainedClubSurface(): boolean {
+        return Boolean(this.activeForm?.isShown() && this.activeForm.node.isValid && this.activeForm.node.parent);
+    }
+
+    public canResumeRetainedClub(destination: ClubHostRoute): boolean {
+        return this.hasRetainedClubSurface() && this.clubId() === destination.clubId
+            && Number(this.club?.unionId ?? 0) === (destination.unionId ?? 0)
+            && Date.now() < this.retainedClubVerifiedUntil;
+    }
+
+    public async prepareRetainedClubReturn(destination: ClubHostRoute, roomId: number, authorityDissolved: boolean): Promise<boolean> {
+        if (!this.canResumeRetainedClub(destination)) return false;
+        const epoch = this.visualEpoch;
+        const revision = ++this.returnDeskProjectionRevision;
+        this.currentRoomCheckGeneration += 1;
+        const current = (): boolean => epoch === this.visualEpoch && revision === this.returnDeskProjectionRevision
+            && this.canResumeRetainedClub(destination);
+        const known = this.rooms.find(room => Number(room.roomId ?? room.roomID ?? 0) === roomId);
+        if (authorityDissolved || (known && this.isClosedDeskProjection(known))) {
+            this.removeConfirmedClosedReturnDesk(roomId);
+            return current();
+        }
+        if (!known) return current();
+        const account = this.internalAccountKey;
+        const occupiedByAnother = Array.isArray(known.posList) && known.posList.some(position => {
+            if (!position || typeof position !== 'object') return false;
+            const pid = (position as { pid?: unknown }).pid;
+            return (typeof pid === 'string' && /^[1-9]\d*$/.test(pid) && pid !== account)
+                || (typeof pid === 'number' && Number.isSafeInteger(pid) && pid > 0 && String(pid) !== account);
+        });
+        if (occupiedByAnother) return current();
+        // A LEFT receipt does not say whether the last seat dissolved the real
+        // desk. Confirm this one uncertain desk before revealing the cached
+        // lounge, without replaying layout, tiles, templates, or balance reads.
+        try {
+            const unionId = destination.unionId ?? 0;
+            const packet = unionId > 0 ? 'union.CUnionGetAllRoomMin' : 'club.CClubGetAllRoomMin';
+            const response = await this.client.request<unknown>(packet,
+                { clubId: destination.clubId, unionId: unionId || undefined }, 1_000);
+            if (!current()) return false;
+            const rows = Array.isArray(response) ? response
+                : response && typeof response === 'object' ? (response as { roomList?: unknown }).roomList : undefined;
+            if (!Array.isArray(rows) || rows.some(row => !row || typeof row !== 'object'
+                || !Number.isSafeInteger(Number(row.roomId ?? row.roomID)))) return true;
+            const real = (rows as ClubRoom[]).find(room => Number(room.roomId ?? room.roomID ?? 0) === roomId);
+            if (!real || this.isClosedDeskProjection(real)) this.removeConfirmedClosedReturnDesk(roomId);
+        } catch (error: unknown) {
+            if (!current()) return false;
+            if (this.isDefinitiveClubMembershipDenied(error)) {
+                this.retainedClubVerifiedUntil = 0;
+                return false;
+            }
+            // Timeout or malformed authority data cannot prove the room ended.
+            // Retain the last known desk; background polling will reconcile it.
+        }
+        return current();
+    }
+
+    private isClosedDeskProjection(room: ClubRoom): boolean {
+        return room.isClose === true || /^(DISSOLVED|EXPIRED|CLOSED|FINISHED)$/.test(String(room.state ?? '').toUpperCase());
+    }
+
+    private removeConfirmedClosedReturnDesk(roomId: number): void {
+        this.rooms = this.rooms.filter(room => Number(room.roomId ?? room.roomID ?? 0) !== roomId);
+        this.closedReturnDesk = { roomId, epoch: this.visualEpoch, expiresAt: Date.now() + 8_000 };
+        const form = this.activeForm;
+        const content = form && this.findMainNode(form, 'RoomList')
+            ?.getChildByName('Mark')?.getChildByName('View')?.getChildByName('Content');
+        const desk = content?.getChildByName(`join_room_room:${roomId}`);
+        if (desk?.isValid) {
+            desk.removeFromParent();
+            desk.destroy();
+            content?.getComponent(Layout)?.updateLayout();
+        }
+    }
+
+    public finishRetainedClubReturn(destination: ClubHostRoute, roomId: number): boolean {
+        const form = this.activeForm;
+        if (!form || !this.canResumeRetainedClub(destination)) return false;
+        // Ignore an older waiting-room reply already in flight before the leave.
+        this.currentRoomCheckGeneration += 1;
+        const transientRoomId = Number(this.currentRoom?.roomId ?? this.currentRoom?.roomID ?? 0);
+        if (!transientRoomId || transientRoomId === roomId) this.closeCurrentRoomDetails();
+        this.forms.close('ui/club/UIClubRoomJoin');
+        this.invalidateClubDetailReads();
+        this.retainedReturnRoleRefreshPending = true;
+        this.retainedReturnedClubForm = form;
+        // Restore the surface immediately, but never expose saved manager or
+        // captain controls while the current session's roles are revalidated.
+        if (this.club) Object.assign(this.club, {
+            minister: 0, myisminister: 0, isPromotionManage: false, levelPromotion: 0, unionPostType: -1,
+        });
+        this.applyClubModeVisibility(form);
+        this.active(form, 'Btn_Set', false);
+        this.mainNode.active = false;
+        form.node.active = true;
+        this.refreshQuickJoinLabel();
+        const epoch = this.visualEpoch;
+        director.once(Director.EVENT_AFTER_DRAW, () => {
+            globalThis.setTimeout(() => {
+                if (epoch !== this.visualEpoch || this.activeForm !== form || !form.node.isValid
+                    || !form.node.activeInHierarchy) return;
+                void this.refreshRetainedClubRoles(destination, form, epoch);
+                void this.refreshActiveRooms();
+            }, 0);
+        });
+        return true;
+    }
+
+    private async refreshRetainedClubRoles(destination: ClubHostRoute, form: LegacyForm, epoch: number): Promise<void> {
+        const current = (): boolean => epoch === this.visualEpoch && this.activeForm === form
+            && form.node.isValid && form.node.activeInHierarchy && this.clubId() === destination.clubId;
+        const read = this.currentClubDetailRead(destination.clubId);
+        if (!read || !current()) return;
+        try {
+            const detail = await this.client.request<LegacyClubDetail>('club.CGetClubListById', { clubId: destination.clubId });
+            if (!current() || !this.currentClubDetailMatches(read, detail)) return;
+            if (Number(detail.unionId ?? 0) !== (destination.unionId ?? 0)) {
+                this.leaveRevokedRetainedClub(form);
+                return;
+            }
+            this.commitClubDetail(read, detail, 'roles');
+        } catch (error: unknown) {
+            if (current() && this.isDefinitiveClubMembershipDenied(error)) this.leaveRevokedRetainedClub(form);
+        }
+    }
+
+    private isDefinitiveClubMembershipDenied(error: unknown): boolean {
+        return error instanceof AppError && error.code === 'PERMISSION_DENIED' && Number(error.legacyCode) === 3007
+            && (error.message === 'active club membership required' || error.message === 'active union membership required');
+    }
+
+    private leaveRevokedRetainedClub(form: LegacyForm): void {
+        if (this.retainedReturnedClubForm !== form || this.activeForm !== form || !form.node.activeInHierarchy) return;
+        this.forms.close(this.activePath);
+        void this.forms.show('UIMessage_Drift', null, null, '该亲友圈已不可进入').catch(() => undefined);
+    }
+
     private currentClubContext(): LegacyClubDetail & { id: number; clubId: number; unionId: number } {
         const clubId = this.clubId();
         return { ...(this.club ?? {}), id: clubId, clubId, unionId: Number(this.club?.unionId ?? 0) };
@@ -2236,6 +2592,7 @@ export class LegacyClubMainController {
 
     private close(path: string): void {
         if (this.activePath !== path) return;
+        this.invalidateClubDetailReads();
         if (this.activeForm) this.closeMoreMenu(this.activeForm);
         this.releaseMoreMenuOutsideDismiss();
         const internalSwitch = this.switchingClubId !== 0;
@@ -2246,6 +2603,9 @@ export class LegacyClubMainController {
         this.closeCurrentRoomDetails();
         this.activeForm = null;
         this.activePath = '';
+        this.retainedClubVerifiedUntil = 0;
+        this.retainedReturnRoleRefreshPending = false;
+        this.retainedReturnedClubForm = null;
         this.club = null;
         this.rooms = [];
         if (!internalSwitch) {
@@ -2263,31 +2623,30 @@ export class LegacyClubMainController {
         if (label) this.setDescendantLabel(label, label.name, String(normalized));
     }
 
-    private startClubCentRefresh(): void {
+    private startClubCentRefresh(readImmediately = true): void {
         this.stopClubCentRefresh();
-        void this.refreshClubCent();
+        if (readImmediately) void this.refreshClubCent();
         this.clubCentRefreshTimer = setInterval(() => { void this.refreshClubCent(); }, 1000);
     }
 
     private stopClubCentRefresh(): void {
         if (this.clubCentRefreshTimer !== null) clearInterval(this.clubCentRefreshTimer);
         this.clubCentRefreshTimer = null;
-        this.clubCentRefreshPending = false;
+        this.clubCentRefreshPending = null;
     }
 
     private async refreshClubCent(): Promise<void> {
-        const clubId = this.clubId();
-        if (!this.activeForm || clubId <= 0 || this.clubCentRefreshPending) return;
-        this.clubCentRefreshPending = true;
+        if (this.clubCentRefreshPending) return;
+        const read = this.currentClubDetailRead();
+        if (!read) return;
+        this.clubCentRefreshPending = read;
         try {
-            const detail = await this.client.request<LegacyClubDetail>('club.CGetClubListById', { clubId });
-            if (!this.activeForm || this.clubId() !== clubId) return;
-            this.club = { ...(this.club ?? {}), ...detail };
-            this.setClubCent(Number(detail.clubCent ?? 0));
+            const detail = await this.client.request<LegacyClubDetail>('club.CGetClubListById', { clubId: read.clubId });
+            this.commitClubDetail(read, detail, 'balance');
         } catch {
             // Keep the last confirmed value during a transient reconnect.
         } finally {
-            this.clubCentRefreshPending = false;
+            if (this.clubCentRefreshPending === read) this.clubCentRefreshPending = null;
         }
     }
 
@@ -2304,7 +2663,10 @@ export class LegacyClubMainController {
 
     private async refreshActiveRooms(): Promise<void> {
         const clubId = this.clubId();
-        if (!this.activeForm || clubId <= 0 || this.activeRoomRefreshPending) return;
+        const form = this.activeForm;
+        const epoch = this.visualEpoch;
+        const revision = this.returnDeskProjectionRevision;
+        if (!form || clubId <= 0 || this.activeRoomRefreshPending) return;
         this.activeRoomRefreshPending = true;
         try {
             // Waiting clients must use their own authoritative room membership as
@@ -2314,13 +2676,21 @@ export class LegacyClubMainController {
             const unionId = Number(this.club?.unionId ?? 0);
             const packet = unionId > 0 ? 'union.CUnionGetAllRoomMin' : 'club.CClubGetAllRoomMin';
             const result = await this.client.request<unknown>(packet, { clubId, unionId: unionId || undefined });
-            if (!this.activeForm || this.clubId() !== clubId) return;
-            const templates = this.rooms.filter((room) => Number(room.roomId ?? 0) <= 0);
+            if (this.activeForm !== form || this.visualEpoch !== epoch || this.clubId() !== clubId
+                || Number(this.club?.unionId ?? 0) !== unionId || revision !== this.returnDeskProjectionRevision) return;
+            this.closedReturnDesk = null;
+            this.retainedClubVerifiedUntil = Date.now() + 5_000;
+            const templates = this.rooms.filter((room) => Number(room.roomId ?? room.roomID ?? 0) <= 0);
             const next = this.mergeLobbyRooms(templates, this.activeRoomArray(result));
             if (this.roomSnapshotKey(next) === this.roomSnapshotKey(this.rooms)) return;
             this.rooms = next;
             this.renderRooms();
-        } catch {
+        } catch (error: unknown) {
+            if (this.activeForm === form && this.visualEpoch === epoch && revision === this.returnDeskProjectionRevision
+                && error instanceof AppError && error.code === 'PERMISSION_DENIED') {
+                this.retainedClubVerifiedUntil = 0;
+                if (this.isDefinitiveClubMembershipDenied(error)) this.leaveRevokedRetainedClub(form);
+            }
             // Pushes remain the primary path. Preserve the last confirmed desk list
             // while the authoritative polling fallback is temporarily unavailable.
         } finally {
@@ -2333,10 +2703,13 @@ export class LegacyClubMainController {
             roomId: Number(room.roomId ?? 0),
             roomKey: String(room.roomKey ?? ''),
             templateCode: String(room.templateCode ?? room.clubTemplateCode ?? ''),
+            quickStartAuthorityTemplateCode: authoritativeQuickStartTemplateCode(room),
             state: String(room.state ?? ''),
             setId: Number(room.setId ?? 0),
             setCount: Number(room.setCount ?? 0),
             playerNum: Number(room.playerNum ?? 0),
+            baseScore: this.roomBaseScore(room),
+            deskColor: this.roomDeskColor(room),
             posList: Array.isArray(room.posList) ? room.posList.map((position) => {
                 const value = position && typeof position === 'object'
                     ? position as Record<string, unknown> : {};
@@ -2414,12 +2787,22 @@ export class LegacyClubMainController {
         if (!this.matchesClub(body)) return;
         const candidate = (packet.roomInfoItem ?? packet.roomInfo ?? packet) as ClubRoom;
         const roomKey = candidate?.roomKey ?? packet.roomKey;
-        if (roomKey === undefined) return;
-        const index = this.rooms.findIndex((room) => String(room.roomKey) === String(roomKey));
-        if (candidate.isClose === true) {
+        const roomId = Number(candidate.roomId ?? candidate.roomID ?? packet.roomId ?? 0);
+        if (roomKey === undefined && roomId <= 0) return;
+        const closed = this.closedReturnDesk;
+        if (closed && closed.roomId === roomId && closed.epoch === this.visualEpoch
+            && Date.now() < closed.expiresAt && !this.isClosedDeskProjection(candidate)) return;
+        const entities = this.rooms.filter(room => Number(room.roomId ?? room.roomID ?? 0) > 0
+            && (roomId > 0 ? Number(room.roomId ?? room.roomID) === roomId : String(room.roomKey) === String(roomKey)));
+        if (entities.length > 1) {
+            void this.restoreAuthoritativeTemplates(this.clubId(), '俱乐部桌编号待刷新');
+            return;
+        }
+        const index = entities.length === 1 ? this.rooms.indexOf(entities[0]) : -1;
+        if (this.isClosedDeskProjection(candidate)) {
             // Only the instantiated room disappears. Its idle template is a separate
             // row and must remain available for the next click, as it did in 2.2.2.
-            if (index >= 0 && Number(this.rooms[index].roomId ?? 0) > 0) this.rooms.splice(index, 1);
+            if (index >= 0) this.rooms.splice(index, 1);
         } else if (packet.pos && typeof packet.pos === 'object') {
             if (index < 0) {
                 // A player event may race the room-created event. A partial packet has
@@ -2442,14 +2825,15 @@ export class LegacyClubMainController {
             // Room-created pushes contain the full 2.2.2 room item. If a migrated
             // backend sends only identifiers, use the authoritative projection.
             const hasRoomShape = Number(candidate.playerNum ?? 0) > 0 || Number(candidate.gameId ?? 0) > 0;
-            if (!hasRoomShape) {
+            if (roomId <= 0 || !hasRoomShape) {
                 void this.restoreAuthoritativeTemplates(this.clubId(), '俱乐部房间状态刷新');
                 return;
             }
             this.rooms.push(candidate);
         }
-        if (this.currentRoom && String(this.currentRoom.roomKey) === String(roomKey)) {
-            if (candidate.isClose === true) this.closeCurrentRoomDetails();
+        if (this.currentRoom && (roomId > 0 ? Number(this.currentRoom.roomId ?? this.currentRoom.roomID) === roomId
+            : String(this.currentRoom.roomKey) === String(roomKey))) {
+            if (this.isClosedDeskProjection(candidate)) this.closeCurrentRoomDetails();
             else if (this.roomDetails) this.showCurrentRoom(this.roomDetails, { ...this.currentRoom, ...candidate });
         }
         this.renderRooms();
@@ -2460,6 +2844,7 @@ export class LegacyClubMainController {
         const mark = roomList?.getChildByName('Mark') ?? null;
         const content = mark?.getChildByName('View')?.getChildByName('Content') ?? null;
         if (!mark || !content) {
+            this.roomRenderWork = null;
             console.error('[ClubRoomList] current prefab path missing', {
                 roomList: Boolean(roomList), mark: Boolean(mark), content: Boolean(content),
             });
@@ -2469,20 +2854,55 @@ export class LegacyClubMainController {
         this.setCollectionState(mark, 'loading');
         // CommonHead/Stat is only needed for occupied seats. Never put this optional
         // resource on the critical path of idle/template desk rendering.
-        void this.loadClubDeskPrefab().then((prefab) => {
-            if (epoch !== this.roomRenderEpoch || !this.activeForm?.node.isValid || !mark.isValid || !content.isValid) return;
+        this.roomRenderWork = this.loadClubDeskPrefab().then((prefab) => {
+            if (epoch !== this.roomRenderEpoch || !this.activeForm?.node.isValid || !mark.isValid || !content.isValid) return false;
             if (!prefab) {
                 this.setCollectionState(mark, 'error');
-                return;
+                return false;
             }
             this.renderClubDesks(mark, content, prefab, this.commonHeadPrefab?.isValid ? this.commonHeadPrefab : null);
-            if (!this.commonHeadPrefabLoading && !this.commonHeadPrefab?.isValid) {
-                void this.loadCommonHeadPrefab().then((commonHeadPrefab) => {
-                    if (!commonHeadPrefab || epoch !== this.roomRenderEpoch || !this.activeForm?.node.isValid) return;
-                    this.renderRooms();
-                });
-            }
+            if (!this.commonHeadPrefab?.isValid) this.hydrateCurrentDeskAvatars();
+            return true;
+        }).catch((error: unknown) => {
+            if (epoch === this.roomRenderEpoch && mark.isValid) this.setCollectionState(mark, 'error');
+            console.error('[ClubRoomList] desk presentation failed', error);
+            return false;
         });
+    }
+
+    private hydrateCurrentDeskAvatars(): void {
+        const form = this.activeForm;
+        const clubId = this.clubId();
+        const account = this.internalAccountKey;
+        if (!form?.node.isValid || !form.isShown() || clubId <= 0) return;
+        const pending = this.deskAvatarHydration;
+        if (pending?.form === form && pending.clubId === clubId && pending.account === account) return;
+        const scope = { form, clubId, account };
+        this.deskAvatarHydration = scope;
+        void this.loadCommonHeadPrefab().then(prefab => {
+            if (!prefab?.isValid || this.deskAvatarHydration !== scope || this.activeForm !== form
+                || !form.node.isValid || !form.isShown() || this.clubId() !== clubId || this.internalAccountKey !== account) return;
+            // A newer desk render may already have replaced the one that started
+            // loading CommonHead. Repaint only the current visible, occupied entity desks.
+            const hasVisibleOccupant = this.roomsForCurrentFilter().some(room =>
+                Number(room.roomId ?? room.roomID ?? 0) > 0 && this.occupiedRoomSeats(room) > 0
+                && (!this.hideFullRooms || !this.isFullRoom(room)));
+            if (hasVisibleOccupant) this.renderRooms();
+        }).finally(() => {
+            if (this.deskAvatarHydration === scope) this.deskAvatarHydration = null;
+        });
+    }
+
+    private async waitForClubDesks(): Promise<boolean> {
+        // A live desk update may replace the scheduled render. Wait for the
+        // newest desk commit, but don't block on optional player-avatar assets.
+        for (let attempt = 0; attempt < 4; attempt += 1) {
+            const work = this.roomRenderWork;
+            if (!work) return false;
+            const ready = await work;
+            if (work === this.roomRenderWork) return ready;
+        }
+        return false;
     }
 
     private renderClubDesks(mark: Node, content: Node, prefab: Prefab, commonHeadPrefab: Prefab | null): void {
@@ -2526,7 +2946,8 @@ export class LegacyClubMainController {
             // family. Every desk of the same family resolves to the same bundles;
             // warming all entity rooms on each one-second refresh saturated both
             // the Hall API and Creator's decode queue and delayed the actual tap.
-            if (activeClubId > 0 && this.prewarmedClubId !== activeClubId
+            const chengduDesk = this.roomGameCode(room) === 'CHENGDU1001';
+            if (!chengduDesk && activeClubId > 0 && this.prewarmedClubId !== activeClubId
                 && Number.isSafeInteger(roomId) && roomId > 0) {
                 this.prewarmedClubId = activeClubId;
                 this.mainNode.emit('legacy-club-prewarm-room', { roomId });
@@ -2536,6 +2957,12 @@ export class LegacyClubMainController {
             if (!this.selectClubDeskVariant(node, room)) {
                 node.destroy();
                 continue;
+            }
+            if (chengduDesk && !this.chengduDeskPrewarmRequested) {
+                // A visible, locally supported Chengdu template has the same
+                // static resources as an entity desk. Do not use a room ID or reserve a seat.
+                this.chengduDeskPrewarmRequested = true;
+                this.mainNode.emit('legacy-club-prewarm-room', { gameCode: 'chengdu1001' });
             }
             const roomInfo = this.findActiveDescendant(node, 'RoomInfo');
             if (roomInfo) roomInfo.active = false;
@@ -2564,7 +2991,7 @@ export class LegacyClubMainController {
             this.setDescendantLabel(node, 'RoomName', this.roomDisplayName(room));
             this.setDescendantLabel(node, 'RoundInfo', `${room.setId ?? 0}/${room.setCount ?? 0}`);
             this.setDescendantLabel(node, 'Ante', this.roomBaseScore(room));
-            this.renderDeskUsers(node, room, commonHeadPrefab);
+            this.renderDeskUsers(node, room, commonHeadPrefab, slot);
             const hitTarget = slot;
             // ClubDesk keeps Long/Round/Square variants in one prefab. Searching the
             // whole tree returns Long's hidden detail node even when Round/Square is
@@ -3128,7 +3555,7 @@ export class LegacyClubMainController {
     }
 
 
-    private renderDeskUsers(root: Node, room: ClubRoom, commonHeadPrefab: Prefab | null): void {
+    private renderDeskUsers(root: Node, room: ClubRoom, commonHeadPrefab: Prefab | null, avatarLayerParent?: Node): void {
         const seats: Node[] = [];
         const visit = (node: Node): void => {
             // The desk is populated before it is attached to the scroll content, so
@@ -3138,23 +3565,42 @@ export class LegacyClubMainController {
             for (const child of node.children) visit(child);
         };
         visit(root);
-        const positions = Array.isArray(room.posList)
+        // Templates are not rooms. Only an entity room's authoritative, explicitly
+        // indexed occupied positions may light up a seat.
+        const positions = Number(room.roomId ?? room.roomID ?? 0) > 0 && Array.isArray(room.posList)
             ? room.posList as Array<Record<string, unknown> | undefined>
             : [];
-        for (let index = 0; index < seats.length; index += 1) {
-            const seat = seats[index];
-            const authoredSeat = Math.trunc(Number(seat.parent?.name ?? -1));
-            const seatNo = authoredSeat >= 0 ? authoredSeat : index;
-            const player = positions.find((value) => Math.trunc(Number(value?.pos ?? -1)) === seatNo);
-            const occupied = Number(player?.pid ?? 0) > 0;
+        const seatIndex = (value: unknown): number | null => {
+            if (typeof value !== 'number' && (typeof value !== 'string' || !/^(0|[1-9]\d*)$/.test(value))) return null;
+            const index = Number(value);
+            return Number.isSafeInteger(index) && index >= 0 ? index : null;
+        };
+        let avatarLayer: Node | null = null;
+        for (const seat of seats) {
+            const seatNo = seatIndex(seat.parent?.name);
+            const player = seatNo === null ? undefined : positions.find(value => seatIndex(value?.pos) === seatNo);
+            const playerId = Number(player?.pid ?? 0);
+            const occupied = Number.isSafeInteger(playerId) && playerId > 0;
             const emptyState = seat.getChildByName('EmptyState');
             const playerAnchor = seat.getChildByName('Direction')?.getChildByName('UserAnchor');
             let commonHead = playerAnchor?.getChildByName('CommonHead') ?? null;
-            if (playerAnchor && !commonHead && commonHeadPrefab) {
+            if (occupied && playerAnchor && !commonHead && commonHeadPrefab) {
                 commonHead = instantiate(commonHeadPrefab);
                 commonHead.name = 'CommonHead';
                 commonHead.setPosition(0, 0, 0);
                 playerAnchor.addChild(commonHead);
+            }
+            if (occupied && commonHead && avatarLayerParent) {
+                if (!avatarLayer) {
+                    // A per-desk presentation layer, not a reorder of Desk, seats or chairs.
+                    // Keep RoomInfo above it and all touches inside the existing desk slot.
+                    avatarLayer = new Node('OccupiedDeskAvatars');
+                    avatarLayer.layer = avatarLayerParent.layer;
+                    avatarLayerParent.addChild(avatarLayer);
+                    const roomInfo = avatarLayerParent.getChildByName('RoomInfo');
+                    if (roomInfo) avatarLayer.setSiblingIndex(roomInfo.getSiblingIndex());
+                }
+                commonHead.setParent(avatarLayer, true);
             }
             const headController = commonHead ? commonHead.getComponent(CommonHeadController) : null;
             if (commonHead && !headController) throw new Error('CommonHead 缺少 CommonHeadController');
@@ -3163,7 +3609,6 @@ export class LegacyClubMainController {
             if (playerState) {
                 playerState.active = occupied;
                 if (occupied) {
-                    const playerId = Number(player?.pid ?? 0);
                     this.setDescendantLabel(playerState, 'Lb_UserName', String(player?.name ?? ''));
                     const onlineState = this.findDescendant(playerState, 'OnlineState');
                     const online = player?.online ?? player?.isOnline ?? false;
@@ -3187,6 +3632,10 @@ export class LegacyClubMainController {
     private roomBaseScore(room: ClubRoom): string {
         const value = Number(room.baseScore);
         return Number.isFinite(value) ? String(value) : '';
+    }
+
+    public prewarmDeskPresentation(): void {
+        void this.loadClubDeskPrefab().catch(() => undefined);
     }
 
     private loadClubDeskPrefab(): Promise<Prefab | null> {
@@ -3275,7 +3724,11 @@ export class LegacyClubMainController {
         for (const candidate of shapes) candidate.active = candidate === shape;
         for (const candidate of players) candidate.active = candidate.name === selection.playersName;
         const activeUsers = players.find((candidate) => candidate.name === selection.playersName)!;
-        this.applyClubDeskColor(activeUsers, selection.shapeName, Number(room.deskColor ?? 0));
+        const template = Number(room.roomId ?? room.roomID ?? 0) > 0
+            ? this.exactDeskTemplate(room, this.rooms.filter(item => Number(item.roomId ?? item.roomID ?? 0) <= 0))
+            : undefined;
+        this.applyClubDeskColor(activeUsers, selection.shapeName,
+            this.roomDeskColor(template) ?? this.roomDeskColor(room) ?? 0);
         return true;
     }
 
@@ -3354,6 +3807,39 @@ export class LegacyClubMainController {
     }
 
     private loadRoomRuleFields(room: ClubRoom): Promise<readonly HallRoomRuleField[] | null> {
+        return this.loadRoomRuleConfiguration(room).then(configuration => {
+            const fields = configuration?.ui?.fields;
+            return Array.isArray(fields) ? fields : null;
+        });
+    }
+
+    private async withXmlTemplateDimensions(room: ClubRoom): Promise<ClubRoom> {
+        if ((Number(room.playerNum) > 0 && Number(room.setCount) > 0)
+            || !Object.keys(room).some(key => key.startsWith('xmlGroup_'))) return room;
+        const configuration = await this.loadRoomRuleConfiguration(room);
+        const savedVersion = String(room.playVersion ?? '').trim();
+        const savedHash = String(room.roomRuleSourceHash ?? '').trim();
+        if (!configuration || (savedVersion && configuration.playVersion !== savedVersion)
+            || (savedHash && configuration.ui.roomRuleSourceHash !== savedHash)) return room;
+        const fields = configuration.ui.fields ?? [];
+        // Historical rows must use their saved selections, not whichever values
+        // the current release happens to set as defaults.
+        const hasSavedSelection = (runtimeType: number): boolean => fields.some(field => {
+            const selected = room[field.key];
+            const indices = Array.isArray(selected) ? selected : [selected];
+            return indices.some(index =>
+                Number.isInteger(index) && field.options?.[Number(index)]?.runtimeType === runtimeType);
+        });
+        if (!hasSavedSelection(10) || !hasSavedSelection(8)) return room;
+        const quote = xmlRoomCardQuote(configuration, room);
+        return quote ? {
+            ...room,
+            playerNum: Number(room.playerNum) > 0 ? room.playerNum : quote.players,
+            setCount: Number(room.setCount) > 0 ? room.setCount : quote.rounds,
+        } : room;
+    }
+
+    private loadRoomRuleConfiguration(room: ClubRoom): Promise<HallRoomConfiguration | null> {
         const gateway = this.hallRoomGateway as RoomRuleMetadataGateway;
         if (typeof gateway.catalog !== 'function' || typeof gateway.configuration !== 'function') {
             return Promise.resolve(null);
@@ -3385,10 +3871,7 @@ export class LegacyClubMainController {
             });
             this.roomRuleMetadata.set(cacheKey, request);
         }
-        return request.then(configuration => {
-            const fields = configuration?.ui?.fields;
-            return Array.isArray(fields) ? fields : null;
-        });
+        return request;
     }
 
     /** Render the authoritative detail packet into the original 2.2.2 room-detail prefab. */
@@ -3638,7 +4121,7 @@ export class LegacyClubMainController {
                 cfg.playerNum, cfg.playerCount, cfg.renshu, cfg.maxPlayers, summary.playerNum,
             ]) ?? 0,
             posList: Array.isArray(room.posList) ? room.posList : summary.posList,
-            deskColor: Number(room.deskColor ?? cfg.deskColor ?? summary.deskColor ?? 0),
+            deskColor: this.roomDeskColor(room) ?? this.roomDeskColor(summary),
         };
         const prefab = await this.loadClubDeskPrefab();
         if (generation !== this.roomDetailPreviewGeneration || !form.isShown()

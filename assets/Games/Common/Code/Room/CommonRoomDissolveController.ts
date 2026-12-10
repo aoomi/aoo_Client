@@ -38,7 +38,9 @@ export interface CommonRoomDissolvePort {
     readonly reconcile: () => void;
     readonly acceptVoteResult: (result: unknown, agree: boolean) => boolean;
     readonly message: (message: string) => void;
-    readonly terminal: (result: unknown) => void;
+    /** Return false only if the authority says there was no started match to settle. */
+    readonly presentTerminalSettlement?: (result: unknown) => boolean | Promise<boolean>;
+    readonly terminal: (result: unknown) => void | Promise<void>;
     readonly subscribe: (callbacks: CommonRoomDissolveCallbacks) => () => void;
 }
 
@@ -46,6 +48,9 @@ export class CommonRoomDissolveController {
     private root: CommonRoomFormHandle | null = null;
     private timer = 0;
     private disposed = false;
+    private terminalObserved = false;
+    private terminalPending = false;
+    private terminalHandled = false;
     private requestGeneration = 0;
     private inputRoot: Node | null = null;
     private lastVotePointerAt = 0;
@@ -76,7 +81,7 @@ export class CommonRoomDissolveController {
         this.unsubscribe = port.subscribe({
             onStartVote: () => { void this.openFromAuthority(); },
             onVote: () => {
-                if (this.disposed) return;
+                if (this.disposed || this.terminalObserved) return;
                 if (this.root?.node.isValid) this.render();
                 else void this.openFromAuthority();
             },
@@ -86,7 +91,7 @@ export class CommonRoomDissolveController {
     }
 
     public async open(): Promise<void> {
-        if (this.disposed) return;
+        if (this.disposed || this.terminalObserved) return;
         try {
             const state = this.port.read();
             if (!this.validRoomId(state.roomId)) {
@@ -94,7 +99,7 @@ export class CommonRoomDissolveController {
                 return;
             }
             await this.openFromAuthority();
-            if (this.disposed) return;
+            if (this.disposed || this.terminalObserved) return;
             const current = this.port.read();
             if (this.voteActive(current)) return;
             const result = await this.session.dispatch('dissolve.request', { roomID: current.roomId });
@@ -124,9 +129,9 @@ export class CommonRoomDissolveController {
     }
 
     private async openFromAuthority(): Promise<void> {
-        if (this.disposed) return;
+        if (this.disposed || this.terminalObserved) return;
         const form = await this.showForm();
-        if (!form || this.disposed) return;
+        if (!form || this.disposed || this.terminalObserved) return;
         this.ensureModalMask();
         form.node.active = true;
         this.render();
@@ -144,7 +149,14 @@ export class CommonRoomDissolveController {
 
     private async showForm(): Promise<CommonRoomFormHandle | null> {
         const form = await this.formHost.show(COMMON_ROOM_DISSOLVE_FORM);
-        if (!form?.node.isValid) return null;
+        if (!form?.node.isValid || this.disposed) return null;
+        // A prefab load started just before the final ballot can complete
+        // afterwards. Never let a stale ballot cover final settlement.
+        if (this.terminalObserved) {
+            form.node.active = false;
+            this.formHost.close(COMMON_ROOM_DISSOLVE_FORM);
+            return null;
+        }
         if (this.root !== form) {
             if (this.root) {
                 this.unbindVoteButton('Btn_Reject', this.onRefuse);
@@ -228,7 +240,7 @@ export class CommonRoomDissolveController {
     }
 
     private vote(agree: boolean): void {
-        if (this.disposed) return;
+        if (this.disposed || this.terminalObserved) return;
         const state = this.port.read();
         if (!this.voteActive(state)) {
             console.warn('[CommonRoomDissolveVote] blocked before authoritative ballot', {
@@ -244,7 +256,7 @@ export class CommonRoomDissolveController {
         void this.session.dispatch(command, { roomID: state.roomId })
             .then(result => {
                 if (this.disposed || generation !== this.requestGeneration) return;
-                if (agree && !this.port.acceptVoteResult(result, true)) this.port.reconcile();
+                if (!this.port.acceptVoteResult(result, agree)) this.port.reconcile();
             })
             .catch((error: unknown) => {
                 if (this.disposed || generation !== this.requestGeneration) return;
@@ -263,18 +275,32 @@ export class CommonRoomDissolveController {
     }
 
     private onRejected(rejectedSeat?: number): void {
-        if (this.disposed) return;
+        if (this.disposed || this.terminalObserved) return;
         const player = Number.isSafeInteger(rejectedSeat)
             ? this.port.read().players[String(Number(rejectedSeat))] : undefined;
         this.port.clear();
         this.close();
-        this.port.message(`${player?.name ?? '玩家'}拒绝解散房间`);
+        this.port.message(player?.name ? `${player.name}拒绝解散房间` : '解散未通过，游戏继续');
     }
 
     private onTerminal(result: unknown): void {
-        if (this.disposed) return;
-        this.close();
-        this.port.terminal(result);
+        if (this.disposed || this.terminalPending || this.terminalHandled) return;
+        this.terminalObserved = true;
+        this.terminalPending = true;
+        this.requestGeneration += 1;
+        this.hide();
+        // This closes the managed modal as well as its visual/input shield.
+        // Do not debounce an authority terminal as though it were a button tap.
+        if (this.formHost.closeAfterPointer) this.formHost.closeAfterPointer(COMMON_ROOM_DISSOLVE_FORM);
+        else this.formHost.close(COMMON_ROOM_DISSOLVE_FORM);
+        void Promise.resolve().then(async () => {
+            if (this.disposed) return;
+            const shown = await this.port.presentTerminalSettlement?.(result);
+            if (!this.disposed && shown !== true) await this.port.terminal(result);
+            this.terminalHandled = true;
+        }).catch((error: unknown) => {
+            if (!this.disposed) this.report(error);
+        }).finally(() => { this.terminalPending = false; });
     }
 
     private failRequest(error: unknown, fallback: string): void {

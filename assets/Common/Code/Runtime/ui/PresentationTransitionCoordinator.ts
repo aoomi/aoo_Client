@@ -20,6 +20,7 @@ export interface PresentationTransitionOptions {
     /** Only the boot route may hand initial presentation ownership to the rendered target. */
     readonly releaseInitialPresentation?: boolean;
     readonly timeoutMs?: number;
+    readonly retryAfterTimeout?: () => void;
 }
 
 export interface PresentationReadiness {
@@ -31,7 +32,7 @@ export interface InitialPresentationBoundary {
     /** Returns true only when this boundary owns a visible presentation surface. */
     update(message: string, progress: number, failed: boolean): boolean;
     isVisible(): boolean;
-    release(): void;
+    release(immediatelyAfterPaint?: boolean): void;
 }
 
 type TransitionDom = {
@@ -49,6 +50,7 @@ type TransitionRecord = {
     message: string;
     visible: boolean;
     failed: boolean;
+    retry?: () => void;
     showTimer?: ReturnType<typeof globalThis.setTimeout>;
     timeoutTimer?: ReturnType<typeof globalThis.setTimeout>;
 };
@@ -81,10 +83,23 @@ export class PresentationTransition {
         return this.active && this.owner.isCurrent(this.id);
     }
 
+    /** Keep this recovery behind the existing Startup surface or its own progress cover. */
+    public ensureVisible(): void {
+        if (this.active) this.owner.ensureVisible(this.id);
+    }
+
     public async commitAfterPresentation(readiness: PresentationReadiness = {}): Promise<void> {
         if (!this.active) return;
         await this.owner.commitAfterPresentation(this.id, readiness);
         this.active = false;
+    }
+
+    /** One frame fence for an authenticated recovery whose real target has already mounted. */
+    public async commitRecoveryAfterFirstPaint(readiness: PresentationReadiness, generationIsCurrent: () => boolean): Promise<boolean> {
+        if (!this.active) return false;
+        const presented = await this.owner.commitRecoveryAfterFirstPaint(this.id, readiness, generationIsCurrent);
+        if (presented) this.active = false;
+        return presented;
     }
 
     /** Wait until the source frame is actually retained before callers tear it down. */
@@ -189,6 +204,18 @@ export class PresentationTransitionCoordinator {
         return this.records.has(id);
     }
 
+    public ensureVisible(id: number): void {
+        const record = this.records.get(id);
+        // Do not replace the pre-engine HTML Loading while it is really visible.
+        if (!record || record.visible || record.failed || this.initialPresentation?.isVisible()) return;
+        if (record.showTimer !== undefined) {
+            globalThis.clearTimeout(record.showTimer);
+            record.showTimer = undefined;
+        }
+        record.options = { ...record.options, showDuringProgress: true };
+        this.show(record);
+    }
+
     public async waitForRetainedFrame(id: number): Promise<void> {
         const record = this.records.get(id);
         if (!record?.options.retainCurrentFrame) return;
@@ -233,6 +260,36 @@ export class PresentationTransitionCoordinator {
         this.finish(id, 'commit');
     }
 
+    public async commitRecoveryAfterFirstPaint(id: number, readiness: PresentationReadiness,
+        generationIsCurrent: () => boolean,
+    ): Promise<boolean> {
+        const record = this.records.get(id);
+        const ownsTarget = (): boolean => Boolean(record && !record.failed
+            && this.records.get(id) === record && generationIsCurrent());
+        if (!ownsTarget()) return false;
+        // Business readiness was awaited by the route. The canvas guard keeps
+        // a superseded scene from ever releasing another route's cover.
+        if (readiness.ready && !readiness.ready()) {
+            throw new Error(`恢复目标首帧未就绪：${readiness.describe?.() ?? 'invalid target'}`);
+        }
+        try {
+            await this.afterEngineDraw(id);
+            if (!ownsTarget()) return false;
+            await this.afterBrowserPaint(id);
+            if (!ownsTarget()) return false;
+            if (readiness.ready && !readiness.ready()) {
+                throw new Error(`恢复目标已改变：${readiness.describe?.() ?? 'invalid target'}`);
+            }
+        } catch (error: unknown) {
+            if (!ownsTarget()) return false;
+            throw error;
+        }
+        // Do not wait for the decorative progress bar to animate to 100%.
+        console.info('[AooTransition]', 'AUTH_RECOVERY_FIRST_PAINT_COMMIT');
+        this.finish(id, 'commit', true);
+        return true;
+    }
+
     public fail(id: number, error: unknown, retry?: () => void): void {
         const record = this.records.get(id);
         if (!record) return;
@@ -244,7 +301,7 @@ export class PresentationTransitionCoordinator {
         // compositor frame, which is the black flash seen on room recovery.
         record.visible = true;
         record.message = error instanceof Error ? error.message : String(error);
-        this.retry = () => {
+        record.retry = () => {
             this.cancel(id);
             retry?.();
         };
@@ -271,7 +328,7 @@ export class PresentationTransitionCoordinator {
         this.log('visible', record);
     }
 
-    private finish(id: number, outcome: 'commit' | 'cancel'): void {
+    private finish(id: number, outcome: 'commit' | 'cancel', releaseRecoveryFrame = false): void {
         const record = this.records.get(id);
         if (!record) return;
         this.clearTimers(record);
@@ -282,7 +339,7 @@ export class PresentationTransitionCoordinator {
         // the source-scene snapshot alive after that cover is removed: on cached
         // account recovery this otherwise exposes LoginScene for one frame before
         // the already-presented room canvas.
-        if (outcome === 'commit' && record.visible && record.options.showDuringProgress !== false) {
+        if (outcome === 'commit' && (releaseRecoveryFrame || (record.visible && record.options.showDuringProgress !== false))) {
             this.releaseCurrentFrame();
         }
         // The startup cover belongs to the authenticated route, not to deferred
@@ -290,7 +347,7 @@ export class PresentationTransitionCoordinator {
         // immediately even when silent preload records are still running.
         if (outcome === 'commit' && record.options.releaseInitialPresentation) {
             this.initialPresentationActive = false;
-            this.initialPresentation?.release();
+            this.initialPresentation?.release(releaseRecoveryFrame);
         }
         if (this.records.size > 0) {
             // Reference counting may leave a silent room handoff alive after a
@@ -298,7 +355,7 @@ export class PresentationTransitionCoordinator {
             // retain the captured frame, but it must never inherit the finished
             // record's DOM cover; otherwise room entry remains blocked behind the
             // last navigation progress screen until the unrelated record ends.
-            if ([...this.records.values()].some(item => item.visible)) {
+            if (Array.from(this.records.values()).some(item => item.visible)) {
                 this.renderCurrent();
             } else {
                 this.hideDomCover();
@@ -320,6 +377,7 @@ export class PresentationTransitionCoordinator {
     }
 
     private hideDomCover(): void {
+        this.retry = null;
         const dom = this.dom?.root.isConnected ? this.dom : null;
         if (!dom) return;
         dom.root.classList.remove('is-visible');
@@ -548,9 +606,10 @@ export class PresentationTransitionCoordinator {
     private renderCurrent(): void {
         const dom = this.ensureDom();
         if (!dom) return;
-        const records = [...this.records.values()].filter(record => record.visible);
+        const records = Array.from(this.records.values()).filter(record => record.visible);
         if (records.length === 0) return;
         const current = records[records.length - 1];
+        this.retry = current.retry ?? null;
         this.render(dom, current.message, current.progress, current.progressKind, current.failed);
     }
 
@@ -654,7 +713,7 @@ export class PresentationTransitionCoordinator {
             return;
         }
         record.timeoutTimer = globalThis.setTimeout(() => {
-            this.fail(record.id, new Error(`${record.message}超时，请重试`));
+            this.fail(record.id, new Error(`${record.message}超时，请重试`), record.options.retryAfterTimeout);
         }, timeoutMs);
     }
 

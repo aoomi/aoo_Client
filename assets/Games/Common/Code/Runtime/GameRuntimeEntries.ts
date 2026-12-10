@@ -6,6 +6,7 @@ import { createNnGameRuntimeEntry } from '../../../Poker/NN/Common/Code/NnRuntim
 import { createChengdu1001RuntimeEntry } from '../../../Mahjong/Chengdu1001/Code/Chengdu1001RuntimeEntry';
 import { createMahjongCatalogRuntimeEntry } from '../../../Mahjong/Common/Code/MahjongCatalogRuntimeEntry';
 import { createZjhGameRuntimeEntry } from '../../../Poker/ZJH/Common/Code/ZjhGameRuntimeEntry';
+import { Cx_PLAY_VERSION } from '../../../Poker/CX/Code/CxRules';
 import {
     canonicalGameCode,
     canonicalGameFamily,
@@ -37,7 +38,9 @@ import { CommonRoomDissolveController } from '../Room/CommonRoomDissolveControll
 import { commonRoomSettingsCategory, createCommonRoomSettingsAction,
     type CommonRoomSettingsCategory } from '../Room/CommonRoomSettingsRoute';
 import { CommonRoomSettingsButtonBinder } from '../Room/CommonRoomSettingsButtonBinder';
-import { mountCommonRoomShell } from '../Room/CommonRoomShellMount';
+import {
+    createCommonRoomPresentationHost, mountCommonRoomShell, preloadCommonRoomShell, resolveCommonRoomHost,
+} from '../Room/CommonRoomShellMount';
 import { COMMON_ASSET_BUNDLE, COMMON_HEAD_ASSET } from '../../../../Common/Code/Runtime/ui/CommonPrefabRegistry';
 import {
     RoomOrchestrator,
@@ -58,6 +61,8 @@ export interface ProductionGameRuntimeEntriesOptions {
     /** New gameplay registers only its runtime entry; the CommonRoom lifecycle is composed here. */
     readonly additionalEntries?: readonly GameRuntimeEntry[];
     readonly lobbyNode: Node;
+    /** The lobby form stack retains its entry surfaces and keeps dialogs above this room. */
+    readonly stageRoomPresentation?: (host: Node) => RoomPresentationLease;
     readonly playerId: number;
     /** Account identity bound to the Gateway ticket; consumed by authoritative runtimes whose seats use account IDs. */
     readonly accountId: number;
@@ -68,9 +73,42 @@ export interface ProductionGameRuntimeEntriesOptions {
     }>;
     /** Commits the authoritative Hall leave before local room teardown/navigation. */
     readonly requestRoomExit: (roomId: number) => Promise<void>;
+    /** An authoritative terminal has already removed access; navigate without repeating voluntary leave. */
+    readonly returnFromDissolvedRoom: (roomId: number) => Promise<void>;
     readonly onCD299ExitRequested?: (roomId: number) => Promise<void>;
     /** Optional dependency bundle for boot-time room recovery before the lobby owner exists. */
     readonly commonRoomRuntimeDependencies?: CommonRoomRuntimeDependencies;
+}
+
+type RoomPresentationLease = Readonly<{ present: () => void; release: () => void }>;
+
+let commonHeadPrefab: Prefab | null = null;
+let commonHeadPrefabLoad: Promise<Prefab> | null = null;
+
+function loadCommonRoomHeadPrefab(): Promise<Prefab> {
+    if (commonHeadPrefab?.isValid) return Promise.resolve(commonHeadPrefab);
+    if (commonHeadPrefabLoad) return commonHeadPrefabLoad;
+    const pending = new Promise<Prefab>((resolve, reject) => {
+        const load = (bundle: ReturnType<typeof assetManager.getBundle>): void => {
+            if (!bundle) return reject(new Error('COMMON_ROOM_COMMON_BUNDLE_MISSING'));
+            bundle.load(COMMON_HEAD_ASSET, Prefab, (error, prefab) => error || !prefab
+                ? reject(error ?? new Error('COMMON_ROOM_HEAD_PREFAB_MISSING')) : resolve(prefab));
+        };
+        const bundle = assetManager.getBundle(COMMON_ASSET_BUNDLE);
+        if (bundle) load(bundle);
+        else assetManager.loadBundle(COMMON_ASSET_BUNDLE, (error, loaded) => error ? reject(error) : load(loaded));
+    }).then(prefab => {
+        commonHeadPrefab = prefab;
+        return prefab;
+    }).finally(() => {
+        if (commonHeadPrefabLoad === pending) commonHeadPrefabLoad = null;
+    });
+    commonHeadPrefabLoad = pending;
+    return pending;
+}
+
+async function preloadChengduCommonRoomAssets(): Promise<void> {
+    await Promise.all([preloadCommonRoomShell(), loadCommonRoomHeadPrefab()]);
 }
 
 type LazyCxGameRuntimeEntryOptions = Readonly<{
@@ -114,7 +152,7 @@ function createLazyCxGameRuntimeEntry(
         id: 'cx',
         canonicalGameCodes: ['chengdu2999'],
         families: ['poker-cx'],
-        supportsPlayVersion: playVersion => playVersion === 'cx-v1.0.0',
+        supportsPlayVersion: playVersion => playVersion === Cx_PLAY_VERSION,
         preload: handoff => run(entry => entry.preload?.(handoff)),
         enter: handoff => run(entry => entry.enter(handoff)),
         enterReplay: handoff => run(entry => entry.enterReplay?.(handoff)),
@@ -140,6 +178,15 @@ export function createProductionGameRuntimeEntryRegistry(
     // their Canvas below a scene-management node.
     const roomHost = options.lobbyNode;
     const presentation = new GameRuntimePresentationLifecycle(options.lobbyNode);
+    const chengduPresentation = new DedicatedRoomPresentation(options.lobbyNode, options.stageRoomPresentation);
+    const chengdu = createChengdu1001RuntimeEntry({
+        parent: roomHost,
+        host: () => chengduPresentation.requireHost(),
+        accountId: options.accountId,
+        requestRoomExit: options.requestRoomExit,
+        returnFromDissolvedRoom: options.returnFromDissolvedRoom,
+        refreshRoomConnection: options.refreshRoomConnection,
+    });
     return createGameRuntimeEntryRegistry([
         options.pdk,
         createLazyCxGameRuntimeEntry({
@@ -154,11 +201,7 @@ export function createProductionGameRuntimeEntryRegistry(
             host: () => roomHost,
             requestRoomExit: options.requestRoomExit,
         }),
-        createChengdu1001RuntimeEntry({
-            parent: roomHost,
-            accountId: options.accountId,
-            requestRoomExit: options.requestRoomExit,
-        }),
+        chengdu,
         // Every catalog-routed Mahjong profile without a dedicated table view
         // still enters through the same CommonRoom lifecycle. Its gameplay
         // adapter is selected by the authoritative code; CommonRoom owns the
@@ -174,7 +217,53 @@ export function createProductionGameRuntimeEntryRegistry(
         }),
         ...(options.additionalEntries ?? []),
     ].map(entry => withPresentationLifecycle(entry, presentation, roomHost, options.lobbyNode,
-        options.requestRoomExit, options.refreshRoomConnection, options.commonRoomRuntimeDependencies)));
+        options.requestRoomExit, options.refreshRoomConnection, options.commonRoomRuntimeDependencies,
+        entry === chengdu ? chengduPresentation : undefined)));
+}
+
+class DedicatedRoomPresentation {
+    private host: Node | null = null;
+    private lease?: RoomPresentationLease;
+
+    public constructor(private readonly source: Node,
+        private readonly stage?: ProductionGameRuntimeEntriesOptions['stageRoomPresentation']) {}
+
+    public prepare(): Node {
+        if (this.host) return this.requireHost();
+        const host = createCommonRoomPresentationHost(this.source);
+        this.host = host;
+        try {
+            this.lease = this.stage?.(host);
+            return host;
+        } catch (error) {
+            this.destroy();
+            throw error;
+        }
+    }
+
+    public requireHost(): Node {
+        const host = this.host;
+        if (!host || resolveCommonRoomHost(host) !== host) throw new Error('COMMON_ROOM_PARENT_INVALID');
+        return host;
+    }
+
+    public present(): void {
+        this.requireHost();
+        this.lease?.present();
+    }
+
+    public destroy(): void {
+        const host = this.host;
+        const lease = this.lease;
+        this.host = null;
+        this.lease = undefined;
+        if (host?.isValid) {
+            host.active = false;
+            host.removeFromParent();
+            host.destroy();
+        }
+        lease?.release();
+    }
 }
 
 type ChildPresentationState = { readonly node: Node; readonly active: boolean };
@@ -241,10 +330,13 @@ class GameRuntimePresentationLifecycle {
 
 /** Enter success is the only boundary allowed to hide the source presentation. */
 function withPresentationLifecycle(entry: GameRuntimeEntry,
-    presentation: GameRuntimePresentationLifecycle, roomHost: Node, defaultPortsHost: Node,
+    presentation: GameRuntimePresentationLifecycle, sourceHost: Node, defaultPortsHost: Node,
     requestRoomExit: (roomId: number) => Promise<void>,
     refreshRoomConnection: ProductionGameRuntimeEntriesOptions['refreshRoomConnection'],
-    commonRoomRuntimeDependencies?: CommonRoomRuntimeDependencies): GameRuntimeEntry {
+    commonRoomRuntimeDependencies?: CommonRoomRuntimeDependencies,
+    dedicatedPresentation?: DedicatedRoomPresentation): GameRuntimeEntry {
+    const entryOwnsParallelPreparation = entry.id === 'chengdu1001' && Boolean(dedicatedPresentation);
+    let roomHost = sourceHost;
     let entered = false;
     let entryReady = false;
     let commonRoom: CommonRoomRuntimeLifecycle | null = null;
@@ -366,11 +458,20 @@ function withPresentationLifecycle(entry: GameRuntimeEntry,
         id: entry.id,
         canonicalGameCodes: entry.canonicalGameCodes,
         families: entry.families,
-        preload: entry.preload ? handoff => entry.preload!(handoff) : undefined,
+        supportsPlayVersion: entry.supportsPlayVersion?.bind(entry),
+        preload: entry.preload ? async handoff => {
+            if (entryOwnsParallelPreparation) {
+                await Promise.all([entry.preload!(handoff), preloadChengduCommonRoomAssets()]);
+            } else {
+                await entry.preload!(handoff);
+            }
+        } : undefined,
         enter: async handoff => {
             presentation.preparing();
             try {
+                roomHost = dedicatedPresentation?.prepare() ?? sourceHost;
                 installRoomReconnect(handoff);
+                if (entryOwnsParallelPreparation) void preloadChengduCommonRoomAssets().catch(() => undefined);
                 const roomId = commonRoomId(handoff);
                 const capabilityContract = roomCapabilityContract(handoff);
                 const commonCapabilities = commonRoomCapabilityContract();
@@ -381,7 +482,9 @@ function withPresentationLifecycle(entry: GameRuntimeEntry,
                 const gameplay: RoomOrchestratorChild = {
                     enter: () => entry.enter(handoff),
                     prepare: async context => {
-                        await entry.preload?.(handoff);
+                        // Chengdu joins its resource and authenticated socket/state
+                        // work itself; do not hold the socket behind a duplicate preload.
+                        if (!entryOwnsParallelPreparation) await entry.preload?.(handoff);
                         if (context.signal.aborted) throw new Error('ROOM_ORCHESTRATOR_ABORTED');
                     },
                     commit: () => entry.enter(handoff),
@@ -402,6 +505,7 @@ function withPresentationLifecycle(entry: GameRuntimeEntry,
                 await orchestrator.enter(common, gameplay);
                 entryReady = true;
                 if (!entered) {
+                    dedicatedPresentation?.present();
                     entered = true;
                     presentation.entered(entry.id);
                 }
@@ -411,6 +515,7 @@ function withPresentationLifecycle(entry: GameRuntimeEntry,
                 orchestrator?.destroy();
                 orchestrator = null;
                 unbindCommonRoom();
+                dedicatedPresentation?.destroy();
                 presentation.failed();
                 throw error;
             }
@@ -418,6 +523,7 @@ function withPresentationLifecycle(entry: GameRuntimeEntry,
         enterReplay: entry.enterReplay ? async handoff => {
             presentation.preparing();
             try {
+                roomHost = dedicatedPresentation?.prepare() ?? sourceHost;
                 clearRoomReconnect();
                 const roomId = commonRoomId(handoff);
                 const capabilityContract = roomCapabilityContract(handoff);
@@ -447,6 +553,7 @@ function withPresentationLifecycle(entry: GameRuntimeEntry,
                 };
                 await orchestrator.enter(common, gameplay);
                 if (!entered) {
+                    dedicatedPresentation?.present();
                     entered = true;
                     presentation.entered(entry.id);
                 }
@@ -454,6 +561,7 @@ function withPresentationLifecycle(entry: GameRuntimeEntry,
                 orchestrator?.destroy();
                 orchestrator = null;
                 unbindCommonRoom();
+                dedicatedPresentation?.destroy();
                 presentation.failed();
                 throw error;
             }
@@ -474,6 +582,7 @@ function withPresentationLifecycle(entry: GameRuntimeEntry,
             }
             if (entered) presentation.exited(entry.id);
             entered = false;
+            dedicatedPresentation?.destroy();
         },
     };
 }
@@ -612,13 +721,13 @@ export class CommonRoomRuntimeLifecycle {
         private readonly ports: ResolvedCommonRoomFeaturePorts, private readonly session: CommonRoomSession,
         private readonly destroyDefaults: () => void, private readonly ownsRoot = true,
         hasSettlementHistory = true, hasSocialRenderer = true,
-        formHost: CommonRoomFormHost | null = null, private readonly roomId?: number) {
+        private readonly formHost: CommonRoomFormHost | null = null, private readonly roomId?: number) {
         this.report = ports.report ?? (() => undefined);
         this.social = new CommonRoomSocialController({
             send: (command, payload) => this.session.dispatch(command, payload),
             subscribe: (event, listener) => this.session.subscribe(inbound => {
                 if (inbound.kind === 'social' && inbound.event === event) {
-                    listener({ kind: inbound.event, payload: inbound.payload });
+                    listener(inbound.payload);
                 }
             }),
         }, ports.socialRenderer);
@@ -633,7 +742,7 @@ export class CommonRoomRuntimeLifecycle {
             root, action: ports.menuActions.settings,
             closeWindows: () => this.capability.closeWindows(), report: this.report,
         });
-        const chat = new CommonRoomChatController(this.social, ports.chatWindow);
+        const chat = new CommonRoomChatController(this.social, ports.chatWindow, ports.chatPresentation);
         const voice = new CommonRoomVoiceController(this.social, ports.voiceCapture, ports.voiceWindow);
         this.history = new RoomSettlementHistory(ports.settlementHistoryRenderer);
         this.capability = new CommonRoomCapabilityController(
@@ -758,19 +867,20 @@ export class CommonRoomRuntimeLifecycle {
             }, 3000));
         } else if (event.kind === 'room.quick_text') {
             const quickId = Number(payload.quickId ?? 0);
+            const preset = this.ports.chatPresentation?.presets.find(item => item.id === quickId);
             if (Number.isSafeInteger(quickId) && quickId >= 101 && quickId <= 120) {
                 void head.showEmoji(quickId - 100).catch(this.report);
             } else {
-                const content = String(payload.content || COMMON_ROOM_QUICK_TEXTS[quickId] || '').trim();
+                const content = String(payload.content || preset?.text || COMMON_ROOM_QUICK_TEXTS[quickId] || '').trim();
                 if (!content) return;
                 head.showQuickText(content);
-                if (quickId > 0) void playQuickText?.(quickId).catch(this.report);
+                if (quickId > 0) void (preset ? this.ports.playRoomPreset : playQuickText)?.(quickId).catch(this.report);
             }
             this.socialTimers.set(slot, globalThis.setTimeout(() => {
                 if (this.socialRevisions.get(slot) !== revision || !head.isValid) return;
                 head.hideTransientEffects();
                 this.socialTimers.delete(slot);
-            }, 3000));
+            }, preset?.durationMs ?? 3000));
         } else if (event.kind === 'room.voice') {
             const assetId = Number(payload.assetId);
             if (!Number.isSafeInteger(assetId) || assetId <= 0) return;
@@ -783,7 +893,9 @@ export class CommonRoomRuntimeLifecycle {
                 head.hideVoice();
                 this.socialTimers.delete(slot);
             }, timeout));
-            void playVoice(assetId).catch(this.report).finally(() => {
+            const voicePlayback = this.ports.playRoomVoice
+                ? Promise.resolve().then(() => this.ports.playRoomVoice?.(payload)) : playVoice(assetId);
+            void voicePlayback.catch(this.report).finally(() => {
                 if (this.socialRevisions.get(slot) === revision && head.isValid) head.hideVoice();
             });
         }
@@ -808,6 +920,14 @@ export class CommonRoomRuntimeLifecycle {
             const now = Date.now();
             if (now - lastDispatchAt < 160) return;
             lastDispatchAt = now;
+            const status = this.ports.exit.status?.() ?? 'unknown';
+            if (status !== 'waiting' && status !== 'finished' && status !== 'spectator') {
+                const message = status === 'active' ? '牌局进行中，不能退出房间' : '正在同步房间状态，暂时不能退出';
+                if (this.formHost) {
+                    void Promise.resolve(this.formHost.show('UIMessage_Drift', null, null, message)).catch(this.report);
+                } else this.report(new Error(message));
+                return;
+            }
             this.exitPending = true;
             button.interactable = false;
             const operation = Promise.resolve().then(() => this.ports.exit.request());
@@ -1088,10 +1208,14 @@ export class CommonRoomRuntimeLifecycle {
                     host.addChild(head);
                 }
                 this.createdHeads.set(slot, head);
+                const owner = head.getComponent(CommonHeadController);
+                if (owner) this.ports.configureHead?.(owner);
             }
             const controller = head.getComponent(CommonHeadController);
             if (!controller) throw new Error('COMMON_ROOM_HEAD_CONTROLLER_MISSING');
             controller.renderPublicSeat(bySlot.get(slot) ?? { seatId: -1, occupied: false });
+            const chat = this.ports.seatChatLayout?.(slot);
+            if (chat) controller.setTableChatAnchors(chat.textX, chat.textY, chat.emojiX, chat.emojiY);
             this.bindMagicHead(head, slot);
         }
     }
@@ -1187,16 +1311,7 @@ export class CommonRoomRuntimeLifecycle {
     }
 
     private loadCommonHead(): Promise<Prefab> {
-        return new Promise((resolve, reject) => {
-            const load = (bundle: ReturnType<typeof assetManager.getBundle>): void => {
-                if (!bundle) return reject(new Error('COMMON_ROOM_COMMON_BUNDLE_MISSING'));
-                bundle.load(COMMON_HEAD_ASSET, Prefab, (error, prefab) => error || !prefab
-                    ? reject(error ?? new Error('COMMON_ROOM_HEAD_PREFAB_MISSING')) : resolve(prefab));
-            };
-        const bundle = assetManager.getBundle(COMMON_ASSET_BUNDLE);
-        if (bundle) load(bundle);
-        else assetManager.loadBundle(COMMON_ASSET_BUNDLE, (error, loaded) => error ? reject(error) : load(loaded));
-        });
+        return loadCommonRoomHeadPrefab();
     }
 
     private setLayerRecursively(node: Node, layer: number): void {

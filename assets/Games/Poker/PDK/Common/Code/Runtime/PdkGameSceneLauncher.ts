@@ -24,6 +24,7 @@ import type { HallRoomConnectionTicket, HallRoomPreparation } from '../../../../
 import { presentationTransition, type PresentationTransition } from '../../../../../../Common/Code/Runtime/ui/PresentationTransitionCoordinator';
 import { getOrLoadBundle } from '../../../../../../Common/Code/Runtime/navigation/BundleLoader';
 import { hostRouteStore } from '../../../../../../Common/Code/Runtime/navigation/HostRouteStore';
+import { resolveRoomReturnRoute } from '../../../../../../Common/Code/Runtime/navigation/Route';
 import { PDK_ROOM_FORM } from './Room/PdkRoomNodePaths';
 
 const RESOURCE_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
@@ -37,6 +38,8 @@ const PDK_ROOM_PREFAB = 'Prefab/PDK_CommonRoom';
 export interface StartupSceneMask {
     readonly node: Node;
     readonly report?: (message: string, progress: number) => void;
+    /** Only SceneRouter's authenticated restore owns the final paint. */
+    readonly recoveryPresentation?: PresentationTransition;
 }
 
 export interface RoomReturnTarget {
@@ -146,7 +149,8 @@ export class PdkGameSceneLauncher {
         if (!RESOURCE_NAME.test(bundleName) || !RESOURCE_NAME.test(sceneName)) {
             throw new Error('玩法资源发布信息无效，请重试');
         }
-        const transition = presentationTransition.begin({
+        const outerRecovery = startupMask?.recoveryPresentation;
+        const transition = outerRecovery ?? presentationTransition.begin({
             name: `game:${sceneName}`, message: '正在准备房间资源...', progress: 0.05,
             progressKind: 'STAGE', showAfterMs: 0, showDuringProgress: false,
             retainCurrentFrame: true, timeoutMs: 30_000,
@@ -176,11 +180,7 @@ export class PdkGameSceneLauncher {
             }
             transition.update('正在建立房间连接...', 0.9, 'STAGE');
             await this.stage('mount-room-runtime', this.mount(ticket, sceneName));
-            const fromClub = ticket.entryOrigin === 'CLUB' || ticket.entryOrigin === 'UNION' || Boolean(ticket.fromClub);
-            const clubId = Number(ticket.returnContext?.clubId ?? ticket.clubId ?? 0);
-            const returnTo = fromClub && Number.isSafeInteger(clubId) && clubId > 0
-                ? { name: 'club' as const, clubId }
-                : { name: 'lobby' as const };
+            const returnTo = resolveRoomReturnRoute(ticket);
             const roomId = Number(ticket.roomId ?? ticket.roomID);
             if (Number.isSafeInteger(roomId) && roomId > 0) {
                 hostRouteStore.save(String(this.account.accountId), {
@@ -192,9 +192,9 @@ export class PdkGameSceneLauncher {
             // form have mounted and their initial presentation barrier has run.
             // Rechecking generic scene layers here created a second, divergent
             // readiness owner that could time out over an already usable room.
-            await transition.commitAfterPresentation();
+            if (!outerRecovery) await transition.commitAfterPresentation();
         } catch (error: unknown) {
-            transition.fail(error, () => { void this.launch(ticket, startupMask); });
+            if (!outerRecovery) transition.fail(error, () => { void this.launch(ticket, startupMask); });
             throw error;
         }
     }
@@ -271,7 +271,7 @@ export class PdkGameSceneLauncher {
 
     private async returnToLobby(target?: RoomReturnTarget): Promise<void> {
         if (this.disposed) return;
-        const transition = target?.presentationTransition ?? presentationTransition.begin({
+        const transition = target?.presentationTransition?.isCurrent() ? target.presentationTransition : presentationTransition.begin({
             name: 'game-return-lobby', message: '正在返回大厅...', progress: 0,
             progressKind: 'STAGE', showAfterMs: 0, showDuringProgress: false,
             retainCurrentFrame: true, timeoutMs: LOAD_TIMEOUT_MS,
@@ -281,10 +281,15 @@ export class PdkGameSceneLauncher {
             // cleanup can proceed immediately without the legacy one-second draw wait.
             this.cleanup();
             this.onRoomClosed();
-            await this.withTimeout(this.navigateToLobby ? this.navigateToLobby(target) : this.loadMainScene(), '返回大厅超时');
-            await transition.commitAfterPresentation({
-                ready: () => Boolean(director.getScene()?.isValid),
-            });
+            if (this.navigateToLobby) {
+                // SceneRouter has the already-retained source and alone commits the destination.
+                await this.withTimeout(this.navigateToLobby({ ...target, presentationTransition: transition }), '返回大厅超时');
+            } else {
+                await this.withTimeout(this.loadMainScene(), '返回大厅超时');
+                await transition.commitAfterPresentation({
+                    ready: () => Boolean(director.getScene()?.isValid),
+                });
+            }
         } catch (error: unknown) {
             transition.fail(error, () => { void this.returnToLobby(target); });
             throw error;

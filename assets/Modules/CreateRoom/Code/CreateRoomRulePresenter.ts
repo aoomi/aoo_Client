@@ -8,12 +8,21 @@ type RuleOption = HallRoomRuleOption | string | number | boolean;
 interface OptionPlacement { readonly x: number; readonly y: number; readonly width: number; readonly visualRows: number; }
 
 const SELECTED_OPTION_TEXT_COLOR = Object.freeze({ r: 0xd0, g: 0x6e, b: 0x16 });
+const MAHJONG_AXES = ['人数', '房数', '张数'] as const;
+type MahjongAxis = 0 | 1 | 2;
+type MahjongTableChoice = { readonly counts: readonly [number, number, number]; readonly option: HallRoomRuleOption };
+type RuleRowOption = { readonly selected: boolean; readonly choose: () => void };
+const MAHJONG_AXIS_INDEXES: readonly MahjongAxis[] = [0, 1, 2];
+const MAHJONG_SELECTED_OPTION_TEXT_COLOR = new Color(0x3f, 0x83, 0x32);
+const DISABLED_OPTION_TEXT_COLOR = new Color(0x77, 0x7f, 0x8f);
 
 /** 唯一规则渲染器：几何参数全部继承用户维护的 TemplateRoot，代码不写回 Prefab。 */
 export class CreateRoomRulePresenter {
     private readonly content: Node;
     private readonly templateRoot: Node;
     private fields: readonly HallRoomRuleField[] = [];
+    private externallyPresentedKey: string | null = null;
+    private mahjong = false;
     private readonly values = new Map<string, unknown>();
     private readonly runtimeRows: Node[] = [];
     public onChange: ((values: Record<string, unknown>) => void) | null = null;
@@ -40,7 +49,12 @@ export class CreateRoomRulePresenter {
         UnifiedScroll.ensure(scrollNode);
     }
 
-    public setSchema(fields: readonly HallRoomRuleField[], remembered: Record<string, unknown> | null = null): void {
+    public setSchema(fields: readonly HallRoomRuleField[], remembered: Record<string, unknown> | null = null,
+        mahjong = false, externallyPresentedKey: string | null = null): void {
+        this.mahjong = mahjong;
+        // A fixed rule shown in the authored footer still participates in the
+        // same validation, reset and transmitted XML selections as other rules.
+        this.externallyPresentedKey = externallyPresentedKey;
         this.fields = fields.filter(field => field.visible !== false)
             .sort((left, right) => Number(left.order ?? 0) - Number(right.order ?? 0));
         this.initializeValues(remembered); this.render();
@@ -66,32 +80,111 @@ export class CreateRoomRulePresenter {
         }
         return { ok: true, message: '' };
     }
-    public clear(): void { for (const row of this.runtimeRows.splice(0)) if (row.isValid) row.destroy(); this.fields = []; this.values.clear(); }
+    public clear(): void {
+        for (const row of this.runtimeRows.splice(0)) if (row.isValid) row.destroy();
+        this.fields = []; this.externallyPresentedKey = null; this.values.clear();
+    }
     public destroy(): void { this.clear(); }
 
     private render(): void {
         for (const row of this.runtimeRows.splice(0)) if (row.isValid) row.destroy();
         for (const field of this.fields) {
-            const row = instantiate(this.templateRoot); row.name = `Rule_${field.key}`; row.active = true;
-            const category = row.getChildByName('Label');
-            const radio = row.getChildByName('RadioOption'); const checkbox = row.getChildByName('CheckboxOption');
-            const label = category?.getComponent(Label);
-            if (!category || !label || !radio || !checkbox) throw new Error(`规则模板节点契约无效: ${field.key}`);
-            const categoryNode = category;
-            label.string = this.ruleTitleLabel(field); radio.active = false; checkbox.active = false;
-            const control = this.control(field);
-            const prototype = control === 'checkbox' ? checkbox : radio;
-            const options: readonly RuleOption[] = control === 'number'
-                ? ['-', String(this.values.get(field.key) ?? ''), '+'] : field.options ?? [];
-            const draftPlacements = this.layoutOptions(row, categoryNode, prototype, options);
-            this.resizeRuntimeRow(row, draftPlacements[0]?.visualRows ?? 1);
-            const placements = this.layoutOptions(row, categoryNode, prototype, options);
-            if (control === 'number') this.appendNumberControl(row, prototype, field, placements);
-            else options.forEach((option, index) => this.appendOption(row, prototype, field, option, placements[index]));
-            this.content.addChild(row); this.runtimeRows.push(row);
+            if (field.key === this.externallyPresentedKey) continue;
+            const tables = this.mahjong ? this.mahjongTableChoices(field) : null;
+            if (tables) this.renderMahjongTable(field, tables);
+            else {
+                const axis = this.mahjong ? this.nativeMahjongAxis(field) : undefined;
+                const options = axis === undefined ? field.options : field.options?.map(option => ({
+                    ...option, label: this.mahjongOptionLabel(axis, Number(option.value)),
+                }));
+                this.renderRow(axis === undefined ? field : { ...field, label: MAHJONG_AXES[axis], options }, axis !== undefined);
+            }
         }
         this.content.getComponent(Layout)?.updateLayout(true);
         this.onChange?.(this.snapshot());
+    }
+    private renderRow(field: HallRoomRuleField, mahjongAxis = false,
+        interaction?: (option: RuleOption) => RuleRowOption): void {
+        const row = instantiate(this.templateRoot); row.name = `Rule_${field.key}`; row.active = true;
+        const category = row.getChildByName('Label');
+        const radio = row.getChildByName('RadioOption'); const checkbox = row.getChildByName('CheckboxOption');
+        const label = category?.getComponent(Label);
+        if (!category || !label || !radio || !checkbox) throw new Error(`规则模板节点契约无效: ${field.key}`);
+        label.string = this.ruleTitleLabel(field); radio.active = false; checkbox.active = false;
+        const control = this.control(field);
+        const prototype = control === 'checkbox' ? checkbox : radio;
+        const options: readonly RuleOption[] = control === 'number'
+            ? ['-', String(this.values.get(field.key) ?? ''), '+'] : field.options ?? [];
+        const draftPlacements = this.layoutOptions(row, category, prototype, options);
+        this.resizeRuntimeRow(row, draftPlacements[0]?.visualRows ?? 1);
+        const placements = this.layoutOptions(row, category, prototype, options);
+        if (control === 'number') this.appendNumberControl(row, prototype, field, placements);
+        else options.forEach((option, index) => this.appendOption(row, prototype, field, option, placements[index], mahjongAxis, interaction?.(option)));
+        this.content.addChild(row); this.runtimeRows.push(row);
+    }
+    /** XML 的一条桌型仍是一个原候选索引；三个单选行只用于展示。 */
+    private mahjongTableChoices(field: HallRoomRuleField): MahjongTableChoice[] | null {
+        if (this.control(field) !== 'radio' || !field.options?.length) return null;
+        const choices: MahjongTableChoice[] = [];
+        const seenCounts = new Set<string>();
+        const seenValues = new Set<string>();
+        for (const option of field.options) {
+            if (option.runtimeType !== 10 || option.parameters?.length !== 4) return null;
+            const [people, cards, deck, rooms] = option.parameters;
+            const counts = [people, rooms, cards] as const;
+            const countsKey = counts.join('/');
+            const value = String(option.value);
+            // An incomplete/ambiguous schema must keep the original choices, not silently pick a different deck.
+            if (!MAHJONG_AXIS_INDEXES.every(axis => this.validMahjongCount(axis, counts[axis]))
+                || !Number.isSafeInteger(deck) || deck <= 0 || seenCounts.has(countsKey) || seenValues.has(value)) return null;
+            seenCounts.add(countsKey); seenValues.add(value);
+            choices.push({ counts, option });
+        }
+        return choices;
+    }
+    private validMahjongCount(axis: MahjongAxis, count: number): boolean {
+        return Number.isSafeInteger(count)
+            && (axis === 0 ? count >= 2 && count <= 4 : axis === 1 ? count >= 1 && count <= 3 : count > 0);
+    }
+    private nativeMahjongAxis(field: HallRoomRuleField): MahjongAxis | undefined {
+        const axis = field.key === 'playerNum' || field.key === 'playerCount' ? 0
+            : field.key === 'suitCount' ? 1 : field.key === 'cardsPerPlayer' ? 2 : undefined;
+        return axis !== undefined && this.control(field) === 'radio' && field.options?.length
+            && field.options.every(option => typeof option.value !== 'boolean' && this.validMahjongCount(axis, Number(option.value)))
+            ? axis : undefined;
+    }
+    private mahjongOptionLabel(axis: MahjongAxis, count: number): string {
+        if (axis === 1) return `${['一', '二', '三'][count - 1]}房`;
+        return `${count}${axis === 0 ? '人' : '张'}`;
+    }
+    private renderMahjongTable(field: HallRoomRuleField, tables: readonly MahjongTableChoice[]): void {
+        const current = tables.find(table => this.isSelected(field, table.option));
+        for (const axis of MAHJONG_AXIS_INDEXES) {
+            const counts = Array.from(new Set(tables.map(table => table.counts[axis]))).sort((a, b) => a - b);
+            const options = counts.map(count => ({
+                value: count, label: this.mahjongOptionLabel(axis, count),
+                disabled: !tables.some(table => !table.option.disabled && table.counts[axis] === count
+                    && (!current || table.counts.slice(0, axis).every((value, index) => value === current.counts[index]))),
+            }));
+            this.renderRow({ key: `${field.key}_mahjong_${axis}`, label: MAHJONG_AXES[axis], control: 'radio',
+                disabled: field.disabled, options }, true, option => ({
+                selected: current?.counts[axis] === this.optionValue(option),
+                choose: () => this.chooseMahjongTable(field, tables, current, axis, Number(this.optionValue(option))),
+            }));
+        }
+    }
+    private chooseMahjongTable(field: HallRoomRuleField, tables: readonly MahjongTableChoice[],
+        current: MahjongTableChoice | undefined, axis: MahjongAxis, count: number): void {
+        const fallback = this.defaultValue(field);
+        let eligible = tables.filter(table => !table.option.disabled && table.counts[axis] === count
+            && (!current || table.counts.slice(0, axis).every((value, index) => value === current.counts[index])));
+        // Keep compatible lower-priority choices; otherwise prefer the published default, then published order.
+        if (current) for (const lower of MAHJONG_AXIS_INDEXES.slice(axis + 1)) {
+            const matching = eligible.filter(table => table.counts[lower] === current.counts[lower]);
+            if (matching.length) eligible = matching;
+        }
+        const chosen = eligible.find(table => String(table.option.value) === String(fallback)) ?? eligible[0];
+        if (chosen) this.choose(field, chosen.option);
     }
     private resizeRuntimeRow(row: Node, visualRows: number): void {
         const rowTransform = row.getComponent(UITransform);
@@ -146,7 +239,8 @@ export class CreateRoomRulePresenter {
         const visualRows = Math.max(1, visualRow + 1);
         return rows.map(item => ({ ...item, visualRows }));
     }
-    private appendOption(row: Node, prototype: Node, field: HallRoomRuleField, option: RuleOption, placement: OptionPlacement): void {
+    private appendOption(row: Node, prototype: Node, field: HallRoomRuleField, option: RuleOption, placement: OptionPlacement,
+        mahjongAxis: boolean, interaction?: RuleRowOption): void {
         const value = this.optionValue(option);
         const item = instantiate(prototype); item.name = `Option_${field.key}_${String(value)}`; item.active = true;
         const itemTransform = item.getComponent(UITransform);
@@ -157,8 +251,11 @@ export class CreateRoomRulePresenter {
         if (!label || !toggle) throw new Error(`规则选项模板契约无效: ${field.key}`);
         label.node.getComponent(UITransform)?.setContentSize(Math.max(1, placement.width - 10), label.node.getComponent(UITransform)?.height ?? 40);
         label.string = this.optionLabel(option); const disabled = Boolean(field.disabled || this.optionDisabled(option));
-        toggle.isChecked = this.isSelected(field, option); toggle.interactable = !disabled; this.applyState(item, toggle.isChecked);
-        if (!disabled) item.on(Toggle.EventType.TOGGLE, () => this.choose(field, option), this);
+        toggle.isChecked = interaction?.selected ?? this.isSelected(field, option);
+        toggle.interactable = !disabled; this.applyState(item, toggle.isChecked);
+        if (mahjongAxis && toggle.isChecked) label.color = MAHJONG_SELECTED_OPTION_TEXT_COLOR;
+        else if (mahjongAxis && disabled) label.color = DISABLED_OPTION_TEXT_COLOR;
+        if (!disabled) item.on(Toggle.EventType.TOGGLE, interaction?.choose ?? (() => this.choose(field, option)), this);
         row.addChild(item);
     }
     private appendNumberControl(row: Node, prototype: Node, field: HallRoomRuleField, placements: readonly OptionPlacement[]): void {

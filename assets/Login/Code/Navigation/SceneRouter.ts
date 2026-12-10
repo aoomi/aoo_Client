@@ -3,7 +3,8 @@ import { AppError } from '../../../Common/Code/Runtime/core/AppError';
 import type { AuthenticatedAccount } from '../Auth/AuthTypes';
 import type { AuthSession } from '../Auth/AuthSession';
 import type { NetworkRuntime } from '../Network/NetworkRuntime';
-import { LobbyScreenController } from '../../../Lobby/Code/LobbyScreenController';
+import { LobbyScreenController, type AooLobbyStartupOptions } from '../../../Lobby/Code/LobbyScreenController';
+import { prepareLobbyClubRestore } from '../../../Lobby/Code/ClubList/LobbyClubEntryController';
 import { legacyPlatformRuntime } from '../../../Common/Code/Runtime/platform/LegacyPlatformRuntime';
 import type { RoomRecoveryStore } from '../../../Common/Code/Runtime/room/RoomRecoveryStore';
 import { HallRoomGateway } from '../../../Lobby/Code/HallRoomGateway';
@@ -25,9 +26,11 @@ import { resolveRuntimeEndpoints } from '../../../Common/Code/Runtime/config/Run
 import type { CommonRoomRuntimeDependencies } from '../../../Games/Common/Code/Room/RoomNetworkControllerMount';
 import { getOrLoadBundle } from '../../../Common/Code/Runtime/navigation/BundleLoader';
 import { hostRouteStore } from '../../../Common/Code/Runtime/navigation/HostRouteStore';
+import { resolveRoomReturnRoute, roomReturnOrigin, type RoomEntrySource } from '../../../Common/Code/Runtime/navigation/Route';
 
 export type StartupRouteResult = 'NAVIGATED' | 'LOBBY_MOUNTED' | 'LOGIN_REQUIRED';
 export type StartupProgressReporter = (message: string, progress: number) => void;
+type LobbyStartupPlan = Omit<AooLobbyStartupOptions, 'onAuthoritativeRoomPresented'>;
 
 // A recovered room is a compound transaction: Hall login, active-room lookup,
 // one-time room-ticket refresh, scene/bundle activation and the first
@@ -47,7 +50,7 @@ export class SceneRouter {
     private startupRecoveryForms: LegacyFormManager | null = null;
     private enterPending: Promise<Node> | null = null;
     private enterPendingAccount: AuthenticatedAccount | null = null;
-    private pendingLobbyStartup: { restoreLastClubBeforeShow?: boolean; restoreClubId?: number; startupMessage?: string; skipRoomRecovery?: boolean } | null = null;
+    private pendingLobbyStartup: LobbyStartupPlan | null = null;
     private startupTransition: PresentationTransition | null = null;
     private epoch = 0;
     private navigationGeneration = 0;
@@ -144,6 +147,8 @@ export class SceneRouter {
         this.prepareStartupTransition('正在准备目标界面...', 0, presentation === 'NAVIGATE',
             leavingAuthenticatedLogin ? 0 : NAVIGATION_REVEAL_DELAY_MS,
             AUTHENTICATED_ROUTE_TIMEOUT_MS);
+        const recoveryTransition = this.startupTransition;
+        if (!recoveryTransition) throw new Error('无法创建恢复界面过渡');
         // The authenticated handoff is one presentation transaction even when
         // it crosses Hall, room-bundle, WebSocket and first-frame stages. Feed
         // every route report back into that same owner so its inactivity
@@ -155,6 +160,7 @@ export class SceneRouter {
         };
         this.activeAccountId = String(account.accountId);
         const operationId = ++this.navigationGeneration;
+        const startupStartedAt = Date.now();
         // The source scene node is expected to become invalid when MainScene or
         // GameRoom2D commits. Route ownership is process/generation scoped, not
         // tied to the source Canvas lifetime.
@@ -165,14 +171,16 @@ export class SceneRouter {
         let activeRoom: LegacySubgameTicket | null;
         try {
             role = await this.loginToHallForStartup(account, routeReport);
+            this.logNavigation({ operationId, stage: 'HALL_LOGIN_READY', elapsedMs: Date.now() - startupStartedAt });
             if (!current()) return this.discardLateNavigation(operationId, 'HALL_LOGIN');
             gateway = this.createHallRoomGateway(account, role);
             routeReport('正在查询活动房间...', 0.58);
-            activeRoom = await gateway.activeRoom();
+            activeRoom = await gateway.activeRoom({ requireExplicitState: true });
             if (!current()) return this.discardLateNavigation(operationId, 'ACTIVE_ROOM');
             this.logNavigation({
                 operationId,
                 stage: 'ACTIVE_ROOM_RESOLVED',
+                elapsedMs: Date.now() - startupStartedAt,
                 accountId: account.accountId,
                 playerId: role.playerId,
                 roomId: Number(activeRoom?.roomId ?? 0),
@@ -189,89 +197,129 @@ export class SceneRouter {
             this.invalidateStartupSession(account);
             return 'LOGIN_REQUIRED';
         }
-        const savedRoute = hostRouteStore.load(String(account.accountId));
+        const accountId = String(account.accountId);
+        const savedRoute = hostRouteStore.load(accountId);
+        const intent = this.roomRecovery.load(accountId);
+        const activeRoomId = Number(activeRoom?.roomId ?? 0);
         const activeRoomWithRound = activeRoom as (LegacySubgameTicket & { roundNo?: number }) | null;
         const waitingClubRoom = Number(activeRoomWithRound?.clubId ?? 0) > 0
             && activeRoom?.gameName?.trim().toLowerCase() === 'liangshan2003'
             && Number(activeRoomWithRound?.roundNo ?? 0) <= 0
             && activeRoom.waitingFull !== true && activeRoom.state !== 'PLAYING';
-        if (activeRoom && waitingClubRoom) {
+        // Hall owns membership. Only same-room entry context can determine
+        // where to return; a room's ownership is not the player's entry route.
+        const activeReturnTo = intent && intent.roomId === activeRoomId ? resolveRoomReturnRoute(intent)
+            : savedRoute?.name === 'game' && savedRoute.roomId === activeRoomId ? savedRoute.returnTo
+                : waitingClubRoom && savedRoute?.name === 'club' && savedRoute.clubId === Number(activeRoom?.clubId)
+                    ? savedRoute : { name: 'lobby' } as const;
+        const savedDestination = savedRoute?.name === 'game' ? savedRoute.returnTo : savedRoute;
+        if (activeRoom || savedDestination?.name === 'club') this.startupTransition?.ensureVisible();
+        if (activeRoom && waitingClubRoom && activeReturnTo.name === 'club') {
             // liangshan2003 owns a lobby-side waiting state. Refresh/restart must restore
             // ClubMain + RoomDetails; only a full-room event or an explicit second
             // desk tap is allowed to cross into GameRoom2D.
-            this.roomRecovery.clear(String(account.accountId));
-            const savedClubId = savedRoute?.name === 'club' ? savedRoute.clubId : 0;
-            const clubId = Number(activeRoom.clubId ?? savedClubId ?? 0);
-            const waitingStartup = { restoreLastClubBeforeShow: true, restoreClubId: clubId || undefined,
-                skipRoomRecovery: true };
+            const waitingStartup = this.prepareLobbyStartupTarget({
+                restoreClub: activeReturnTo, skipRoomRecovery: true, preserveActiveRoomOnRestoreFailure: true,
+                recoveryOwnsPresentation: true,
+            });
             console.info('[StartupRoomRecovery] waiting-club-room-held', {
-                roomId: activeRoom.roomId, clubId, gameCode: activeRoom.gameName,
+                roomId: activeRoom.roomId, clubId: activeReturnTo.clubId, unionId: activeReturnTo.unionId, gameCode: activeRoom.gameName,
                 occupiedCount: activeRoom.occupiedCount, playerNum: activeRoom.playerNum,
             });
-            if (presentation === 'MOUNT_CURRENT') {
-                await this.mountLobby(account, role, parent, waitingStartup);
-                await this.waitForTargetPresentation();
-                await this.releaseStartupTransition();
-                return 'LOBBY_MOUNTED';
+            try {
+                if (presentation === 'MOUNT_CURRENT') {
+                    await this.mountLobby(account, role, parent, waitingStartup);
+                    if (!await this.commitAuthenticatedRecovery(operationId, recoveryTransition)) {
+                        return this.discardLateNavigation(operationId, 'WAITING_CLUB_FIRST_PAINT');
+                    }
+                    if (current()) this.lobby?.completeInitialPresentation();
+                    return 'LOBBY_MOUNTED';
+                }
+                await this.preloadLobbyPresentation(routeReport);
+                if (!current()) return this.discardLateNavigation(operationId, 'WAITING_CLUB_PRELOAD');
+                await this.presentLobbyScene(account, role, operationId, waitingStartup, true, recoveryTransition);
+                return 'NAVIGATED';
+            } catch (error: unknown) {
+                if (!current()) return this.discardLateNavigation(operationId, 'WAITING_CLUB_FAILURE');
+                this.failActiveRoomRestore(error);
+                throw error;
             }
-            await this.preloadLobbyPresentation(routeReport);
-            if (!current()) return this.discardLateNavigation(operationId, 'WAITING_CLUB_PRELOAD');
-            await this.presentLobbyScene(account, role, operationId, waitingStartup);
-            return 'NAVIGATED';
         }
         if (!activeRoom) {
-            this.roomRecovery.clear(String(account.accountId));
-            const savedStartup = savedRoute?.name === 'club'
-                ? { restoreLastClubBeforeShow: true, skipRoomRecovery: true }
-                : null;
-            if (presentation === 'MOUNT_CURRENT') {
-                await this.mountLobby(account, role, parent, savedStartup);
-                await this.waitForTargetPresentation();
-                await this.releaseStartupTransition();
-                return 'LOBBY_MOUNTED';
+            this.roomRecovery.clear(accountId);
+            const savedStartup = this.prepareLobbyStartupTarget(savedDestination?.name === 'club'
+                ? {
+                    restoreClub: savedDestination, skipRoomRecovery: true, recoveryOwnsPresentation: true,
+                    onSavedClubMembershipDenied: (destination) => {
+                        if (!current() || this.activeAccountId !== accountId || this.startupTransition !== recoveryTransition
+                            || !recoveryTransition.isCurrent() || destination.clubId !== savedDestination.clubId
+                            || destination.unionId !== savedDestination.unionId) return false;
+                        // Hall already returned no active room. Replace only the exact
+                        // original saved route (including any game return target).
+                        if (JSON.stringify(hostRouteStore.load(accountId)) !== JSON.stringify(savedRoute)) return false;
+                        hostRouteStore.save(accountId, { name: 'lobby' });
+                        this.logNavigation({ operationId, stage: 'SAVED_CLUB_MEMBERSHIP_FALLBACK' });
+                        return true;
+                    },
+                } : { skipRoomRecovery: true, recoveryOwnsPresentation: true });
+            try {
+                if (presentation === 'MOUNT_CURRENT') {
+                    await this.mountLobby(account, role, parent, savedStartup);
+                    if (!await this.commitAuthenticatedRecovery(operationId, recoveryTransition)) {
+                        return this.discardLateNavigation(operationId, 'LOBBY_FIRST_PAINT');
+                    }
+                    if (current()) this.lobby?.completeInitialPresentation();
+                    return 'LOBBY_MOUNTED';
+                }
+                await this.preloadLobbyPresentation(routeReport);
+                if (!current()) return this.discardLateNavigation(operationId, 'LOBBY_PRELOAD');
+                await this.presentLobbyScene(account, role, operationId, savedStartup, true, recoveryTransition);
+                return 'NAVIGATED';
+            } catch (error: unknown) {
+                if (!current()) return this.discardLateNavigation(operationId, 'LOBBY_RECOVERY_FAILURE');
+                // After switching scenes the bootstrap node may no longer exist.
+                // Keep the same cover and a usable retry instead of exposing an empty target.
+                this.failStartupTransition(error, () => globalThis.location?.reload());
+                throw error;
             }
-            await this.preloadLobbyPresentation(routeReport);
-            if (!current()) return this.discardLateNavigation(operationId, 'LOBBY_PRELOAD');
-            await this.presentLobbyScene(account, role, operationId, savedStartup);
-            return 'NAVIGATED';
         }
-        // Hall owns whether the room is active, while HostRoute owns the last
-        // successfully presented return location. Active-room recovery payloads
-        // do not carry the original club entry, so merge it only for the same room.
-        if (savedRoute?.name === 'game' && Number(savedRoute.roomId) === Number(activeRoom.roomId)) {
-            const returnTo = savedRoute.returnTo;
-            activeRoom = returnTo.name === 'club'
-                ? { ...activeRoom, entryOrigin: 'CLUB', fromClub: true, clubId: returnTo.clubId,
-                    returnContext: { clubId: returnTo.clubId } }
-                : { ...activeRoom, entryOrigin: 'GAME_LOBBY', fromClub: false, returnContext: {} };
-        }
+        activeRoom = { ...activeRoom, ...roomReturnOrigin(activeReturnTo) };
         // Startup recovery receives BootStrap's node as its source parent. The
         // native Mahjong/catalog entries mount their room root directly on the
         // supplied parent, so entering them here would attach the active room
         // to a scene that is destroyed by the subsequent MainScene handoff.
-        // Let the live lobby Canvas own non-PDK recovery; LobbyScreenController
-        // then reconciles the same Hall activity and mounts on that valid host.
+        // Let the live lobby Canvas own non-PDK recovery. Forward the existing
+        // Hall ticket with its exact entry route rather than issuing a new join.
         // PDK keeps its launcher-owned GameRoom2D handoff and must not take this
         // branch.
         const startupRoom = activeRoom;
         const isPdkStartupRuntime = PDK_BUSINESS_CODE_LIST.some(code =>
             code.trim().toLowerCase() === String(startupRoom.gameName ?? '').trim().toLowerCase());
         if (!isPdkStartupRuntime) {
-            await this.preloadLobbyPresentation(routeReport);
-            if (!current()) return this.discardLateNavigation(operationId, 'ACTIVE_ROOM_LOBBY_PRELOAD');
-            await this.presentLobbyScene(account, role, operationId, null, false);
-            return 'NAVIGATED';
+            try {
+                await this.preloadLobbyPresentation(routeReport);
+                if (!current()) return this.discardLateNavigation(operationId, 'ACTIVE_ROOM_LOBBY_PRELOAD');
+                await this.presentLobbyScene(account, role, operationId, {
+                    recoveredRoom: startupRoom, recoveryOwnsPresentation: true,
+                }, false, recoveryTransition);
+                return 'NAVIGATED';
+            } catch (error: unknown) {
+                if (!current()) return this.discardLateNavigation(operationId, 'ACTIVE_ROOM_LOBBY_FAILURE');
+                this.failActiveRoomRestore(error);
+                throw error;
+            }
         }
         try {
             routeReport('正在恢复房间连接...', 0.62);
-            await this.recoverRoomHandoff(account, role, activeRoom, gateway, parent, routeReport);
+            await this.recoverRoomHandoff(account, role, activeRoom, gateway, parent, routeReport, recoveryTransition);
             if (!current()) return this.discardLateNavigation(operationId, 'ROOM_RECOVERY');
+            if (!await this.commitAuthenticatedRecovery(operationId, recoveryTransition)) {
+                return this.discardLateNavigation(operationId, 'ROOM_FIRST_PAINT');
+            }
             this.logNavigation({
                 operationId, stage: 'ROOM_PRESENTED', owner: 'authenticated-route',
                 roomId: activeRoom.roomId, scene: director.getScene()?.name ?? 'none',
             });
-            await this.waitForTargetPresentation();
-            await this.releaseStartupTransition();
         } catch (error: unknown) {
             if (!current()) return this.discardLateNavigation(operationId, 'ROOM_RECOVERY_FAILURE');
             // Hall membership is authoritative. A bundle, WebSocket or snapshot
@@ -293,11 +341,8 @@ export class SceneRouter {
             };
             this.logNavigation(diagnostic);
             console.error('[StartupRoomRecovery] active-room recovery blocked; membership preserved', diagnostic);
+            this.failActiveRoomRestore(error);
             throw error;
-        }
-        if (presentation === 'MOUNT_CURRENT' && this.startupTransition?.isCurrent()) {
-            await this.waitForTargetPresentation();
-            await this.releaseStartupTransition();
         }
         return 'NAVIGATED';
     }
@@ -397,7 +442,7 @@ export class SceneRouter {
     private async performEnterLobby(
         account: AuthenticatedAccount,
         parent: Node,
-        startup: { restoreLastClubBeforeShow?: boolean; restoreClubId?: number; startupMessage?: string; skipRoomRecovery?: boolean } | null = null,
+        startup: LobbyStartupPlan | null = null,
     ): Promise<Node> {
         const epoch = ++this.epoch;
         this.lobby?.destroy();
@@ -407,17 +452,44 @@ export class SceneRouter {
             this.logNavigation({ operationId: epoch, stage: 'DISCARD_LATE_LOBBY' });
             return parent;
         }
-        return await this.mountLobby(account, role, parent, startup);
+        const node = await this.mountLobby(account, role, parent, this.prepareLobbyStartupTarget(startup));
+        if (epoch === this.epoch && node.isValid) {
+            const generation = this.navigationGeneration;
+            void this.waitForTargetPresentation().then(() => {
+                if (epoch === this.epoch && generation === this.navigationGeneration) this.completeCurrentLobbyPresentation();
+            }).catch(() => undefined);
+        }
+        return node;
+    }
+
+    private completeCurrentLobbyPresentation(): void {
+        this.lobby?.completeInitialPresentation();
+    }
+
+    private prepareLobbyStartupTarget<T extends LobbyStartupPlan | null>(startup: T): T {
+        if (!startup?.restoreClub || startup.preparedClubRestore) return startup;
+        let protocol: NetworkRuntime['protocol'];
+        try {
+            protocol = this.network.protocol;
+        } catch {
+            // mountLobby retains the compatibility path for a missing transport.
+            return startup;
+        }
+        const preparedClubRestore = prepareLobbyClubRestore(protocol, startup.restoreClub);
+        // Scene/navigation may fail before mounting the consumer. Keep a
+        // possible rejection observed, while the same promise still reaches it.
+        void preparedClubRestore.catch(() => undefined);
+        return { ...startup, preparedClubRestore };
     }
 
     private async mountLobby(
         account: AuthenticatedAccount,
         role: RoleSession,
         parent: Node,
-        startup: { restoreLastClubBeforeShow?: boolean; restoreClubId?: number; startupMessage?: string; skipRoomRecovery?: boolean } | null = null,
+        startup: LobbyStartupPlan | null = null,
     ): Promise<Node> {
         let activeRole = role;
-        let protocol;
+        let protocol: NetworkRuntime['protocol'];
         try {
             protocol = this.network.protocol;
         } catch (error: unknown) {
@@ -443,15 +515,23 @@ export class SceneRouter {
         this.lobby?.destroy();
         const generation = this.navigationGeneration;
         const lobbyTransition = this.startupTransition;
+        const authGeneration = this.auth.sessionGenerationFor(account);
         let roomPresented = false;
         const lobby: LobbyScreenController = new LobbyScreenController(
             account, activeRole, protocol, () => this.logout(), this.roomRecovery,
             {
                 ...startup,
+                isMountedSessionCurrent: () => authGeneration !== undefined
+                    && this.auth.sessionGenerationFor(account) === authGeneration && this.lobby === lobby
+                    && generation === this.navigationGeneration && !this.disposed && protocol.isConnected(),
                 onAuthoritativeRoomPresented: () => {
                     if (this.lobby !== lobby || generation !== this.navigationGeneration || this.disposed) return;
                     roomPresented = true;
-                    this.finishLobbyTransitionForPresentedRoom(lobbyTransition);
+                    // During recovery mount() resolves after authoritative presentation;
+                    // only the awaited route commits that handoff, not this observation.
+                    if (!startup?.recoveredRoom && !startup?.recoveryOwnsPresentation) {
+                        this.finishLobbyTransitionForPresentedRoom(lobbyTransition);
+                    }
                 },
             },
             (reason) => this.handleInvalidLobbySession(reason),
@@ -461,10 +541,16 @@ export class SceneRouter {
         const mounted = await lobby.mount(parent);
         // Late lobby initialization must not overwrite the successfully presented room's return route.
         if (this.lobby === lobby && generation === this.navigationGeneration && !roomPresented
-            && !startup?.restoreLastClubBeforeShow) {
+            && !startup?.restoreClub && !startup?.recoveredRoom) {
             hostRouteStore.save(String(account.accountId), { name: 'lobby' });
         }
         return mounted;
+    }
+
+    private failActiveRoomRestore(error: unknown): void {
+        console.error('[StartupRoomRecovery] retained authoritative membership', error);
+        this.failStartupTransition(new Error('上次的房间暂时无法恢复，座位仍保留。请点击重试。'),
+            () => globalThis.location?.reload());
     }
 
     private finishLobbyTransitionForPresentedRoom(transition: PresentationTransition | null): void {
@@ -480,38 +566,56 @@ export class SceneRouter {
     }
 
     private async returnFromRoom(account: AuthenticatedAccount, role: RoleSession,
-        target?: { entryOrigin?: unknown; fromClub?: unknown; returnContext?: unknown;
-            presentationTransition?: PresentationTransition; startupMessage?: string }): Promise<void> {
+        target?: RoomEntrySource & { presentationTransition?: PresentationTransition; startupMessage?: string }): Promise<void> {
         const operationId = ++this.navigationGeneration;
         // The room launcher captured the intact room before teardown. Reuse that
         // transaction so lobby routing does not wait and commit a second retained
         // frame transaction for the identical scene switch.
         if (target?.presentationTransition?.isCurrent()) {
             this.startupTransition = target.presentationTransition;
+        } else {
+            this.prepareStartupTransition('正在返回原界面...', 0, false);
         }
-        const restoreLastClubBeforeShow = target?.entryOrigin === 'CLUB' || target?.entryOrigin === 'UNION'
-            || Boolean(target?.fromClub);
-        const context = target?.returnContext && typeof target.returnContext === 'object'
-            ? target.returnContext as { clubId?: unknown } : null;
-        const clubId = Number(context?.clubId ?? 0);
-        await this.presentLobbyScene(account, role, operationId,
-            restoreLastClubBeforeShow ? {
-                restoreLastClubBeforeShow: true,
-                restoreClubId: Number.isSafeInteger(clubId) && clubId > 0 ? clubId : undefined,
-                startupMessage: typeof target?.startupMessage === 'string' ? target.startupMessage : undefined,
+        const transition = this.startupTransition;
+        if (!transition) throw new Error('返回界面过渡未创建');
+        const destination = resolveRoomReturnRoute(target);
+        const startedAt = Date.now();
+        try {
+            await this.presentLobbyScene(account, role, operationId, {
+                restoreClub: destination.name === 'club' ? destination : undefined,
+                startupMessage: target?.startupMessage,
                 skipRoomRecovery: true,
-            } : target?.startupMessage ? {
-                startupMessage: target.startupMessage,
-                skipRoomRecovery: true,
-            } : null, false);
+                recoveryOwnsPresentation: true,
+            }, false, transition);
+            if (operationId === this.navigationGeneration && this.startupTransition === null) {
+                console.info('[RoomExitTiming]', { stage: 'ROOM_EXIT_CROSS_SCENE_PRESENTED',
+                    target: destination.name, elapsedMs: Date.now() - startedAt });
+            }
+        } catch (error: unknown) {
+            if (operationId === this.navigationGeneration && this.startupTransition === transition) {
+                transition.fail(error, () => {
+                    void this.returnFromRoom(account, role, target).catch(() => undefined);
+                });
+            }
+            throw error;
+        }
     }
 
     /** One authenticated operation owns scene commit and lobby mount using its existing Hall transport. */
     private async presentLobbyScene(account: AuthenticatedAccount, role: RoleSession, operationId: number,
-        startup: { restoreLastClubBeforeShow?: boolean; restoreClubId?: number; startupMessage?: string; skipRoomRecovery?: boolean } | null = null,
+        startup: LobbyStartupPlan | null = null,
         showTransition = true,
+        recoveryTransition?: PresentationTransition,
     ): Promise<void> {
-        this.prepareStartupTransition('正在准备目标界面...', 0, showTransition);
+        if (recoveryTransition) {
+            // Keep the exact owning transaction; a late mount cannot recreate
+            // or release a cover that was already cancelled by another route.
+            if (this.startupTransition !== recoveryTransition || !recoveryTransition.isCurrent()) return;
+            recoveryTransition.update('正在准备目标界面...', 0, 'STAGE');
+        } else this.prepareStartupTransition('正在准备目标界面...', 0, showTransition);
+        const startedAt = Date.now();
+        const target = startup?.recoveredRoom ? 'GAME' : startup?.restoreClub ? 'CLUB' : 'LOBBY';
+        const targetStartup = this.prepareLobbyStartupTarget(startup);
         legacyPlatformRuntime.audio.detach();
         this.logNavigation({ operationId, stage: 'LOBBY_SCENE_LOAD_START', owner: 'authenticated-route' });
         await getOrLoadBundle('lobby');
@@ -525,18 +629,27 @@ export class SceneRouter {
         const canvas = this.resolveSceneCanvas();
         if (!canvas?.isValid) throw new Error('MainScene 缺少有效 cc.Canvas 容器，无法挂载大厅');
         this.logNavigation({
-            operationId, stage: 'LOBBY_MOUNT_START', owner: 'authenticated-route',
-            scene: scene?.name ?? 'none', canvasActive: canvas.activeInHierarchy,
+            operationId, stage: 'LOBBY_MOUNT_START', owner: 'authenticated-route', target,
+            elapsedMs: Date.now() - startedAt, scene: scene?.name ?? 'none', canvasActive: canvas.activeInHierarchy,
         });
-        await this.mountLobby(account, role, canvas, startup);
+        await this.mountLobby(account, role, canvas, targetStartup);
+        this.logNavigation({ operationId, stage: 'TARGET_MOUNT_READY', target, elapsedMs: Date.now() - startedAt });
         this.startupTransition?.update('大厅界面已挂载，正在提交首帧...', 0.99, 'STAGE');
         if (operationId !== this.navigationGeneration || !this.started || this.disposed) {
             this.discardLateNavigation(operationId, 'LOBBY_MOUNT');
             return;
         }
-        await this.waitForTargetPresentation();
-        await this.releaseStartupTransition();
-        this.logNavigation({ operationId, stage: 'LOBBY_PRESENTED', owner: 'authenticated-route' });
+        if (recoveryTransition) {
+            if (!await this.commitAuthenticatedRecovery(operationId, recoveryTransition)) return;
+        } else {
+            await this.waitForTargetPresentation();
+            await this.releaseStartupTransition();
+        }
+        if (operationId === this.navigationGeneration && this.started && !this.disposed) {
+            this.logNavigation({ operationId, stage: 'LOBBY_PRESENTED', owner: 'authenticated-route',
+                target, elapsedMs: Date.now() - startedAt });
+            this.lobby?.completeInitialPresentation();
+        }
     }
 
     private async loginToHallForStartup(
@@ -571,6 +684,7 @@ export class SceneRouter {
         gateway: HallRoomGateway,
         parent: Node,
         report: StartupProgressReporter,
+        recoveryPresentation: PresentationTransition,
     ): Promise<void> {
         report('正在加载房间资源...', 0.78);
         this.network.reset();
@@ -598,7 +712,7 @@ export class SceneRouter {
                 return supportsPdkPlayVersion(gameCode, playVersion);
             },
             preload: () => launcher.prewarmDefaultRoom(),
-            enter: target => launcher.launch(target, { node: parent, report }),
+            enter: target => launcher.launch(target, { node: parent, report, recoveryPresentation }),
             // Startup recovery uses the same launcher-owned coordinator as the
             // ordinary lobby route.  Without forwarding the live ports here,
             // the CommonRoom composition root falls back to the destroyed
@@ -618,6 +732,10 @@ export class SceneRouter {
             commonRoomRuntimeDependencies,
             requestRoomExit: roomId => this.exitRecoveredRoom(
                 account, role, handoff, gateway, roomId),
+            returnFromDissolvedRoom: async () => {
+                this.roomRecovery.clear(String(account.accountId));
+                await this.returnFromRoom(account, role, { ...handoff, startupMessage: '房间已解散' });
+            },
             onCD299ExitRequested: roomId => this.exitRecoveredCD299Spectator(
                 account, role, handoff, gateway, roomId),
         });
@@ -752,7 +870,7 @@ export class SceneRouter {
             const deviceId = account.deviceId?.trim() ?? '';
             if (!deviceId) throw new Error('登录会话缺少设备标识，请重新登录');
             return deviceId;
-        }, refreshSession, shouldRefreshSession);
+        }, refreshSession, shouldRefreshSession, String(account.accountId));
     }
 
     private tokenExpiryMillis(value: string | number | undefined): number {
@@ -798,7 +916,7 @@ export class SceneRouter {
         void this.releaseStartupTransition();
     }
 
-    private consumePendingLobbyStartup(): { restoreLastClubBeforeShow?: boolean; restoreClubId?: number; startupMessage?: string; skipRoomRecovery?: boolean } | null {
+    private consumePendingLobbyStartup(): LobbyStartupPlan | null {
         const startup = this.pendingLobbyStartup;
         this.pendingLobbyStartup = null;
         return startup;
@@ -951,6 +1069,26 @@ export class SceneRouter {
 
     private assertStarted(): void {
         if (!this.started || this.disposed) throw new Error('SceneRouter is not started');
+    }
+
+    private async commitAuthenticatedRecovery(operationId: number,
+        transition: PresentationTransition | null,
+    ): Promise<boolean> {
+        const current = (): boolean => operationId === this.navigationGeneration && this.started && !this.disposed
+            && this.startupTransition === transition;
+        if (!current()) return false;
+        if (!transition) throw new Error('恢复界面过渡已失效');
+        const scene = director.getScene();
+        const canvas = this.resolveSceneCanvas();
+        const presented = await transition.commitRecoveryAfterFirstPaint({
+            ready: () => Boolean(scene?.isValid && director.getScene() === scene
+                && canvas?.isValid && canvas.activeInHierarchy && this.resolveSceneCanvas() === canvas),
+            describe: () => `scene=${scene?.name ?? 'none'} canvas=${Boolean(canvas?.activeInHierarchy)}`,
+        }, current);
+        if (!current()) return false;
+        if (!presented) throw new Error('上次界面恢复未完成，请重试');
+        this.startupTransition = null;
+        return true;
     }
 
     private async commitStartupTransition(): Promise<void> {

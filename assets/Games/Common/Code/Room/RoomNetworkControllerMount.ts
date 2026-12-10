@@ -1,5 +1,5 @@
 import { assetManager, AudioClip, AudioSource, Button, Color, director, EditBox, isValid,
-    Label, Node, tween, UITransform, Vec3, view, Widget, type EventMouse, type EventTouch } from 'cc';
+    instantiate, Label, Layout, Node, tween, UITransform, Vec3, view, Widget, type EventMouse, type EventTouch } from 'cc';
 import { legacyLocalDataStore } from '../../../../Common/Code/Runtime/core/LegacyLocalDataStore';
 import {
     RoomReconnectController, type RoomRecoveryEvent,
@@ -246,7 +246,8 @@ export class RoomNetworkControllerMount {
                     if (chatActions !== actions) return;
                     trace('action-failed', 'chat', error);
                     const reason = error instanceof Error ? error.message : '';
-                    status.string = /disabled|禁言/i.test(reason) ? '本房间已禁用聊天' : '发送失败，请重试';
+                    status.string = /RATE_LIMITED/.test(reason) ? '操作过于频繁'
+                        : /disabled|禁言/i.test(reason) ? '本房间已禁用聊天' : '发送失败，请重试';
                 }).finally(() => { sending = false; });
             };
             const bind = (path: string, action: () => void): void => {
@@ -285,10 +286,36 @@ export class RoomNetworkControllerMount {
                 bind(`EmojiGrid/Emoji${identity.padStart(2, '0')}`, () => send(() => actions.sendExpression(identity)));
             }
             const quickList = 'QuickTextPanel/Viewport/QuickTextList';
-            for (const node of root.getChildByPath(quickList)?.children ?? []) {
-                const match = /^QuickText(\d{2})$/.exec(node.name);
-                if (!match) continue;
-                bind(`${quickList}/${node.name}`, () => send(() => actions.sendQuick(String(Number(match[1])))));
+            const list = root.getChildByPath(quickList);
+            if (actions.presets?.length && list?.isValid) {
+                const authored = list.children.filter(node => /^QuickText\d{2}$/.test(node.name));
+                const template = authored[0];
+                if (!template) throw new Error('COMMON_ROOM_CHAT_PRESET_TEMPLATE_REQUIRED');
+                for (const node of authored) {
+                    const previousActive = node.active;
+                    node.active = false;
+                    listeners.push(() => { if (node.isValid) node.active = previousActive; });
+                }
+                for (const preset of actions.presets) {
+                    const node = instantiate(template);
+                    node.name = `MahjongQuick_${preset.id}`;
+                    node.active = true;
+                    list.addChild(node);
+                    const label = node.getComponentInChildren(Label);
+                    if (label) {
+                        label.string = preset.text;
+                        label.overflow = Label.Overflow.SHRINK;
+                    }
+                    bind(`${quickList}/${node.name}`, () => send(() => actions.sendQuick(String(preset.id))));
+                    listeners.push(() => { if (node.isValid) node.destroy(); });
+                }
+                list.getComponent(Layout)?.updateLayout(true);
+            } else {
+                for (const node of list?.children ?? []) {
+                    const match = /^QuickText(\d{2})$/.exec(node.name);
+                    if (!match) continue;
+                    bind(`${quickList}/${node.name}`, () => send(() => actions.sendQuick(String(Number(match[1])))));
+                }
             }
             const shield = new Node('CommonChatOutside');
             shield.layer = root.layer;

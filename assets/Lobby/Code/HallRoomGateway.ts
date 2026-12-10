@@ -18,6 +18,14 @@ export interface HallCatalogGame {
     playVersion: string; classificationRegionCode: string; classificationName: string;
     regionType: string; parentRegionCode?: string; parentRegionName?: string;
 }
+export interface HallRoomBaseScoreInput {
+    key: 'baseScoreDisplay';
+    min: number;
+    max: number;
+    decimalPlaces: number;
+    maxCharacters: number;
+    defaultValue: number;
+}
 export interface HallRoomConfiguration {
     gameId: number; classificationRegionCode: string; playVersion: string;
     releaseId: number; indexGeneration: number;
@@ -30,6 +38,7 @@ export interface HallRoomConfiguration {
         xmlGroupFormat?: 'chess-groups-v1';
         roomCardCosts?: Record<string, number>;
         roomCardKeyFormula?: string;
+        baseScoreInput?: HallRoomBaseScoreInput;
     };
     xmlGroupData?: { definitions: Record<string, { array: number[] }> };
 }
@@ -59,10 +68,30 @@ export interface HallRoomHandoff {
     clubId?: number; state?: string; playerNum?: number; occupiedCount?: number; waitingFull?: boolean;
     roundNo?: number; roundLimit?: number;
 }
+interface HallRoomProjection {
+    roomId: number; gameId: number; gameCode?: string; playVersion: string; route: string; bundleName: string; sceneName: string;
+    rules?: Record<string, unknown>; classificationRegionCode?: string; configuration?: HallRoomConfiguration;
+    clubId?: number; scopeType?: string; state?: string;
+}
 export interface HallRoomPreparation {
-    room: { roomId:number; gameId:number; gameCode?:string; playVersion:string; route:string; bundleName:string; sceneName:string; rules?:Record<string,unknown>; classificationRegionCode?:string; configuration?:HallRoomConfiguration };
+    room: HallRoomProjection;
     game: HallCatalogGame;
     configuration: HallRoomConfiguration;
+}
+interface HallClubTemplateReceipt extends Partial<HallRoomProjection> {
+    roomKey?: unknown; resumed?: unknown;
+    roomInstanceId?: unknown; lifecycleEpoch?: unknown; fencingToken?: unknown;
+    runtimeIdentity?: unknown; roomLockMetadata?: unknown;
+}
+
+function hallRecord(value: unknown): Record<string, unknown> | null {
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+function hallPositiveWireId(value: unknown): string {
+    if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) return String(value);
+    return typeof value === 'string' && /^[1-9]\d{0,18}$/.test(value)
+        && (value.length < 19 || value <= '9223372036854775807') ? value : '';
 }
 export interface HallActiveRoom {
     active: boolean; roomId?: number; gameId?: number; playVersion?: string; state?: string;
@@ -73,6 +102,14 @@ export interface HallActiveRoom {
     configuration?: HallRoomConfiguration;
     clubId?: number; playerNum?: number; occupiedCount?: number; waitingFull?: boolean;
     roundNo?: number; roundLimit?: number;
+}
+export interface HallQuickStartMembership {
+    readonly roomId: number;
+    readonly clubId: number;
+    readonly gameId: number;
+    readonly playVersion: string;
+    readonly state: string;
+    readonly scopeType: string;
 }
 export interface HallRoomConnectionTicket {
     authorityRoute: string;
@@ -179,7 +216,9 @@ export class HallRoomGateway implements RoomLifecycleGateway {
     private readonly roomPreparationCache = new Map<number, { expiresAt: number; value: Promise<HallRoomPreparation> }>();
     private pending: Promise<HallRoomHandoff> | null = null;
     public constructor(token: AccessTokenSource, private readonly playerId: string, private readonly deviceFingerprint: () => string,
-        refreshSession?: SessionRefresher, shouldRefreshSession?: SessionRefreshPolicy) {
+        refreshSession?: SessionRefresher, shouldRefreshSession?: SessionRefreshPolicy,
+        private readonly authenticatedAccountId?: string,
+    ) {
         this.api = new ProductionApiClient(token, playerId, undefined, undefined, refreshSession, shouldRefreshSession);
     }
     public create(gameCode: string, rules: Record<string, unknown>, scope: HallRoomScope = { type: 'PERSONAL' }, location?: HallAdmissionLocation,
@@ -215,12 +254,12 @@ export class HallRoomGateway implements RoomLifecycleGateway {
         return this.pending;
     }
     /** Read-only warmup; it never reserves a seat or issues a reusable game ticket. */
-    public prepare(roomId: number): Promise<HallRoomPreparation> {
+    public prepare(roomId: number, forceFresh = false): Promise<HallRoomPreparation> {
         if (!Number.isSafeInteger(roomId) || roomId < 100000 || roomId > 999999) {
             return Promise.reject(new Error('房间号无效，无法预热'));
         }
         const cached = this.roomPreparationCache.get(roomId);
-        if (cached && cached.expiresAt > Date.now()) return cached.value;
+        if (!forceFresh && cached && cached.expiresAt > Date.now()) return cached.value;
         const value = Promise.all([
             this.api.get<HallRoomPreparation['room']>(`/api/v2/hall/rooms/${roomId}`),
             this.catalog('ALL'),
@@ -239,7 +278,7 @@ export class HallRoomGateway implements RoomLifecycleGateway {
                 configuration,
             };
         }).catch((error: unknown) => {
-            this.roomPreparationCache.delete(roomId);
+            if (this.roomPreparationCache.get(roomId)?.value === value) this.roomPreparationCache.delete(roomId);
             throw error;
         });
         this.roomPreparationCache.set(roomId, { expiresAt: Date.now() + HallRoomGateway.metadataCacheMs, value });
@@ -271,7 +310,9 @@ export class HallRoomGateway implements RoomLifecycleGateway {
     }
 
     private async leaveOnce(roomId: number, callId: string): Promise<unknown> {
+        const startedAt = Date.now();
         const identity = await this.leaveIdentity(roomId);
+        const identityMs = Date.now() - startedAt;
         let result: unknown;
         let leaveError: unknown = null;
         const leaveOperationId = ProductionApiClient.operationKey(`hall-room-leave:${roomId}`);
@@ -285,6 +326,13 @@ export class HallRoomGateway implements RoomLifecycleGateway {
                 leaveOperationId);
         } catch (error: unknown) {
             leaveError = error;
+        }
+        // The successful Hall receipt is written only after Room Authority
+        // confirms leaving and the authenticated account's Hall row is LEFT.
+        // Keep the existing verification/reconciliation when evidence is missing.
+        if (this.matchesAuthoritativeLeaveReceipt(roomId, result)) {
+            console.info('[RoomExitTiming]', { stage: 'AUTHORITY_LEAVE_RECEIPT', identityMs, elapsedMs: Date.now() - startedAt });
+            return result;
         }
         const active = await this.api.get<HallActiveRoom>('/api/v2/hall/rooms/active');
         if (active.active) throw new Error(`退出房间未完成，当前仍在房间 ${Number(active.roomId ?? 0)}`);
@@ -323,6 +371,15 @@ export class HallRoomGateway implements RoomLifecycleGateway {
         return result;
     }
 
+    private matchesAuthoritativeLeaveReceipt(roomId: number, result: unknown): boolean {
+        if (!this.authenticatedAccountId || !result || typeof result !== 'object' || Array.isArray(result)) return false;
+        const receipt = result as { status?: unknown; roomId?: unknown; accountId?: unknown };
+        if (receipt.status !== 'LEFT') return false;
+        const wireId = (value: unknown): string => typeof value === 'string' ? value
+            : typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : '';
+        return wireId(receipt.roomId) === String(roomId) && wireId(receipt.accountId) === this.authenticatedAccountId;
+    }
+
     private async isAuthoritativelyTerminal(roomId: number): Promise<boolean> {
         try {
             const room = await this.api.get<{ state?: unknown }>(`/api/v2/hall/rooms/${roomId}`);
@@ -348,8 +405,27 @@ export class HallRoomGateway implements RoomLifecycleGateway {
     public currentReplayCode(roomId: number, setId: number): Promise<HallCurrentReplayCode> {
         return this.api.get('/api/v2/hall/replay-codes/current', { roomId, setId });
     }
-    public async activeRoom(): Promise<HallRoomHandoff | null> {
+    /** Read only the authenticated account's current membership; never issue a room ticket here. */
+    public async readQuickStartMembership(): Promise<HallQuickStartMembership | null> {
+        const active = await this.api.get<HallActiveRoom & { scopeType?: unknown }>('/api/v2/hall/rooms/active');
+        if (active?.active === false) return null;
+        const roomId = Number(active?.roomId ?? 0);
+        const gameId = Number(active?.gameId ?? 0);
+        if (active?.active !== true || !Number.isSafeInteger(roomId) || roomId < 100000 || roomId > 999999
+            || !Number.isSafeInteger(gameId) || gameId <= 0 || !active.playVersion?.trim()) {
+            throw new Error('大厅未确认当前房间状态，请稍后重试');
+        }
+        return { roomId, gameId, clubId: Number(active.clubId ?? 0),
+            playVersion: active.playVersion.trim(), state: String(active.state ?? ''),
+            scopeType: String(active.scopeType ?? '') };
+    }
+
+    public async activeRoom(options: { readonly requireExplicitState?: boolean } = {}): Promise<HallRoomHandoff | null> {
         const room = await this.api.get<HallActiveRoom>('/api/v2/hall/rooms/active');
+        if (options.requireExplicitState && (!room || (room.active !== false
+            && (room.active !== true || !Number.isSafeInteger(Number(room.roomId)) || Number(room.roomId) <= 0)))) {
+            throw new Error('大厅未确认活动房间状态，请稍后重试');
+        }
         if (!room.active || !Number.isSafeInteger(Number(room.roomId))) return null;
         return this.handoffFromRoom({
             roomId: Number(room.roomId), gameId: Number(room.gameId), playVersion: String(room.playVersion ?? ''),
@@ -386,21 +462,105 @@ export class HallRoomGateway implements RoomLifecycleGateway {
      * same lifecycle boundary as a personal or direct room entry.
      */
     public async createClubTemplateRoom(roomKey: string, clubId: number): Promise<number> {
+        return (await this.commitClubTemplateRoom(roomKey, clubId)).roomId;
+    }
+
+    private async commitClubTemplateRoom(roomKey: string, clubId: number): Promise<{ roomId: number; receipt: HallClubTemplateReceipt }> {
         if (!roomKey.trim() || !Number.isSafeInteger(clubId) || clubId <= 0) {
             throw new Error('亲友圈桌信息无效，请刷新后重试');
         }
         const operationId = ProductionApiClient.operationKey(`hall-club-template:${clubId}:${roomKey}`);
-        const result = await this.api.mutate<{ roomId?: unknown; roomKey?: unknown }>(
+        const receipt = await this.api.mutate<HallClubTemplateReceipt>(
             'POST', '/api/v2/hall/club-template-rooms', { roomKey, clubId }, operationId);
-        const roomId = Number(result.roomId ?? result.roomKey ?? 0);
+        const roomId = Number(receipt?.roomId ?? receipt?.roomKey ?? 0);
         if (!Number.isSafeInteger(roomId) || roomId < 100000 || roomId > 999999) {
             throw new Error('亲友圈房间创建失败，请重试');
         }
-        return roomId;
+        return { roomId, receipt };
     }
+
+    private committedTemplateProjection(receipt: HallClubTemplateReceipt, roomId: number, clubId: number): HallRoomProjection | null {
+        if (receipt.resumed !== undefined && receipt.resumed !== false) return null;
+        if (receipt.roomId !== roomId || (receipt.roomKey !== undefined && Number(receipt.roomKey) !== roomId)
+            || receipt.scopeType !== 'CLUB' || Number(receipt.clubId) !== clubId
+            || (receipt.state !== 'OPEN' && receipt.state !== 'ACTIVE')) return null;
+        const { gameId, gameCode, playVersion, classificationRegionCode, bundleName, sceneName, route, configuration } = receipt;
+        if (typeof gameId !== 'number' || !Number.isSafeInteger(gameId) || gameId <= 0
+            || typeof gameCode !== 'string' || !gameCode.trim()
+            || typeof playVersion !== 'string' || !playVersion.trim()
+            || typeof classificationRegionCode !== 'string' || !classificationRegionCode.trim()
+            || typeof bundleName !== 'string' || !bundleName.trim() || typeof sceneName !== 'string' || !sceneName.trim()
+            || typeof route !== 'string' || !route.trim() || !hallRecord(receipt.rules)) return null;
+
+        // Hall commits the immutable rules and authority lease in the same
+        // response. Reuse it only if both are explicitly bound to this instance.
+        const runtime = hallRecord(receipt.runtimeIdentity);
+        const epoch = hallPositiveWireId(receipt.lifecycleEpoch);
+        const fence = hallPositiveWireId(receipt.fencingToken);
+        if (!runtime || runtime.lifecycleState !== 'ACTIVE' || typeof receipt.roomInstanceId !== 'string'
+            || !receipt.roomInstanceId.trim() || receipt.roomInstanceId !== runtime.roomInstanceId
+            || !epoch || epoch !== hallPositiveWireId(runtime.lifecycleEpoch)
+            || !fence || fence !== hallPositiveWireId(runtime.fencingToken)) return null;
+        const lock = hallRecord(receipt.roomLockMetadata);
+        const release = hallPositiveWireId(configuration?.releaseId);
+        const index = hallPositiveWireId(configuration?.indexGeneration);
+        const ui = hallRecord(configuration?.ui);
+        if (!configuration || Number(configuration.gameId) !== gameId || configuration.playVersion !== playVersion
+            || configuration.classificationRegionCode !== classificationRegionCode || !ui
+            || !lock || Number(lock.gameId) !== gameId || lock.playVersion !== playVersion
+            || lock.regionCode !== classificationRegionCode || !release || release !== hallPositiveWireId(lock.releaseId)
+            || !index || index !== hallPositiveWireId(lock.indexGeneration)
+            || typeof lock.sourceHash !== 'string' || !/^[a-f0-9]{64}$/.test(lock.sourceHash)
+            || lock.sourceHash !== ui.roomRuleSourceHash) return null;
+        // The Saga's authority lease says ACTIVE; its preceding Hall
+        // confirmation already made the new room OPEN.
+        return { roomId, clubId, gameId, gameCode, playVersion, classificationRegionCode, route,
+            bundleName, sceneName, scopeType: 'CLUB', state: 'OPEN', rules: receipt.rules, configuration };
+    }
+
     public async enterClubTemplateRoom(roomKey: string, clubId: number): Promise<HallRoomHandoff> {
-        const roomId = await this.createClubTemplateRoom(roomKey, clubId);
-        return this.resumeCommittedRoom(roomId);
+        const startedAt = Date.now();
+        const { roomId, receipt } = await this.commitClubTemplateRoom(roomKey, clubId);
+        const committedAt = Date.now();
+        const createdRoom = this.committedTemplateProjection(receipt, roomId, clubId);
+        let metadataSource: 'create-receipt' | 'room-details' = 'room-details';
+        let metadataMs = 0;
+        let ticketMs = 0;
+        const prepare = async (): Promise<HallRoomPreparation> => {
+            if (createdRoom?.configuration) {
+                const catalog = await this.catalog('ALL');
+                const game = catalog.find(item => Number(item.gameId) === createdRoom.gameId
+                    && item.gameCode?.trim().toLowerCase() === createdRoom.gameCode?.trim().toLowerCase()
+                    && item.playVersion === createdRoom.playVersion
+                    && item.classificationRegionCode === createdRoom.classificationRegionCode
+                    && Boolean(item.familyCode?.trim()));
+                if (game) {
+                    metadataSource = 'create-receipt';
+                    return { room: createdRoom, game, configuration: createdRoom.configuration };
+                }
+            }
+            // Don't reuse stale room-instance metadata when a receipt is old,
+            // partial or mismatched. This read remains authenticated.
+            const prepared = await this.prepare(roomId, true);
+            const actual = prepared.room;
+            if (Number(actual.roomId) !== roomId || Number(actual.clubId) !== clubId || actual.scopeType !== 'CLUB'
+                || (actual.gameCode && actual.gameCode.trim().toLowerCase() !== prepared.game.gameCode.trim().toLowerCase())) {
+                throw new Error('房间或亲友圈信息不符，请返回后重试');
+            }
+            return prepared;
+        };
+        const [prepared, ticket] = await Promise.all([
+            prepare().then(value => { metadataMs = Date.now() - committedAt; return value; }),
+            this.issueRoomTicket(roomId, resolveRuntimeEndpoints().hallWebSocketUrl)
+                .then(value => { ticketMs = Date.now() - committedAt; return value; }),
+        ]);
+        const handoff = await this.handoff(prepared.room, prepared.game.gameCode, prepared.game.familyCode,
+            prepared.configuration.ui, ticket);
+        console.info('[ClubHallEntryTiming]', {
+            variant: receipt.resumed === true ? 'resumed-template' : 'new-template',
+            metadataSource, commitMs: committedAt - startedAt, metadataMs, ticketMs, totalMs: Date.now() - startedAt,
+        });
+        return handoff;
     }
     public async refreshRoomConnection(roomId: number): Promise<HallRoomConnectionTicket> {
         if (!Number.isSafeInteger(roomId) || roomId < 100000 || roomId > 999999) throw new Error('房间号无效，无法重连');
@@ -542,6 +702,7 @@ export class HallRoomGateway implements RoomLifecycleGateway {
                 bundleName: String(active.bundleName ?? ''),
                 sceneName: String(active.sceneName ?? ''),
                 rules: active.rules,
+                clubId: Number(active.clubId ?? 0),
                 classificationRegionCode: String(active.classificationRegionCode ?? ''),
                 configuration: active.configuration,
             }, '活动房间玩法当前不可用，请联系房主重新创建');

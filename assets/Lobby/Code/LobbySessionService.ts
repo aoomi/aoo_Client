@@ -22,7 +22,11 @@ export class LobbySessionService {
         private readonly lobbyNode: Node,
     ) {}
 
-    public async start(): Promise<LegacyLobbyBootstrapState> {
+    public startListening(): void {
+        this.installListeners();
+    }
+
+    private installListeners(): number {
         this.disposed = false;
         this.stop();
         const epoch = ++this.epoch;
@@ -36,9 +40,12 @@ export class LobbySessionService {
             this.client.on('MqResponseBo', (body) => safe(() => this.handleRoomResponse(body, epoch))),
             this.client.on('playerchanged', (body) => safe(() => this.lobbyNode.emit('legacy-player-changed', body))),
         );
-        // Only current-room recovery belongs to lobby startup. The removed
-        // invitation/union responses had no consumers and their transport-level
-        // failures surfaced as global errors during screen entry and exit.
+        return epoch;
+    }
+
+    /** Compatibility bootstrap; SceneRouter already owns the current-room read. */
+    public async start(): Promise<LegacyLobbyBootstrapState> {
+        const epoch = this.installListeners();
         const currentRoom = await this.client.request<LegacyCurrentRoom>('game.C1101GetRoomID', {});
         if (this.disposed || epoch !== this.epoch) {
             return { currentRoom: { roomID: 0, practiceId: 0, gameType: 'NOT', roomKey: 0 } };

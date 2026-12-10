@@ -3,7 +3,6 @@ import { ProtocolClient } from '../../../Common/Code/Runtime/network/ProtocolCli
 import { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
 import { NumKeyHandle, NumKeyService } from '../../../Common/Code/Runtime/ui/NumKeyService';
 import { clubUserDisplayId, setClubDynamicLabel } from './ClubDynamicLabel';
-import { InfiniteScrollTrigger } from '../../../Common/Code/UI/InfiniteScrollTrigger';
 import { applyRemarkChange, remarkUserContext } from '../../../Modules/Profile/Code/RemarkController';
 
 interface PromotionContext {
@@ -16,7 +15,7 @@ interface PromotionContext {
 interface PromotionRow {
     consume?: number; sportsPointConsume?: number; theoryEntryFee?: number; playerTotalPoint?: number;
     sumSportsPoint?: number; sportsPointWarning?: number; personalSportsPointWarning?: number;
-    pid?: number; displayId?: number | string; name?: string; playerName?: string; remarkName?: string; number?: number; setCount?: number;
+    pid?: number; accountId?: number | string; displayId?: number | string; name?: string; playerName?: string; remarkName?: string; number?: number; setCount?: number;
     /** 大赢家场次，协议字段保持 winner。 */
     winner?: number;
     entryFee?: number; actualEntryFee?: number;
@@ -45,6 +44,18 @@ const MANAGER_DATE_BUTTONS = [
     'Btn_Today', 'Btn_Yesterday', 'Btn_BeforeYesterday', 'Btn_Day_0', 'Btn_Day_1', 'Btn_Day_2', 'Btn_Day_3',
 ] as const;
 const CLUB_BELONG_PATH = 'ui/club/ClubBelong';
+const CAPTAIN_POWER_PATH = 'ui/club/UIPromoterPowerOp';
+const CAPTAIN_POWER_FIELDS = [
+    ['kicking', 'kickingToggleContainer', '踢人'],
+    ['modifyValue', 'modifyValueToggleContainer', '从属修改'],
+    ['showShare', 'showShareToggleContainer', '查看分成'],
+    ['invite', 'inviteToggleContainer', '邀请'],
+] as const;
+type CaptainPower = Readonly<Record<typeof CAPTAIN_POWER_FIELDS[number][0], 0 | 1>>;
+interface CaptainPowerTarget {
+    readonly clubId: number; readonly pid: number; readonly label: string;
+    readonly manager: LegacyForm; readonly generation: number; readonly initial: CaptainPower;
+}
 
 const CAPTAIN_SORT_FIELDS = {
     UserNum: (row: PromotionRow): number => Number(row.number ?? 0),
@@ -60,11 +71,19 @@ const CAPTAIN_SORT_FIELDS = {
     // winner 表示大赢家场次。
     BigWinNum: (row: PromotionRow): number => Number(row.winner ?? 0),
 } as const;
+type CaptainSortField = keyof typeof CAPTAIN_SORT_FIELDS;
+const CAPTAIN_UNION_ONLY_COLUMNS: ReadonlySet<CaptainSortField> = new Set([
+    'Commission', 'ContributionCent', 'Record', 'UserCent', 'TeamAllCent', 'TeamWarning', 'UserWarning',
+]);
+const CAPTAIN_CLUB_COLUMNS = ['UserNum', 'RoomNum', 'BigWinNum'] as const;
 interface CaptainColumnBinding {
     panel: Node;
     toggles: Map<number, Toggle>;
     secondary: Map<number, Toggle>;
-    headers: Map<number, Node>;
+    title: Node;
+    headers: Map<CaptainSortField, Node>;
+    headerWidths: Map<CaptainSortField, number>;
+    headerSpan: number;
 }
 interface RecordUser { pid?: number; name?: string; point?: number; clubCent?: number }
 interface PromotionRecord { roomKey?: number | string; roomID?: number; gameType?: number; configName?: string; roomState?: number; endTime?: string | number; roomCard?: number; unionId?: number; playerList?: string | RecordUser[] }
@@ -76,7 +95,7 @@ export class UnionCaptainController {
     private context: PromotionContext = {};
     private form: LegacyForm | null = null;
     private type = 0;
-    private subordinateLoading = false;
+    private subordinateOpenPending = false;
     private selectedPid = 0;
     private setPid = 0;
     private searchParentPid = 0;
@@ -100,15 +119,20 @@ export class UnionCaptainController {
     private readonly captainNodes = new WeakSet<Node>();
     private readonly captainRows = new Map<Node, Set<Node>>();
     private readonly captainColumns = new Map<Node, CaptainColumnBinding>();
+    private readonly captainUnionMode = new WeakMap<Node, boolean>();
+    private readonly compactedCaptainRows = new WeakSet<Node>();
     private captainShowList: number[] = CAPTAIN_COLUMNS.map(column => column.id);
     private captainShowSecond: number[] = CAPTAIN_SECOND_COLUMNS.map(column => column.id);
     private captainData: PromotionRow[] = [];
-    private captainSortKey: keyof typeof CAPTAIN_SORT_FIELDS | null = null;
+    private captainSortKey: CaptainSortField | null = null;
     private captainSortAscending = false;
     private savingCaptainColumns = false;
     private managerRequest = 0;
     private captainReportRequest = 0;
     private readonly captainActionRequests = new Map<string, symbol>();
+    private powerTarget: CaptainPowerTarget | null = null;
+    private powerSaving = false;
+    private cancelCaptainRoleConfirmation: (() => void) | null = null;
     private readonly managerClosing = new WeakSet<Node>();
     private readonly numKeyService = new NumKeyService();
 
@@ -126,6 +150,7 @@ export class UnionCaptainController {
                 this.showManager(form, value);
             },
             onClose: (form) => {
+                this.cancelCaptainRoleConfirmation?.();
                 this.managerRequest += 1;
                 this.captainReportRequest += 1;
                 this.captainActionRequests.clear();
@@ -143,13 +168,6 @@ export class UnionCaptainController {
         }});
         this.forms.register('ui/club_2/UIPromoterSet_2', { zOrder: 10, lifecycle: {
             onCreate: (form) => this.bindSet(form, 'ui/club_2/UIPromoterSet_2'), onShow: (form, value) => this.showSet(form, value),
-        }});
-        this.forms.register('ui/club/UIPromoterXiaShuList', { zOrder: 10, lifecycle: {
-            onCreate: (form) => this.bindSubordinates(form), onShow: (form, value) => this.showSubordinates(form, value),
-            onClose: (form) => { this.managerRequest += 1; this.clearRows(form.node); this.form = null; },
-        }});
-        this.forms.register('ui/club/UIPromoterXiaShuAdd', { zOrder: 11, lifecycle: {
-            onCreate: (form) => this.bindSubordinateAdd(form), onShow: (form, value) => this.showSubordinateAdd(form, value),
         }});
         this.forms.register('ui/club/UIPromoterRecordUser', { zOrder: 11, lifecycle: {
             onCreate: (form) => this.bindRecords(form), onShow: (form, value) => this.showRecords(form, value),
@@ -182,7 +200,10 @@ export class UnionCaptainController {
         for (const path of ['ui/club/ClubPromoterView', 'ui/club_2/UIPromoterShowSetting_2']) this.forms.register(path, { zOrder: 11, lifecycle: {
             onCreate: (form) => this.bindShowSetting(form, path), onShow: (form, value) => this.showShowSetting(form, value),
         }});
-        this.forms.register('ui/club/UIPromoterPowerOp', { zOrder: 11, lifecycle: { onCreate: (form) => this.bindPower(form), onShow: (form, value) => this.showPower(form, value) }});
+        this.forms.register(CAPTAIN_POWER_PATH, { zOrder: 11, lifecycle: {
+            onCreate: form => this.bindPower(form), onShow: form => this.showPower(form),
+            onClose: () => { this.powerTarget = null; },
+        }});
         this.forms.register('ui/club/UIClubPromotionDetail', { zOrder: 11, lifecycle: { onCreate: (form) => this.click(form.node, 'btn_close', () => this.forms.close('ui/club/UIClubPromotionDetail')), onShow: (form, value) => this.showPromotionDetail(form, value) }});
         this.forms.register('ui/club/UIPromoterSM', { zOrder: 11, lifecycle: { onCreate: (form) => this.click(form.node, 'btn_close', () => this.forms.close('ui/club/UIPromoterSM')) }});
         this.forms.register('ui/club/UIPromoterMsg', { zOrder: 11, lifecycle: { onCreate: (form) => this.bindPromotionMsg(form), onShow: (form, value) => this.showPromotionMsg(form, value), onClose: (form) => { this.clearRows(form.node); this.activeForm = null; } }});
@@ -213,7 +234,8 @@ export class UnionCaptainController {
     }
 
     private bindManager(form: LegacyForm, path: string): void {
-        if (path === 'ui/club/UnionCaptain') {
+        // Both skin routes currently resolve to the saved UnionCaptain prefab.
+        if (form.node.name === 'UnionCaptain') {
             this.markCaptain(form.node);
             this.bindCaptainColumns(form.node);
             for (const name of ['btn_search', 'btn_addPromoter', 'searchInput', 'content', 'demo', ...Array.from({ length: 7 }, (_, i) => `btn_tian${i}`)]) {
@@ -227,13 +249,11 @@ export class UnionCaptainController {
             }
             const buttons = this.captainPath(demo, 'Btns');
             if (!buttons) throw new Error('[UnionCaptain] Demo 缺少必需节点 Btns');
-            for (const name of ['Btn_ModifyCent', 'Btn_SubordinateUser', 'Btn_SetCaptain', 'Btn_Record', 'Btn_Del', 'Btn_CancelCaptain', 'Btn_Dynamic', 'Btn_Commission', 'Btn_Belong', 'Btn_Permission', 'Btn_TeamWarning', 'Btn_UserWarning', 'Btn_MyCommission', 'Btn_Audit']) {
+            for (const name of ['Btn_ModifyCent', 'Btn_SubordinateUser', 'Btn_SetCaptain', 'Btn_Record', 'Btn_Del', 'Btn_SetMgr', 'Btn_CancelCaptain', 'Btn_Dynamic', 'Btn_Commission', 'Btn_Belong', 'Btn_Permission', 'Btn_CancelMgr', 'Btn_TeamWarning', 'Btn_UserWarning', 'Btn_MyCommission', 'Btn_Audit']) {
                 if (!this.captainPath(buttons, name)?.getComponent(Button)) throw new Error(`[UnionCaptain] Demo 缺少必需节点 ${name}`);
             }
             if (!this.captainPath(demo, 'Btn_Show')?.getComponent(Button)) throw new Error('[UnionCaptain] Demo 缺少必需节点 Btn_Show');
             this.bindCaptainReport(form.node);
-        }
-        if (path === 'ui/club/UnionCaptain') {
             const back = this.captainPath(form.node, 'Popup/Btn_Back');
             if (!back?.getComponent(Button)) throw new Error('[UnionCaptain] 缺少必需节点 Popup/Btn_Back');
             const close = (): void => {
@@ -335,18 +355,24 @@ export class UnionCaptainController {
         const secondaryPath = 'SecondaryPopup/ShowSet/AecondToggleNode';
         required(secondaryPath, node => !!node.getComponent(UITransform));
         const titlePath = 'Right/Title';
-        required(titlePath, node => !!node.getComponent(Layout));
+        const title = required(titlePath, node => !!node.getComponent(Layout));
         const toggles = new Map<number, Toggle>();
         const secondary = new Map<number, Toggle>();
-        const headers = new Map<number, Node>();
+        const headers = new Map<CaptainSortField, Node>();
+        const headerWidths = new Map<CaptainSortField, number>();
+        let headerSpan = 0;
         for (const column of CAPTAIN_COLUMNS) {
             toggles.set(column.id, required(`${primaryPath}/${column.toggle}`, node => !!node.getComponent(Toggle)).getComponent(Toggle)!);
-            headers.set(column.id, required(`${titlePath}/${column.name}`, node => !!node.getComponent(Label)));
         }
-        for (const name of Object.keys(CAPTAIN_SORT_FIELDS) as (keyof typeof CAPTAIN_SORT_FIELDS)[]) {
-            const header = required(`${titlePath}/${name}`, node => !!node.getComponent(Button));
+        for (const name of Object.keys(CAPTAIN_SORT_FIELDS) as CaptainSortField[]) {
+            const header = required(`${titlePath}/${name}`, node => !!node.getComponent(Button)
+                && !!node.getComponent(UITransform) && !!node.getComponent(Label));
+            const width = header.getComponent(UITransform)!.contentSize.width;
+            headers.set(name, header);
+            headerWidths.set(name, width);
+            headerSpan += width;
             const sort = (): void => {
-                if (this.form?.node !== root) return;
+                if (this.form?.node !== root || !header.active || !this.captainColumnVisible(root, name)) return;
                 this.captainSortAscending = this.captainSortKey === name ? !this.captainSortAscending : false;
                 this.captainSortKey = name;
                 this.render(this.captainData);
@@ -368,21 +394,68 @@ export class UnionCaptainController {
         const save = (): void => { void this.saveCaptainColumns(root); };
         sure.on(Button.EventType.CLICK, save, this);
         this.disposers.push(() => { if (sure.isValid) sure.off(Button.EventType.CLICK, save, this); });
-        this.captainColumns.set(root, { panel, toggles, secondary, headers });
+        this.captainColumns.set(root, { panel, toggles, secondary, title, headers, headerWidths, headerSpan });
         panel.active = false;
+    }
+    private captainColumnVisible(root: Node, name: CaptainSortField): boolean {
+        if (CAPTAIN_UNION_ONLY_COLUMNS.has(name) && !this.captainUnionMode.get(root)) return false;
+        const column = CAPTAIN_COLUMNS.find(candidate => candidate.name === name);
+        return !column || this.captainShowList.includes(column.id);
     }
     private applyCaptainColumns(root: Node): void {
         const binding = this.captainColumns.get(root);
         if (!binding) return;
-        for (const [id, toggle] of binding.toggles) toggle.isChecked = this.captainShowList.includes(id);
-        for (const [id, toggle] of binding.secondary) toggle.isChecked = this.captainShowSecond.includes(id);
-        for (const [id, header] of binding.headers) header.active = this.captainShowList.includes(id);
-        for (const row of this.captainRows.get(root) ?? []) {
-            for (const column of CAPTAIN_COLUMNS) {
-                const field = this.desc(row, column.row);
-                if (field) field.active = this.captainShowList.includes(column.id);
+        const union = this.captainUnionMode.get(root) === true;
+        const clubWidth = binding.headerSpan / CAPTAIN_CLUB_COLUMNS.filter(name => this.captainColumnVisible(root, name)).length;
+        for (const column of CAPTAIN_COLUMNS) {
+            const toggle = binding.toggles.get(column.id);
+            if (!toggle) continue;
+            toggle.node.active = union || !CAPTAIN_UNION_ONLY_COLUMNS.has(column.name);
+            toggle.isChecked = this.captainShowList.includes(column.id);
+        }
+        for (const [id, toggle] of binding.secondary) {
+            toggle.node.active = union;
+            toggle.isChecked = this.captainShowSecond.includes(id);
+        }
+        for (const [name, header] of binding.headers) {
+            const visible = this.captainColumnVisible(root, name);
+            header.active = visible;
+            const button = header.getComponent(Button);
+            if (button) button.interactable = visible;
+            const transform = header.getComponent(UITransform);
+            const width = !union && visible ? clubWidth : binding.headerWidths.get(name);
+            if (transform && width !== undefined && transform.contentSize.width !== width) {
+                transform.setContentSize(width, transform.contentSize.height);
             }
         }
+        binding.title.getComponent(Layout)?.updateLayout(true);
+        if (this.captainSortKey && !this.captainColumnVisible(root, this.captainSortKey)) this.captainSortKey = null;
+        for (const row of this.captainRows.get(root) ?? []) this.applyCaptainRowColumns(root, row);
+    }
+
+    private applyCaptainRowColumns(root: Node, row: Node): void {
+        const binding = this.captainColumns.get(root);
+        if (!binding) return;
+        const union = this.captainUnionMode.get(root) === true;
+        const data = this.captainPath(row, 'Data')?.getComponent(UITransform);
+        const demo = union && this.compactedCaptainRows.has(row) ? this.captainPath(root, 'Right/Msg/Demo') : null;
+        for (const [name, header] of binding.headers) {
+            const field = this.captainRowLabelNode(row, name);
+            if (!field) continue;
+            field.active = this.captainColumnVisible(root, name);
+            if (union) {
+                const authored = demo ? this.captainRowLabelNode(demo, name) : null;
+                if (authored) field.setPosition(authored.position);
+            } else if (data && field.active) {
+                // The native title is laid out horizontally while row cells
+                // have fixed authored coordinates. Align by the same header
+                // centers without moving the player block or action buttons.
+                const local = data.convertToNodeSpaceAR(header.worldPosition);
+                field.setPosition(local.x, field.position.y, field.position.z);
+            }
+        }
+        if (union) this.compactedCaptainRows.delete(row);
+        else this.compactedCaptainRows.add(row);
     }
     private async saveCaptainColumns(root: Node): Promise<void> {
         const binding = this.captainColumns.get(root);
@@ -409,6 +482,10 @@ export class UnionCaptainController {
         this.form = form; this.context = this.value(value); this.type = 0;
         this.setManagerDateMenu(form.node, false);
         if (this.captainColumns.has(form.node)) {
+            // ClubMain passes the current club's authoritative projection. Both
+            // skin routes represent that scope; viewer roles cannot change it.
+            const unionId = Number(this.context.unionId ?? 0);
+            this.captainUnionMode.set(form.node, Number.isSafeInteger(unionId) && unionId > 0);
             this.captainData = [];
             this.captainSortKey = null;
             this.captainSortAscending = false;
@@ -526,7 +603,8 @@ export class UnionCaptainController {
                 return leftSelf - rightSelf;
             });
             this.captainData = rows.slice();
-            const field = this.captainSortKey ? CAPTAIN_SORT_FIELDS[this.captainSortKey] : null;
+            const field = this.captainSortKey && this.captainColumnVisible(scope, this.captainSortKey)
+                ? CAPTAIN_SORT_FIELDS[this.captainSortKey] : null;
             if (field && rows.length > 1) {
                 const direction = this.captainSortAscending ? 1 : -1;
                 const sorted = rows.slice(1).map((row, index) => ({ row, index }));
@@ -560,11 +638,11 @@ export class UnionCaptainController {
                 this.captainRowLabel(node, 'ContributionCent', this.metric(row.scorePoint));
                 this.captainRowLabel(node, 'TeamWarning', this.metric(row.sportsPointWarning ?? row.clubCentWarning));
                 this.captainRowLabel(node, 'UserWarning', this.metric(row.personalSportsPointWarning ?? row.personalClubCentWarning));
-                for (const column of CAPTAIN_COLUMNS) {
-                    const field = this.desc(node, column.row);
-                    if (field) field.active = this.captainShowList.includes(column.id);
-                }
             }
+            const append = (): void => {
+                content.addChild(node);
+                if (captain) this.applyCaptainRowColumns(scope, node);
+            };
             const control = this.desc(node, 'controlNode'); if (control) control.active = false; const pid = Number(row.pid ?? 0);
             const openRemark = (): void => {
                 void this.forms.show('UILobbyRemark', {
@@ -583,26 +661,83 @@ export class UnionCaptainController {
             const isSelf = pid > 0 && pid === this.playerId;
             if (isSelf) {
                 this.active(node, 'btn_ShowBtn', false); this.active(node, 'btn_control', false);
-                this.setManagerRowExpanded(node, false); content.addChild(node); continue;
+                this.setManagerRowExpanded(node, false); append(); continue;
             }
             this.rowClick(scope, node, 'btn_ShowBtn', () => this.toggleManagerRow(node)); this.rowClick(scope, node, 'btn_control', () => this.toggleManagerRow(node));
             this.action(scope, control, 'btn_setClubCent', Number(this.context.unionId ?? 0) > 0 && pid !== Number(this.context.pid ?? 0), () => { void this.openSportsPoint(row); });
-            this.action(scope, control, 'btn_setPromoter', Number(row.level ?? 0) <= 0, () => { void this.appoint(pid, 0); }); this.action(scope, control, 'btn_cancelPromoter', Number(row.level ?? 0) > 0, () => { void this.confirmAction('取消后该队长下的成员归属将变化，确定取消吗？', () => this.appoint(pid, 1)); });
-            this.action(scope, control, 'btn_delPromoter', Number(this.context.minister ?? 0) === 2 && pid !== Number(this.context.promotionManagePid ?? 0), () => { void this.confirmAction('确定移除该队长并踢出俱乐部吗？', () => this.remove(pid)); });
-            this.action(scope, control, 'btn_xiaji', Number(row.level ?? 0) > 0, () => { void this.forms.show('ui/club/UIPromoterXiaShuList', { ...this.context, partnerPid: pid }); });
+            this.action(scope, control, 'btn_setPromoter', Number(row.level ?? 0) <= 0, () => { void this.appoint(pid, 0); });
+            this.action(scope, control, 'btn_cancelPromoter', Number(row.level ?? 0) > 0,
+                () => { void this.confirmCaptainMemberAction(form, node, row, 'revoke-captain'); });
+            this.action(scope, control, 'btn_delPromoter', this.canKickCaptainListMember(row),
+                () => { void this.confirmCaptainMemberAction(form, node, row, 'kick-member'); });
+            this.action(scope, control, 'btn_xiaji', Number(row.level ?? 0) > 0, () => {
+                void this.openCaptainSubordinates(Number(row.accountId ?? pid), clubUserDisplayId(row, pid), String(row.name ?? ''));
+            });
             this.action(scope, control, 'btn_changePromoter', Number(this.context.minister ?? 0) === 2, () => { void this.openChangePromoter(row); });
-            this.action(scope, control, 'btn_record', pid !== Number(this.context.pid ?? 0), () => { void this.forms.show('ui/club/UIPromoterRecordUser', { ...this.context, pid, partnerPid: 0 }); });
+            this.action(scope, control, 'btn_record', pid !== Number(this.context.pid ?? 0), () => {
+                void this.openCaptainMemberRecords(row);
+            });
             this.action(scope, control, 'btn_jjdz', Number(this.context.unionId ?? 0) > 0 && pid !== Number(this.context.pid ?? 0), () => {
                 void this.forms.show('ui/club/ClubDynamic', { ...this.context, pid });
             });
             this.action(scope, control, 'btn_ClubCentWarning', showsSecondary(1) && Number(this.context.unionId ?? 0) > 0 && Number(row.level ?? 0) > 0, () => { void this.openWarning(row, false); });
             this.action(scope, control, 'btn_spWarningPersonal', showsSecondary(2) && Number(this.context.unionId ?? 0) > 0, () => { void this.openWarning(row, true); });
             this.action(scope, control, 'btn_bmffc', Number(this.context.unionId ?? 0) > 0 && pid !== Number(this.context.pid ?? 0), () => { void this.openShare(row, false); }); this.action(scope, control, 'btn_selfFenCheng', showsSecondary(0) && pid === Number(this.context.pid ?? 0), () => { void this.openShare(row, true); });
-            this.action(scope, control, 'btn_powerOp', Number(this.context.minister ?? 0) === 2, () => { void this.openPower(row); });
+            if (captain) {
+                const oldPermission = control?.getChildByName('Btn_Permission');
+                const cancelManager = control?.getChildByName('Btn_CancelMgr');
+                if (oldPermission && cancelManager) {
+                    // The saved Permission artwork says “取消管理” too. Use only
+                    // the real revocation control, in the same grid slot.
+                    cancelManager.setPosition(oldPermission.position);
+                    cancelManager.setSiblingIndex(oldPermission.getSiblingIndex());
+                    oldPermission.active = false;
+                }
+                this.action(scope, control, 'Btn_SetMgr', this.canGrantCaptainRowAdmin(form, row),
+                    () => { void this.confirmCaptainMemberAction(form, node, row, 'grant-admin'); });
+                this.action(scope, control, 'Btn_CancelMgr', this.canChangeCaptainRowAdmin(row, 0),
+                    () => { void this.confirmCaptainMemberAction(form, node, row, 'revoke-admin'); });
+            } else {
+                // Actual legacy “权限管理” remains a separate editor and fails
+                // closed when its four authoritative settings are unavailable.
+                this.action(scope, control, 'btn_powerOp', Number(this.context.minister ?? 0) === 2, () => { void this.openPower(row); });
+            }
             this.action(scope, control, 'btn_Examine', Number(row.examineStatus ?? 0) === 1, () => { void this.confirmAction(`确认审核该队长当前总积分 ${row.totalPoint ?? 0}？`, () => this.examine(row)); });
-            content.addChild(node);
+            append();
         }
         content.getComponent(Layout)?.updateLayout();
+    }
+
+    private async openCaptainSubordinates(accountId: number, displayId: string, name: string): Promise<void> {
+        const clubId = this.clubId();
+        if (this.subordinateOpenPending || this.forms.isShown('ui/club/ClubUsers')) return;
+        if (!Number.isSafeInteger(clubId) || clubId <= 0 || !Number.isSafeInteger(accountId) || accountId <= 0) {
+            await this.tip('缺少原亲友圈或队长信息');
+            return;
+        }
+        this.subordinateOpenPending = true;
+        try {
+            // Stack the supported member prefab above this page; do not reset
+            // the captain search, period, scroll or expanded row on return.
+            await this.forms.show('ui/club/ClubUsers', { clubId,
+                captainSubordinates: Object.freeze({ accountId, displayId, name }) });
+        } catch (error: unknown) {
+            await this.tip(error instanceof Error ? error.message : '无法打开下级玩家列表');
+        } finally { this.subordinateOpenPending = false; }
+    }
+
+    private async openCaptainMemberRecords(row: PromotionRow): Promise<void> {
+        const clubId = this.clubId();
+        // The roster supplies the internal account separately from the public ID.
+        const targetAccountId = String(row.accountId ?? row.pid ?? '').trim();
+        if (!Number.isSafeInteger(clubId) || clubId <= 0 || !/^[1-9]\d{0,18}$/.test(targetAccountId)) {
+            await this.tip('缺少原亲友圈或玩家信息');
+            return;
+        }
+        this.lobbyNode.emit('legacy-open-records', {
+            source: 'CLUB_MEMBER', clubId, targetAccountId,
+            targetDisplayId: String(row.displayId ?? ''), targetName: String(row.playerName ?? row.name ?? ''),
+        });
     }
 
     /** 2.22 behavior: only the selected row expands and every sibling row collapses. */
@@ -646,6 +781,166 @@ export class UnionCaptainController {
         } catch (e) { await this.tip(e instanceof Error ? e.message : '审核失败'); }
     }
 
+    private ownsCaptainListMember(row: PromotionRow): boolean {
+        const pid = Number(row.pid ?? 0);
+        const clubId = this.clubId();
+        // An alliance title alone never authorizes writes in a different circle.
+        return Number(this.context.minister ?? 0) === 2
+            && Number.isSafeInteger(clubId) && clubId > 0 && row.clubSign === clubId && row.createId === this.playerId
+            && Number.isSafeInteger(pid) && pid > 0 && pid !== this.playerId;
+    }
+
+    private canGrantCaptainRowAdmin(form: LegacyForm, row: PromotionRow): boolean {
+        // The two skins share the same prefab. Ordinary clubs no longer expose
+        // this entry on the captain page; alliance mode keeps its existing permissions.
+        return this.captainUnionMode.get(form.node) === true && this.canChangeCaptainRowAdmin(row, 1);
+    }
+
+    private canChangeCaptainRowAdmin(row: PromotionRow, minister: 0 | 1): boolean {
+        // myisminister describes the row target. 'level' is the separate captain role.
+        return this.ownsCaptainListMember(row) && row.myisminister === (minister === 1 ? 0 : 1);
+    }
+
+    private canKickCaptainListMember(row: PromotionRow): boolean {
+        return this.ownsCaptainListMember(row) && (row.myisminister === 0 || row.myisminister === 1)
+            && Number(row.pid) !== Number(this.context.promotionManagePid ?? 0);
+    }
+
+    private async confirmCaptainMemberAction(owner: LegacyForm, rowNode: Node, row: PromotionRow,
+        action: 'grant-admin' | 'revoke-admin' | 'revoke-captain' | 'kick-member'): Promise<void> {
+        const key = 'captain:confirm-member-action';
+        const minister = action === 'grant-admin' ? 1 : 0;
+        const clubId = this.clubId();
+        const pid = Number(row.pid ?? 0);
+        const generation = this.managerRequest;
+        const context = this.context;
+        const isCurrent = (): boolean => this.form === owner && this.context === context && owner.isShown()
+            && this.clubId() === clubId && this.managerRequest === generation;
+        const canApply = (): boolean => {
+            if (action === 'kick-member') return this.canKickCaptainListMember(row);
+            if (action === 'revoke-captain') return Number(row.level ?? 0) > 0;
+            if (action === 'grant-admin') return this.canGrantCaptainRowAdmin(owner, row);
+            return this.canChangeCaptainRowAdmin(row, 0);
+        };
+        const stillSelected = (): boolean => isCurrent() && rowNode.isValid && rowNode.activeInHierarchy
+            && rowNode.name === String(pid) && (!this.captainNodes.has(owner.node) || !!this.captainRows.get(owner.node)?.has(rowNode))
+            && canApply();
+        if (!Number.isSafeInteger(clubId) || clubId <= 0 || !Number.isSafeInteger(pid) || pid <= 0 || pid === this.playerId
+            || !stillSelected() || this.captainActionRequests.has(key) || this.cancelCaptainRoleConfirmation
+            || this.forms.isShown('UIMessage')) return;
+        if (action === 'kick-member' && row.level !== 0) {
+            await this.tip(this.captainListKickRoleHint(row));
+            return;
+        }
+        const token = Symbol(key);
+        this.captainActionRequests.set(key, token);
+        const name = String(row.name || row.playerName || '').replace(/[<>&\r\n]/g, '').trim();
+        const displayId = String(clubUserDisplayId(row, pid)).replace(/[<>&\r\n]/g, '') || String(pid);
+        const target = `${name ? `「${name}」` : '该成员'}（ID：${displayId}）`;
+        const message = {
+            'grant-admin': `确定将${target}设为本亲友圈管理员吗？队长身份不变。`,
+            'revoke-admin': `确定取消${target}的亲友圈管理员权限吗？不会取消队长身份或移出亲友圈。`,
+            'revoke-captain': `确定取消${target}的队长身份吗？如果仍有直属下级，请先调整他们的归属。`,
+            'kick-member': `确定将${target}踢出本亲友圈吗？`,
+        }[action];
+        try {
+            const confirmed = await this.askCaptainMemberAction(message, stillSelected);
+            if (!confirmed || !stillSelected() || this.captainActionRequests.get(key) !== token) return;
+            if (action === 'revoke-captain') {
+                await this.appoint(pid, 1);
+            } else if (action === 'kick-member') {
+                await this.kickCaptainListMember(clubId, pid, stillSelected, isCurrent);
+            } else {
+                await this.client.request('club.CClubSetMinister', { clubId, pid, minister });
+                if (isCurrent()) await this.load();
+            }
+        } catch (error: unknown) {
+            if (isCurrent()) {
+                const message = error instanceof Error ? error.message : '操作失败';
+                await this.tip(action === 'kick-member' && message === 'active game'
+                    ? '本亲友圈有牌局进行中，暂不能踢出成员。'
+                    : action === 'kick-member' && message === 'insufficient role'
+                        ? '你没有权限踢出该成员。' : message);
+            }
+        } finally {
+            if (this.captainActionRequests.get(key) === token) this.captainActionRequests.delete(key);
+        }
+    }
+
+    private captainListKickRoleHint(row: PromotionRow): string {
+        return Number(row.level) > 0 ? '请先调整直属下级并取消队长身份，再踢出该成员。' : '服务未确认该成员的队长身份，未执行踢出。';
+    }
+
+    private async kickCaptainListMember(clubId: number, pid: number, stillSelected: () => boolean, isCurrent: () => boolean): Promise<void> {
+        // Read the current member, not the pre-confirmation row's team snapshot.
+        const list = await this.client.request<PromotionResult>('club.CClubPromotionLevelIncludeAll', { clubId, query: String(pid), type: this.type });
+        if (!stillSelected()) return;
+        const member = list.clubPromotionLevelItemList?.find(row => Number(row.pid) === pid);
+        if (!member || !this.canKickCaptainListMember(member) || !Number.isSafeInteger(member.number) || Number(member.number) < 0) {
+            await this.tip('无法确认该成员当前的身份或下级关系，未执行踢出。');
+            return;
+        }
+        // The existing kick transaction does not atomically check captain hierarchy.
+        // This entry never sends the kick for a row still marked as a captain.
+        if (member.level !== 0) {
+            await this.tip(this.captainListKickRoleHint(member));
+            return;
+        }
+        if (member.number !== 0) {
+            await this.tip('该成员还有直属下级，请先调整他们的归属。');
+            return;
+        }
+        const gate = await this.client.request<{ type?: number }>('club.CClubKickOutNeedConfirm', { clubId, pid });
+        if (!stillSelected()) return;
+        if (gate?.type !== 0) {
+            await this.tip(gate?.type === 1 ? '该成员身上或保险箱有竞技点，不能踢出。' : '服务未确认该成员可以踢出。');
+            return;
+        }
+        await this.client.request('club.CClubChangePlayerStatus', { clubId, pid, status: 8 });
+        if (isCurrent()) await this.load();
+    }
+
+    private async askCaptainMemberAction(message: string, stillSelected: () => boolean): Promise<boolean> {
+        const confirm = await this.forms.show('UIMessage', null, null, message);
+        if (!confirm) return false;
+        const findButton = (native: string, legacy: string): Node | null => {
+            const node = confirm.find(native) ?? this.desc(confirm.node, legacy);
+            return node?.getComponent(Button) ? node : null;
+        };
+        const sure = findButton('Btn_Sure', 'btnSure');
+        const cancel = findButton('Btn_Cancel', 'btnCancel');
+        const close = findButton('Btn_Close', 'btnClose');
+        if (!sure || !cancel || !close || !stillSelected()) {
+            if (confirm.isShown()) this.forms.close('UIMessage');
+            if (stillSelected()) await this.tip('系统确认窗口未就绪，未执行操作');
+            return false;
+        }
+        return new Promise<boolean>(resolve => {
+            let settled = false;
+            const finish = (accepted: boolean): void => {
+                if (settled) return;
+                settled = true;
+                sure.off(Button.EventType.CLICK, accept);
+                cancel.off(Button.EventType.CLICK, dismiss);
+                close.off(Button.EventType.CLICK, dismiss);
+                confirm.node.off(Node.EventType.PARENT_CHANGED, detached);
+                if (this.cancelCaptainRoleConfirmation === dismiss) this.cancelCaptainRoleConfirmation = null;
+                if (confirm.isShown()) this.forms.close('UIMessage');
+                resolve(accepted);
+            };
+            const accept = (): void => finish(stillSelected());
+            const dismiss = (): void => finish(false);
+            const detached = (): void => { void Promise.resolve().then(() => { if (!confirm.isShown()) dismiss(); }); };
+            this.cancelCaptainRoleConfirmation = dismiss;
+            cancel.active = true;
+            close.active = true;
+            sure.on(Button.EventType.CLICK, accept);
+            cancel.on(Button.EventType.CLICK, dismiss);
+            close.on(Button.EventType.CLICK, dismiss);
+            confirm.node.on(Node.EventType.PARENT_CHANGED, detached);
+        });
+    }
+
     private async appoint(pid: number, type: number): Promise<void> {
         if (!Number.isSafeInteger(pid) || pid <= 0 || pid === this.playerId || (type !== 0 && type !== 1)) return;
         const form = this.form;
@@ -660,13 +955,15 @@ export class UnionCaptainController {
             await this.load();
         } catch (e) {
             if (this.captainActionRequests.get(key) === token && this.form === form && this.managerRequest === generation) {
-                await this.tip(e instanceof Error ? e.message : '队长任免失败');
+                const message = e instanceof Error ? e.message : '队长任免失败';
+                await this.tip(type === 1 && message.includes('captain has direct subordinates')
+                    ? '该队长还有直属下级，请先调整他们的归属。'
+                    : message);
             }
         } finally {
             if (this.captainActionRequests.get(key) === token) this.captainActionRequests.delete(key);
         }
     }
-    private async remove(pid: number): Promise<void> { try { await this.client.request('club.CClubSubordinateLevelDelete', { clubId: this.clubId(), pid }); await this.load(); } catch (e) { await this.tip(e instanceof Error ? e.message : '移除队长失败'); } }
 
     private bindAdd(form: LegacyForm, path: string, level: boolean): void { this.click(form.node, 'btn_close', () => this.forms.close(path)); this.click(form.node, 'btn_search', () => { void this.findAdd(form, level); }); this.click(form.node, 'btn_hehuo_add', () => { void this.commitAdd(path, level); }); this.click(form.node, 'btn_hehuo_yaoqing', () => { void this.commitAdd(path, level); }); }
     private showAdd(form: LegacyForm, value: unknown): void { this.context = this.value(value); this.selectedPid = 0; const edit = this.desc(form.node, 'EditBox')?.getComponent(EditBox); if (edit) edit.string = ''; this.active(form.node, 'user', false); this.active(form.node, 'btn_hehuo_add', false); this.active(form.node, 'btn_hehuo_yaoqing', false); }
@@ -829,51 +1126,6 @@ export class UnionCaptainController {
         this.searchParentPid = 0;
     }
 
-    private bindSubordinates(form: LegacyForm): void {
-        this.click(form.node, 'btn_close', () => this.forms.close('ui/club/UIPromoterXiaShuList'));
-        this.active(form.node, 'btn_next', false);
-        this.active(form.node, 'btn_last', false);
-        this.active(form.node, 'page', false);
-        const scroll = this.desc(form.node, 'layout')?.parent?.parent?.getComponent(ScrollView);
-        if (scroll) this.disposers.push(InfiniteScrollTrigger.bind(scroll, () => {
-            if (!this.subordinateLoading) { this.type += 1; void this.loadSubordinates(false); }
-        }));
-        this.click(form.node, 'btn_search', () => { this.type = 1; void this.loadSubordinates(true); });
-        this.click(form.node, 'btn_hehuo_yaoqing', () => { void this.forms.show('ui/club/UIPromoterXiaShuAdd', this.context); });
-    }
-
-    private showSubordinates(form: LegacyForm, value: unknown): void {
-        this.form = form; this.context = this.value(value); this.type = 1;
-        const edit = this.desc(form.node, 'EditBox')?.getComponent(EditBox); if (edit) edit.string = '';
-        this.active(form.node, 'btn_hehuo_yaoqing', Number(this.context.minister ?? 0) !== 2);
-        void this.loadSubordinates(true);
-    }
-
-    private async loadSubordinates(refresh = false): Promise<void> {
-        const form = this.form; if (!form || this.subordinateLoading) return; const edit = this.desc(form.node, 'EditBox')?.getComponent(EditBox); const query = edit?.string.trim() ?? '';
-        if (query && !/^\d+$/.test(query)) { await this.tip('请输入纯数字的成员ID'); return; }
-        this.subordinateLoading = true;
-        try {
-            const rows = await this.client.request<Array<{ pid?: number; displayId?: number | string; name?: string; curActiveValue?: number }>>('club.CClubSubordinateList', { clubId: this.clubId(), pageNum: this.type, pid: Number(this.context.partnerPid ?? 0), query });
-            if (!rows.length && !refresh && this.type > 1) { this.type -= 1; return; }
-            const content = this.desc(form.node, 'layout'); const demo = this.desc(form.node, 'hehuo_demo'); if (!content || !demo) return;
-            if (refresh) { this.clearRows(form.node); for (const child of [...content.children]) if (child !== demo) child.destroy(); } demo.active = false;
-            for (const row of rows) { const node = instantiate(demo); node.name = String(row.pid ?? 0); node.active = true; this.label(node, 'name', String(row.name ?? '')); this.label(node, 'id', `ID:${clubUserDisplayId(row)}`); this.label(node, 'lb_active', String(row.curActiveValue ?? 0));
-                const pid = Number(row.pid ?? 0); const isOwner = pid === Number(this.context.partnerPid ?? 0); this.active(node, 'btn_hehuo_xiugai', !isOwner);
-                this.rowClick(form.node, node, 'btn_hehuo_xiugai', () => { if (Number(this.context.partnerPid ?? 0) === Number(this.context.promotionManagePid ?? -1)) void this.confirmAction('确定删除该下属关系吗？', () => this.removeSubordinate(pid)); else void this.forms.show(CLUB_BELONG_PATH, { ...this.context, pid, player: row }); });
-                this.rowClick(form.node, node, 'btn_hehuo_zhanji', () => { void this.forms.show('ui/club/UIPromoterRecordUser', { ...this.context, pid, partnerPid: this.context.partnerPid }); }); content.addChild(node); }
-            content.getComponent(Layout)?.updateLayout();
-        } catch (error: unknown) { if (!refresh && this.type > 1) this.type -= 1; await this.tip(error instanceof Error ? error.message : '获取下属列表失败'); }
-        finally { this.subordinateLoading = false; }
-    }
-
-    private async removeSubordinate(pid: number): Promise<void> { try { await this.client.request('club.CClubPartnerChange', { clubId: this.clubId(), pid, partnerPid: 0 }); this.type = 1; await this.loadSubordinates(true); } catch (e) { await this.tip(e instanceof Error ? e.message : '删除下属失败'); } }
-
-    private bindSubordinateAdd(form: LegacyForm): void { this.click(form.node, 'btn_close', () => this.forms.close('ui/club/UIPromoterXiaShuAdd')); this.click(form.node, 'btn_search', () => { void this.findSubordinate(form); }); this.click(form.node, 'btn_yaoqing', () => { void this.addSubordinate(form); }); }
-    private showSubordinateAdd(form: LegacyForm, value: unknown): void { this.context = this.value(value); this.selectedPid = 0; const edit = this.desc(form.node, 'EditBox')?.getComponent(EditBox); if (edit) edit.string = ''; this.active(form.node, 'ToggleContainer', Number(this.context.isPromotionManage ?? 0) > 0); this.active(form.node, 'user', false); this.active(form.node, 'btn_yaoqing', false); }
-    private async findSubordinate(form: LegacyForm): Promise<void> { const text = this.desc(form.node, 'EditBox')?.getComponent(EditBox)?.string.trim() ?? ''; if (!/^\d+$/.test(text)) { await this.tip('请输入纯数字的成员ID'); return; } try { const result = await this.client.request<{ player?: { pid?: number; name?: string }; type?: number }>('club.CClubSubordinateLevelPidInfo', { clubId: this.clubId(), pid: Number(text) }); this.selectedPid = Number(result.player?.pid ?? 0); this.active(form.node, 'user', true); this.label(form.node, 'name', String(result.player?.name ?? '')); this.label(form.node, 'id', `ID:${this.selectedPid}`); this.active(form.node, 'btn_yaoqing', Number(result.type ?? 0) === 0); if (Number(result.type ?? 0) === 1) await this.tip('该成员已经加入该俱乐部'); else if (Number(result.type ?? 0) === 2) await this.tip('该成员已经绑定队长'); } catch (e) { await this.tip(e instanceof Error ? e.message : '查找成员失败'); } }
-    private async addSubordinate(form: LegacyForm): Promise<void> { if (!this.selectedPid) return; const type = this.desc(form.node, 'toggle2')?.getComponent(Toggle)?.isChecked ? 1 : 0; try { await this.client.request('club.CClubSubordinateLevelPidAdd', { clubId: this.clubId(), pid: this.selectedPid, type }); this.forms.close('ui/club/UIPromoterXiaShuAdd'); this.type = 1; await this.loadSubordinates(true); await this.tip('操作成功'); } catch (e) { await this.tip(e instanceof Error ? e.message : '添加下属失败'); } }
-
     private bindRecords(form: LegacyForm): void {
         this.click(form.node, 'btn_close', () => this.forms.close('ui/club/UIPromoterRecordUser'));
         this.click(form.node, 'btn_zhanji_next', () => { if (this.recordPage < this.recordPages) { this.recordPage += 1; void this.loadRecords(); } });
@@ -994,20 +1246,104 @@ export class UnionCaptainController {
     }
     private async saveShowSetting(form: LegacyForm, path: string): Promise<void> { const showList = this.toggleValues(this.desc(form.node, 'allToggleNode')); if (showList.length > 9) { await this.tip('最多只能勾选9个显示数据'); return; } try { await this.client.request('club.CClubSavePromotionShowLits', { clubId: this.activeClubId(), showList, showListSecond: this.toggleValues(this.desc(form.node, 'secondToggleNode')) }); this.forms.close(path); await this.tip('修改成功，请重新打开队长界面刷新数据'); } catch (e) { await this.tip(e instanceof Error ? e.message : '保存显示字段失败'); } }
 
-    private bindPower(form: LegacyForm): void { this.click(form.node, 'btn_close', () => this.forms.close('ui/club/UIPromoterPowerOp')); this.click(form.node, 'btn_sure', () => { void this.savePower(form); }); }
-    private showPower(form: LegacyForm, value: unknown): void { const context = this.value(value) as PromotionContext & { kicking?: number; modifyValue?: number; showShare?: number; invite?: number }; this.activeContext = context; this.setChoice(form.node, 'kickingToggleContainer', Number(context.kicking ?? 0)); this.setChoice(form.node, 'modifyValueToggleContainer', Number(context.modifyValue ?? 0)); this.setChoice(form.node, 'showShareToggleContainer', Number(context.showShare ?? 0)); this.setChoice(form.node, 'inviteToggleContainer', Number(context.invite ?? 0)); }
+    private bindPower(form: LegacyForm): void {
+        const dismiss = (): void => this.forms.close(CAPTAIN_POWER_PATH);
+        for (const path of ['bg_create/btn_close', 'btn_close']) {
+            form.find(path)?.on(Button.EventType.CLICK, dismiss, this);
+        }
+        form.find('btn_sure')?.on(Button.EventType.CLICK, () => { void this.savePower(form); }, this);
+    }
+    private showPower(form: LegacyForm): void {
+        const target = this.powerTarget;
+        if (!target) return;
+        for (const [key, node] of CAPTAIN_POWER_FIELDS) this.setChoice(form.node, node, target.initial[key]);
+        const share = form.find('showShareNode/New Label')?.getComponent(Label);
+        if (share) share.string = '查看分成：';
+    }
     private setChoice(root: Node, name: string, value: number): void { const container = this.desc(root, name); const yes = container?.children.find((node) => node.name === 'toggle1')?.getComponent(Toggle); const no = container?.children.find((node) => node.name === 'toggle2')?.getComponent(Toggle); if (yes) yes.isChecked = value !== 0; if (no) no.isChecked = value === 0; }
-    private choice(root: Node, name: string): number { const container = this.desc(root, name); return container?.children.find((node) => node.name === 'toggle1')?.getComponent(Toggle)?.isChecked ? 1 : 0; }
-    private async savePower(form: LegacyForm): Promise<void> { try { await this.client.request('club.CClubPromotionLevelPowerOp', { clubId: this.activeClubId(), pid: Number(this.activeContext.pid ?? 0), kicking: this.choice(form.node, 'kickingToggleContainer'), modifyValue: this.choice(form.node, 'modifyValueToggleContainer'), showShare: this.choice(form.node, 'showShareToggleContainer'), invite: this.choice(form.node, 'inviteToggleContainer') }); this.forms.close('ui/club/UIPromoterPowerOp'); await this.load(); await this.tip('修改成功'); } catch (e) { await this.tip(e instanceof Error ? e.message : '修改推广权限失败'); } }
+    private readCaptainPower(raw: unknown): CaptainPower | null {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+        const record = raw as Record<string, unknown>;
+        if (!CAPTAIN_POWER_FIELDS.every(([key]) => record[key] === 0 || record[key] === 1)) return null;
+        return Object.freeze(Object.fromEntries(CAPTAIN_POWER_FIELDS.map(([key]) => [key, record[key]]))) as CaptainPower;
+    }
+    private async savePower(form: LegacyForm): Promise<void> {
+        const target = this.powerTarget;
+        if (!target || this.powerSaving || this.forms.isShown('UIMessage')) return;
+        const stillEditing = (): boolean => this.powerTarget === target && form.isShown()
+            && this.form === target.manager && this.managerRequest === target.generation && this.clubId() === target.clubId;
+        if (!stillEditing()) return;
+        const selection: Record<string, number> = {};
+        const changes: string[] = [];
+        for (const [key, nodeName, label] of CAPTAIN_POWER_FIELDS) {
+            const container = this.desc(form.node, nodeName);
+            const yes = container?.getChildByName('toggle1')?.getComponent(Toggle);
+            const no = container?.getChildByName('toggle2')?.getComponent(Toggle);
+            if (!yes || !no || yes.isChecked === no.isChecked) { await this.tip('推广权限选择不完整，未执行操作'); return; }
+            selection[key] = yes.isChecked ? 1 : 0;
+            if (selection[key] !== target.initial[key]) changes.push(`${label}：${yes.isChecked ? '允许' : '不允许'}`);
+        }
+        if (!changes.length) { this.forms.close(CAPTAIN_POWER_PATH); return; }
+        const packet = Object.freeze({ clubId: target.clubId, pid: target.pid, ...selection });
+        this.powerSaving = true;
+        try {
+            const confirm = await this.forms.show('UIMessage', null, null,
+                `确定修改${target.label}的推广权限？${changes.join('；')}`);
+            const sure = confirm?.find('Btn_Sure'); const cancel = confirm?.find('Btn_Cancel'); const close = confirm?.find('Btn_Close');
+            if (!confirm || !sure?.getComponent(Button) || !cancel?.getComponent(Button) || !close?.getComponent(Button) || !stillEditing()) {
+                if (confirm?.isShown()) this.forms.close('UIMessage');
+                return;
+            }
+            const confirmed = await new Promise<boolean>(resolve => {
+                let settled = false;
+                const finish = (value: boolean): void => {
+                    if (settled) return;
+                    settled = true;
+                    sure.off(Button.EventType.CLICK, accept); cancel.off(Button.EventType.CLICK, dismiss); close.off(Button.EventType.CLICK, dismiss);
+                    confirm.node.off(Node.EventType.PARENT_CHANGED, detached);
+                    if (confirm.isShown()) this.forms.close('UIMessage');
+                    resolve(value);
+                };
+                const accept = (): void => finish(stillEditing());
+                const dismiss = (): void => finish(false);
+                const detached = (): void => { void Promise.resolve().then(() => { if (!confirm.isShown()) dismiss(); }); };
+                cancel.active = true; close.active = true;
+                sure.on(Button.EventType.CLICK, accept); cancel.on(Button.EventType.CLICK, dismiss); close.on(Button.EventType.CLICK, dismiss);
+                confirm.node.on(Node.EventType.PARENT_CHANGED, detached);
+            });
+            if (!confirmed || !stillEditing()) return;
+            await this.client.request('club.CClubPromotionLevelPowerOp', packet);
+            const latest = await this.client.request('club.CClubPromotionLevelPowerInfo', { clubId: target.clubId, pid: target.pid });
+            if (!stillEditing()) return;
+            const applied = this.readCaptainPower(latest);
+            if (!applied || !CAPTAIN_POWER_FIELDS.every(([key]) => applied[key] === selection[key])) {
+                await this.tip('服务未确认权限变更，请关闭后重新核对');
+                return;
+            }
+            this.forms.close(CAPTAIN_POWER_PATH);
+            await this.load();
+            await this.tip('推广权限已更新');
+        } catch (error: unknown) {
+            if (stillEditing()) await this.tip(error instanceof Error ? error.message : '修改推广权限失败');
+        } finally { this.powerSaving = false; }
+    }
     private async openPower(row: PromotionRow): Promise<void> {
-        const pid = Number(row.pid ?? 0); const key = `power:${pid}`;
-        if (this.captainActionRequests.has(key)) return;
+        const pid = Number(row.pid ?? 0); const clubId = this.clubId(); const key = 'power:editor';
+        if (!Number.isSafeInteger(pid) || pid <= 0 || pid === this.playerId || !clubId
+            || Number(this.context.minister ?? 0) !== 2 || this.powerSaving || this.forms.isShown(CAPTAIN_POWER_PATH)
+            || this.captainActionRequests.has(key)) return;
         const token = Symbol(key); const form = this.form; const generation = this.managerRequest;
+        if (!form) return;
         this.captainActionRequests.set(key, token);
         try {
-            const result = await this.client.request<Record<string, unknown>>('club.CClubPromotionLevelPowerInfo', { clubId: this.clubId(), pid });
+            const result = await this.client.request<Record<string, unknown>>('club.CClubPromotionLevelPowerInfo', { clubId, pid });
             if (this.captainActionRequests.get(key) !== token || this.form !== form || this.managerRequest !== generation) return;
-            await this.forms.show('ui/club/UIPromoterPowerOp', { ...this.context, ...row, ...result });
+            const initial = this.readCaptainPower(result);
+            if (!initial) { await this.tip('服务未返回该成员的实际推广权限，暂不能修改'); return; }
+            const name = String(row.name ?? row.playerName ?? '').replace(/[<>&\r\n]/g, '').trim();
+            this.powerTarget = Object.freeze({ clubId, pid, manager: form, generation, initial,
+                label: `${name ? `「${name}」` : '该成员'}（ID：${clubUserDisplayId(row, pid)}）` });
+            if (!await this.forms.show(CAPTAIN_POWER_PATH)) this.powerTarget = null;
         } catch (e) {
             if (this.captainActionRequests.get(key) === token && this.form === form && this.managerRequest === generation) await this.tip(e instanceof Error ? e.message : '获取推广权限失败');
         } finally { if (this.captainActionRequests.get(key) === token) this.captainActionRequests.delete(key); }
@@ -1071,7 +1407,14 @@ export class UnionCaptainController {
 
     private showPromotionDetail(form: LegacyForm, value: unknown): void { const context = this.value(value) as PromotionContext & { tuiguanglist?: Array<{ pid?: number; name?: string }> }; const content = this.desc(form.node, 'layout'); const demo = this.desc(form.node, 'tuiguang_demo'); if (!content || !demo) return; for (const child of [...content.children]) if (child !== demo) child.destroy(); demo.active = false; (context.tuiguanglist ?? []).forEach((row, index) => { const node = instantiate(demo); node.active = true; this.label(node, 'name', String(row.name ?? '')); this.label(node, 'id', `ID:${row.pid ?? ''}`); this.active(node, 'tip_jiantou', index > 0); content.addChild(node); }); content.getComponent(Layout)?.updateLayout(); }
 
-    private bindPromotionManager(form: LegacyForm): void { this.click(form.node, 'btn_close', () => this.forms.close('ui/club/UIPromoterManager')); this.click(form.node, 'btn_PromoterList', () => { void this.forms.show(Number(this.context.skinType ?? 0) === 2 ? 'ui/club_2/UIPromoterAllManager_2' : 'ui/club/UnionCaptain', this.context); }); this.click(form.node, 'btn_PromoterXiaShuList', () => { void this.forms.show('ui/club/UIPromoterXiaShuList', this.context); }); this.click(form.node, 'btn_PromoterMsg', () => { void this.forms.show('ui/club/UIPromoterMsg', this.context); }); }
+    private bindPromotionManager(form: LegacyForm): void {
+        this.click(form.node, 'btn_close', () => this.forms.close('ui/club/UIPromoterManager'));
+        this.click(form.node, 'btn_PromoterList', () => {
+            void this.forms.show(Number(this.context.skinType ?? 0) === 2 ? 'ui/club_2/UIPromoterAllManager_2' : 'ui/club/UnionCaptain', this.context);
+        });
+        this.click(form.node, 'btn_PromoterXiaShuList', () => { void this.openCaptainSubordinates(this.playerId, '', '本人'); });
+        this.click(form.node, 'btn_PromoterMsg', () => { void this.forms.show('ui/club/UIPromoterMsg', this.context); });
+    }
     private bindPromotionMsg(form: LegacyForm): void { this.click(form.node, 'btn_close', () => this.forms.close('ui/club/UIPromoterMsg')); const types: Array<[string, number]> = [['btn_msg_all', 0], ['btn_msg_add', 1], ['btn_msg_del', 2], ['btn_msg_union', 3], ['btn_msg_club', 4], ['btn_msg_xiashu', 5]]; for (const [name, type] of types) this.click(form.node, name, () => { void this.loadPromotionMsg(form, type); }); this.click(form.node, 'btn_search', () => { void this.loadPromotionMsg(form, 0); }); }
     private showPromotionMsg(form: LegacyForm, value: unknown): void { this.activeForm = form; this.activeContext = this.value(value) as PromotionContext & PromotionRow; void this.loadPromotionMsg(form, 0); }
     private async loadPromotionMsg(form: LegacyForm, type: number): Promise<void> { const query = this.desc(form.node, 'execPidEditBox')?.getComponent(EditBox)?.string.trim() ?? ''; try { const rows = await this.client.request<Array<Record<string, unknown>>>('club.CClubPromotionDynamic', { clubId: this.activeClubId(), unionId: Number(this.activeContext.unionId ?? 0), pageNum: 1, type, pid: Number(this.activeContext.partnerPid ?? this.activeContext.pid ?? 0), query }); const content = this.desc(form.node, 'content'); const demo = this.desc(form.node, 'demo'); if (!content || !demo) return; this.clearRows(form.node); for (const child of [...content.children]) if (child !== demo) child.destroy(); demo.active = false; for (const row of rows) { const node = instantiate(demo); node.active = true; this.rich(node, 'lb_message', String(row.message ?? row.msg ?? row.content ?? '')); this.label(node, 'lb_time', String(row.time ?? row.createTime ?? '')); content.addChild(node); } content.getComponent(Layout)?.updateLayout(); } catch (e) { await this.tip(e instanceof Error ? e.message : '获取推广动态失败'); } }

@@ -1,4 +1,6 @@
-import { Button, Label, Node, Sprite, SpriteFrame, instantiate } from 'cc';
+import { Button, Label, Layout, Node, Sprite, SpriteAtlas, Toggle, instantiate } from 'cc';
+import { UserAvatarService } from '../../../../Common/Code/UI/UserAvatarService';
+import { Chengdu1001TileArt, chengduXqpTileId } from './Chengdu1001TileArt';
 
 const LOG_PREFIX = '[chengdu1001SmallSettlement]';
 
@@ -8,6 +10,9 @@ export interface Chengdu1001RoundSettlementUser {
     readonly avatarUrl?: string;
     readonly scoreDelta: number;
     readonly detailLines: readonly string[];
+    readonly handTiles?: readonly number[];
+    readonly melds?: readonly { readonly tiles: readonly number[]; readonly concealed: boolean }[];
+    readonly winningSequence?: number;
 }
 
 /** Authoritative single-round settlement projection; this view never calculates scores. */
@@ -30,8 +35,12 @@ export interface Chengdu1001SmallSettlementActions {
     readonly returnReplay?: () => void | Promise<void>;
 }
 
-export interface Chengdu1001SmallSettlementDependencies {
-    readonly loadAvatar?: (avatarUrl: string) => Promise<SpriteFrame | null>;
+interface SettlementPaging {
+    readonly history?: readonly Chengdu1001RoundSettlementData[];
+    readonly closeHistory?: () => void;
+    readonly startAtFirst?: boolean;
+    readonly showFinal?: () => void | Promise<void>;
+    readonly historyPageChanged?: (data: Chengdu1001RoundSettlementData) => void;
 }
 
 type BoundButton = Readonly<{ button: Button; handler: () => void }>;
@@ -44,11 +53,16 @@ export class Chengdu1001SmallSettlementAdapter {
     private readonly boundButtons: BoundButton[] = [];
     private readonly generatedUserItems: Node[] = [];
     private disposed = false;
+    private pages: readonly Chengdu1001RoundSettlementData[] = [];
+    private pageIndex = 0;
+    private liveRound: Chengdu1001RoundSettlementData | null = null;
+    private paging: SettlementPaging = {};
 
     constructor(
         private readonly root: Node,
         private readonly actions: Chengdu1001SmallSettlementActions,
-        private readonly dependencies: Chengdu1001SmallSettlementDependencies = {},
+        private readonly tileAtlas: SpriteAtlas,
+        private readonly referenceArt?: Chengdu1001TileArt,
     ) {
         if (root.name !== 'SmallSettlement') {
             throw new Error(`${LOG_PREFIX} unexpected root name: ${root.name}`);
@@ -56,20 +70,62 @@ export class Chengdu1001SmallSettlementAdapter {
         this.bindActions();
     }
 
-    async render(data: Chengdu1001RoundSettlementData): Promise<void> {
+    async render(data: Chengdu1001RoundSettlementData, paging: SettlementPaging = {}): Promise<void> {
         this.ensureActive();
         this.validate(data);
+        const byRound = new Map<number, Chengdu1001RoundSettlementData>();
+        for (const entry of paging.history ?? []) {
+            if (entry.roomId === data.roomId) byRound.set(entry.currentRound, entry);
+        }
+        byRound.set(data.currentRound, data);
+        this.pages = [...byRound.values()].sort((left, right) => left.currentRound - right.currentRound);
+        this.liveRound = data;
+        this.pageIndex = paging.startAtFirst ? 0 : this.pages.findIndex(entry => entry.currentRound === data.currentRound);
+        this.paging = paging;
         this.show();
+        await this.renderPage();
+    }
 
+    private async renderPage(): Promise<void> {
+        const data = this.pages[this.pageIndex];
+        if (!data || this.disposed) return;
         this.setLabel('Small/Top/Num', `局数:${data.currentRound}/${data.totalRounds}`);
         this.setLabel('Small/Top/Time', data.settledAtText);
         this.setLabel('Small/Top/RoomID', `房号:${data.roomId}`);
-        this.setLabel('Small/Bottom/PageTurning/Num', `${data.currentRound}/${data.totalRounds}`);
+        this.setLabel('Small/Bottom/PageTurning/Num', `${this.pageIndex + 1}/${this.pages.length}`);
         this.setLabel('Small/Bottom/Rule/Label', data.ruleText);
-        const continueButton = this.node('Small/Bottom/Btns/Goon').getComponent(Button);
-        if (continueButton) continueButton.interactable = data.canContinue !== false;
+        const pagePath = 'Small/Bottom/PageTurning';
+        this.node(pagePath).active = this.pages.length > 1;
+        const setEnabled = (path: string, value: boolean): void => {
+            const btn = this.node(path).getComponent(Button);
+            if (btn) btn.interactable = value;
+        };
+        setEnabled(`${pagePath}/LeftArrows`, this.pageIndex > 0);
+        setEnabled(`${pagePath}/RightArrows`, this.pageIndex + 1 < this.pages.length);
+        const live = !this.paging.closeHistory && !this.paging.showFinal;
+        const browsing = Boolean(this.paging.closeHistory);
+        if (this.paging.historyPageChanged) this.setLabel('Small/Bottom/Btns/Goon/Label', '返回');
+        this.node('Small/Bottom/Btns/Goon').active = live || browsing;
+        this.node('Small/Bottom/Btns/BigSettlement').active = Boolean(this.paging.showFinal) && !browsing;
+        this.node('Small/Bottom/Btns/Return').active = Boolean(this.paging.showFinal) && !browsing;
+        setEnabled('Small/Bottom/Btns/Goon', browsing || (live && this.liveRound === data && data.canContinue !== false));
+        this.paging.historyPageChanged?.(data);
         await this.renderUsers(data.players);
+    }
 
+    async enrichHistoryPage(data: Chengdu1001RoundSettlementData): Promise<void> {
+        if (this.disposed || !this.paging.closeHistory) return;
+        this.validate(data);
+        this.pages = this.pages.map(page => page.roomId === data.roomId && page.currentRound === data.currentRound ? data : page);
+        const active = this.pages[this.pageIndex];
+        if (active === data) await this.renderUsers(data.players);
+    }
+
+    private async turnPage(delta: number): Promise<void> {
+        const next = this.pageIndex + delta;
+        if (next < 0 || next >= this.pages.length) return;
+        this.pageIndex = next;
+        await this.renderPage();
     }
 
     show(): void {
@@ -115,15 +171,19 @@ export class Chengdu1001SmallSettlementAdapter {
             this.setLabelFrom(item, player.scoreDelta >= 0 ? 'Score/Win' : 'Score/Lose',
                 this.formatScore(player.scoreDelta));
             this.setLabelFrom(item, 'CardType/Label', player.detailLines.join(' '));
-            await this.setAvatar(this.nodeFrom(item, 'Head/Square/Mask/Avatar'), player.avatarUrl);
+            this.renderTiles(item, player);
+            await UserAvatarService.assign(this.nodeFrom(item, 'Head/Square/Mask/Avatar').getComponent(Sprite),
+                Number(player.playerId), player.avatarUrl);
         }));
     }
 
     private bindActions(): void {
-        this.bindButton('Small/Bottom/Btns/Goon', this.actions.continueGame);
+        this.bindButton('Small/Bottom/Btns/Goon', () =>
+            this.paging.closeHistory ? this.paging.closeHistory() : this.actions.continueGame());
         this.bindButton('Small/Bottom/Btns/Return', this.actions.exitRoom);
-        this.node('Small/Bottom/Btns/BigSettlement').active = false;
-        this.node('Small/Bottom/PageTurning').active = false;
+        this.bindButton('Small/Bottom/Btns/BigSettlement', () => this.paging.showFinal?.());
+        this.bindButton('Small/Bottom/PageTurning/LeftArrows', () => this.turnPage(-1));
+        this.bindButton('Small/Bottom/PageTurning/RightArrows', () => this.turnPage(1));
     }
 
     private bindButton(path: string, action: () => void | Promise<void>): void {
@@ -147,16 +207,62 @@ export class Chengdu1001SmallSettlementAdapter {
         this.boundButtons.push({ button, handler });
     }
 
-    private async setAvatar(node: Node, avatarUrl: string | undefined): Promise<void> {
+    private renderTiles(item: Node, player: Chengdu1001RoundSettlementUser): void {
+        const hand = this.nodeFrom(item, 'HandCard');
+        const handClone = this.nodeFrom(hand, 'Clone');
+        handClone.active = false;
+        const handTiles = [...(player.handTiles ?? [])].sort((left, right) => chengduXqpTileId(left) - chengduXqpTileId(right));
+        for (const tile of handTiles) {
+            const card = instantiate(handClone);
+            hand.addChild(card);
+            card.active = true;
+            if (!this.referenceArt?.localHand(card, tile)) this.setTile(card, tile, '1/hand');
+        }
+        const meldHost = this.nodeFrom(item, 'PutCard');
+        const open = this.nodeFrom(meldHost, 'Clone');
+        const concealed = this.nodeFrom(meldHost, 'AnGang');
+        open.active = concealed.active = false;
+        for (const meld of player.melds ?? []) {
+            const group = instantiate(meld.concealed ? concealed : open);
+            meldHost.addChild(group);
+            group.active = true;
+            for (const card of group.children) {
+                const index = Number(card.name);
+                card.active = Number.isInteger(index) && index >= 0 && index < meld.tiles.length;
+                if (card.active) {
+                    const tile = meld.tiles[index];
+                    const faceDown = (meld.concealed && index < 3) || tile === 0;
+                    if (!this.referenceArt?.settlementMeld(card, tile, faceDown)) {
+                        this.setTile(card, faceDown ? 0 : tile, '1/down');
+                    }
+                }
+            }
+        }
+        hand.getComponent(Layout)?.updateLayout();
+        meldHost.getComponent(Layout)?.updateLayout();
+        // The sequence is public; the current authority does not publish the
+        // settlement's exact winning-tile type or the detailed fan breakdown.
+        const hu = this.nodeFrom(item, 'Hu');
+        const seq = this.nodeFrom(hu, 'Sequence');
+        const sequence = Number(player.winningSequence);
+        hu.active = Number.isInteger(sequence) && sequence >= 1 && sequence <= seq.children.length;
+        this.nodeFrom(hu, 'Type').active = false;
+        seq.active = hu.active;
+        for (const badge of seq.children) {
+            badge.active = Number(badge.name) === sequence;
+            const toggle = badge.getComponent(Toggle);
+            if (toggle && badge.active) toggle.isChecked = true;
+        }
+        this.nodeFrom(item, 'Head/StatusIcon').active = false;
+    }
+
+    private setTile(node: Node, tile: number, prefix: string): void {
         const sprite = node.getComponent(Sprite);
-        if (!sprite) {
-            throw new Error(`${LOG_PREFIX} missing Sprite: ${this.pathOf(node)}`);
-        }
-        if (!avatarUrl || !this.dependencies.loadAvatar) {
-            sprite.spriteFrame = null;
-            return;
-        }
-        sprite.spriteFrame = await this.dependencies.loadAvatar(avatarUrl);
+        const frame = this.tileAtlas.getSpriteFrame(`${prefix}/${tile}`);
+        if (sprite && frame) sprite.spriteFrame = frame;
+        const icon = node.getChildByName('Icon');
+        if (icon) icon.active = false;
+        if (!frame) node.active = false;
     }
 
     private validate(data: Chengdu1001RoundSettlementData): void {
@@ -212,6 +318,7 @@ export class Chengdu1001SmallSettlementAdapter {
 
     private clearUsers(): void {
         for (const item of this.generatedUserItems) {
+            item.removeFromParent();
             item.destroy();
         }
         this.generatedUserItems.length = 0;

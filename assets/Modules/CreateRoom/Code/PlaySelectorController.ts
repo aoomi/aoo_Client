@@ -5,6 +5,8 @@ import {
     HallCatalogGame,
     HallPlayFilter,
     HallRoomConfiguration,
+    type HallRoomRuleField,
+    type HallRoomBaseScoreInput,
     HallRoomGateway,
     createRoomRuleFields,
     normalizeCreateRoomRules,
@@ -17,13 +19,23 @@ import {
     type KeyValueStorage,
     type ScopedPreferenceIdentity,
 } from '../../../Common/Code/Runtime/core/Storage';
-import { CATALOG_FAMILY_BINDINGS, CATALOG_GAME_METADATA } from '../../../Games/Common/Code/Catalog/CatalogFamilyBindings';
+import {
+    DEFAULT_GAME_VISIBILITY, distinctPublishedGames, gamesInPublishedRegion, isGameVisible,
+    migrateGameVisibility, readGameVisibility, withGameVisibility, type GameVisibility,
+} from './PlaySelectorGameVisibility';
 import { ProductionApiError } from '../../../Common/Code/Runtime/Activity/ProductionApiClient';
 import { presentationTransition } from '../../../Common/Code/Runtime/ui/PresentationTransitionCoordinator';
 import { NumKeyHandle, NumKeyService } from '../../../Common/Code/Runtime/ui/NumKeyService';
 import { hostRouteStore } from '../../../Common/Code/Runtime/navigation/HostRouteStore';
 
-interface ClubContext { clubId?: number; unionId?: number; gameIndex?: number; cfgData?: Record<string, unknown> | null; templateRoomMode?: boolean; roomFeeMode?: 'union' | 'club'; onTemplateSaved?: (room?: unknown) => void | Promise<void>; }
+interface ClubContext { clubId?: number; unionId?: number; gameIndex?: number; cfgData?: Record<string, unknown> | null; enableGameType?: string; templateRoomMode?: boolean; roomFeeMode?: 'union' | 'club'; onTemplateSaved?: (room?: unknown) => void | Promise<void>; }
+/** Optional in-place navigation from the Club management popup. No room is created here. */
+export interface ClubRuleEditorHandoff {
+    readonly isSourceCurrent: () => boolean;
+    readonly commitSource: () => boolean;
+    readonly abandon: () => void;
+}
+type StagedClubRuleEditor = { readonly form: LegacyForm; readonly handoff: ClubRuleEditorHandoff; readonly hostWasActive: boolean };
 const FORM_PATH = 'UICreateRoom';
 const RULES_PATH = 'Create/Rules';
 const CLOSE_BUTTON_PATH = 'Create/Btn/Btn_Close';
@@ -44,6 +56,7 @@ const ADD_GAME_CONTENT_PATH = 'AddGame/GameGrid/ScrollView/Viewport/Content';
 /** 创建房间只编排“权威目录 -> 权威 Schema -> 权威建房”，规则视图由独立 Presenter 管理。 */
 export class PlaySelectorController {
     private form: LegacyForm | null = null;
+    private stagedClubEditor: StagedClubRuleEditor | null = null;
     private selectedGame: HallCatalogGame | null = null;
     private presenter: CreateRoomRulePresenter | null = null;
     private club: ClubContext | null = null;
@@ -69,8 +82,11 @@ export class PlaySelectorController {
     private regionFilters: HallPlayFilter[] = [];
     private selectedRegionCode = 'ALL';
     private addGameGeneration = 0;
-    private favoriteGameIds = new Set<number>();
-    private selectedCategory = 'POKER';
+    private catalogLoadGeneration = 0;
+    private gameVisibility: GameVisibility = DEFAULT_GAME_VISIBILITY;
+    private unsavedGameVisibility: GameVisibility | null = null;
+    private entryGameId = 0;
+    private reportedUnavailableGames = '';
     private preferenceIdentity: ScopedPreferenceIdentity | null = null;
     private baseScore = 1;
     private baseScoreDraft = '';
@@ -80,14 +96,21 @@ export class PlaySelectorController {
         private readonly top: LobbyTopBarController, private readonly gateway: HallRoomGateway,
         private readonly onCreated: (packet: Record<string, unknown>) => Promise<void>,
         private readonly message: (text: string) => void, private readonly accountId: string,
+        private readonly hasRuntimeForGame: (game: HallCatalogGame) => boolean,
         private readonly preferences = new ScopedPreferenceStore(),
         private readonly recentGameStorage: KeyValueStorage = new BrowserKeyValueStorage()) {}
     public async install(): Promise<void> {
         this.disposed = false;
         this.forms.register(FORM_PATH, { zOrder: 12, modal: false, lifecycle: {
             onCreate: form => this.bind(form),
-            onShow: (form, serverPack, gameName, clubData) => {
+            onShow: (form, serverPack, gameName, clubData, presentation) => {
+                this.stagedClubEditor?.handoff.abandon();
                 this.form = form;
+                const handoff = presentation as ClubRuleEditorHandoff | undefined;
+                const staged = handoff ? { form, handoff, hostWasActive: this.host.active } : null;
+                this.stagedClubEditor = staged;
+                if (staged) form.node.active = false;
+                else this.host.active = false;
                 const incoming = (clubData as ClubContext | null) ?? null;
                 if (incoming?.templateRoomMode === true && Number(incoming.clubId ?? 0) <= 0) {
                     const route = hostRouteStore.load(this.accountId);
@@ -95,13 +118,22 @@ export class PlaySelectorController {
                         ? { ...incoming, clubId: route.clubId }
                         : incoming;
                 } else this.club = incoming;
-                this.allowedGameKeys = this.readAllowedGames(serverPack); this.host.active = false;
+                this.allowedGameKeys = this.readAllowedGames(serverPack);
                 const addGame = form.find(ADD_GAME_PATH); if (addGame) addGame.active = false;
                 const create = form.find('Create'); if (create) create.active = true;
                 this.rulesReady = false; this.setCreateButtonBusy(false);
-                void this.load(String(gameName ?? ''));
+                this.renderBaseScore();
+                const loaded = staged && !staged.handoff.isSourceCurrent()
+                    ? Promise.resolve(false) : this.load(String(gameName ?? ''));
+                if (staged) void loaded.then(ready => this.finishClubRuleEditorPresentation(staged, ready));
             },
-            onClose: () => { this.host.active = true; this.reset(); },
+            onClose: form => {
+                const staged = this.stagedClubEditor?.form === form ? this.stagedClubEditor : null;
+                this.stagedClubEditor = null;
+                staged?.handoff.abandon();
+                this.host.active = staged?.hostWasActive ?? true;
+                this.reset();
+            },
             onDestroy: () => this.destroy(),
         }});
     }
@@ -115,6 +147,8 @@ export class PlaySelectorController {
     public destroy(): void {
         if (this.disposed) return;
         this.disposed = true;
+        this.stagedClubEditor?.handoff.abandon();
+        this.stagedClubEditor = null;
         this.generation += 1;
         if (this.feedbackTimer !== null) clearTimeout(this.feedbackTimer);
         if (this.schemaRefreshTimer !== null) clearTimeout(this.schemaRefreshTimer);
@@ -133,53 +167,100 @@ export class PlaySelectorController {
         this.onClick(this.requireNode(form, CLOSE_BUTTON_PATH), () => this.forms.close(FORM_PATH));
         this.onClick(this.requireNode(form, CREATE_BUTTON_PATH), () => { void this.submit(); }, form.node.scene ?? form.node);
         this.onClick(this.requireNode(form, NEXT_BUTTON_PATH), () => { void this.openRoomFeeSettings(); }, form.node.scene ?? form.node);
-        this.onClick(this.requireNode(form, RESET_BUTTON_PATH), () => this.presenter?.reset());
+        this.onClick(this.requireNode(form, RESET_BUTTON_PATH), () => {
+            this.presenter?.reset();
+            const input = this.chengduBaseScoreInput();
+            if (input) { this.baseScore = input.defaultValue; this.renderBaseScore(); }
+        });
         this.onClick(this.requireNode(form, BASE_SCORE_BUTTON_PATH), () => { void this.openBaseScoreNumKey(); });
         this.onClick(this.requireNode(form, 'Create/GamePlay/Btn_AddSubtractGame'), () => { void this.openAddGame(); });
         this.onClick(this.requireNode(form, ADD_GAME_CLOSE_PATH), () => this.closeAddGame());
         this.renderBaseScore();
         const addGame = this.requireNode(form, ADD_GAME_PATH); addGame.active = false;
     }
-    private async load(preselect: string): Promise<void> {
+    private finishClubRuleEditorPresentation(staged: StagedClubRuleEditor, ready: boolean): void {
+        if (this.stagedClubEditor !== staged || this.disposed || !this.forms.isAlive()
+            || this.form !== staged.form || !staged.form.isShown()) return;
+        if (!ready || !staged.form.node.isValid || !staged.handoff.isSourceCurrent()) {
+            this.forms.close(FORM_PATH);
+            return;
+        }
+        // Both node changes happen before the next draw; there is no painted
+        // frame containing a blank editor, generic cover, or reappearing lobby.
+        staged.form.node.active = true;
+        this.host.active = false;
+        if (!staged.handoff.commitSource()) {
+            this.forms.close(FORM_PATH);
+            return;
+        }
+        console.info('[ClubRuleEditorPresentation]', { stage: 'RULES_READY_SWAP' });
+    }
+
+    private async load(preselect: string): Promise<boolean> {
+        const loadGeneration = ++this.catalogLoadGeneration;
         this.setStatus('正在读取可创建玩法...');
         try {
             const catalog = await this.gateway.catalog('ALL');
-            const implemented = new Set(CATALOG_FAMILY_BINDINGS
-                .filter(binding => CATALOG_GAME_METADATA[binding.code]?.enabled)
-                .map(binding => Number(CATALOG_GAME_METADATA[binding.code]?.gameId)));
-            const implementedFamilies = new Set<string>(CATALOG_FAMILY_BINDINGS
-                .filter(binding => CATALOG_GAME_METADATA[binding.code]?.enabled).map(binding => binding.family));
-            // 服务端负责发布授权，客户端再与本地运行实现取交集，避免创建成功后才发现没有对应房间代码。
-            const games = catalog.filter(game => (implemented.has(Number(game.gameId))
-                || implementedFamilies.has(this.runtimeFamily(game.familyCode)))
-                && (!this.allowedGameKeys.size || this.allowedGameKeys.has(String(game.gameId))
-                    || this.allowedGameKeys.has(game.gameCode.toUpperCase())));
+            if (this.disposed || loadGeneration !== this.catalogLoadGeneration
+                || (this.stagedClubEditor && !this.stagedClubEditor.handoff.isSourceCurrent())) return false;
+            const published = distinctPublishedGames(catalog);
+            if (!published.length) throw new Error('服务端尚未发布可创建玩法');
+            // Intersect the published rows with the live registry, not a generated
+            // family map, before applying the entry's own permissions/scope.
+            const eligible = published.filter(game => Boolean(game.displayName?.trim()) && this.hasRuntimeForGame(game));
+            const unavailable = published.filter(game => !eligible.includes(game));
+            const unavailableKey = unavailable.map(game => `${game.gameId}:${game.playVersion}`).join(',');
+            if (unavailableKey && unavailableKey !== this.reportedUnavailableGames) {
+                console.warn('[CreateRoomCatalog] published games missing a compatible client runtime or display name',
+                    unavailable.map(({ gameId, gameCode, playVersion }) => ({ gameId, gameCode, playVersion })));
+            }
+            this.reportedUnavailableGames = unavailableKey;
+            if (!eligible.length) throw new Error('服务端已发布玩法，但当前客户端没有可用入口');
+            const games = eligible.filter(game => !this.allowedGameKeys.size || this.allowedGameKeys.has(String(game.gameId))
+                || this.allowedGameKeys.has(game.gameCode.toUpperCase()));
             const recentGameCode = this.loadRecentGameCode();
             const orderedGames = this.prioritizeRecentGame(games, recentGameCode);
-            // 显式入口优先；从大厅进入时默认选中最近成功创建的玩法，并保持它位于首行。
-            // 首次使用没有历史记录时才回退成都跑得快。
-            const selected = this.findGame(orderedGames, preselect)
-                ?? this.findGame(orderedGames, recentGameCode)
-                ?? orderedGames.find(game => game.gameCode === 'chengdu2004')
-                ?? orderedGames[0];
-            if (!selected) throw new Error('当前没有可创建玩法');
-            this.catalogGames = [...orderedGames];
-            this.selectedCategory = this.categoryFor(selected);
-            this.favoriteGameIds = new Set(orderedGames
-                .filter(game => this.categoryFor(game) === this.selectedCategory)
-                .map(game => Number(game.gameId)));
-            this.renderGames(this.catalogGames, selected);
-            await this.selectGame(selected);
-        } catch (error: unknown) { this.fail(error, '获取可创建玩法失败，请重试'); }
+            // An explicit entry can open its authorized game even if the user
+            // hid it in the general list; this does not alter saved preferences.
+            const requested = this.findGame(orderedGames, preselect);
+            const preselectKey = preselect.trim().toLowerCase();
+            // The existing lobby "创建跑得快" shortcut passes a category hint
+            // (`pdk`), not a published gameCode. Keep its established fallback.
+            if (preselectKey && preselectKey !== 'pdk' && !requested) {
+                throw new Error('指定玩法当前不可创建，请检查服务端目录和客户端版本');
+            }
+            if (!orderedGames.length) throw new Error('当前入口没有可创建玩法');
+            // Editing an existing Club template passes a single allowed game and
+            // no preselect; its editor must work even if that game is hidden in the general list.
+            const explicit = requested ?? (this.club?.templateRoomMode && this.allowedGameKeys.size === 1
+                && orderedGames.length === 1 ? orderedGames[0] : undefined);
+            this.catalogGames = orderedGames;
+            this.entryGameId = Number(explicit?.gameId ?? 0);
+            this.gameVisibility = this.loadGameVisibility(eligible.map(game => Number(game.gameId)));
+            const visible = this.visibleGames();
+            const initial = explicit ?? this.findGame(orderedGames, recentGameCode)
+                ?? orderedGames.find(game => game.gameCode === 'chengdu2004') ?? orderedGames[0];
+            const selected = visible.includes(initial) ? initial : visible[0];
+            this.renderGames(visible, selected);
+            if (selected) await this.selectGame(selected);
+            else this.clearFavoriteSelection();
+            // A deliberately empty favorites list is also a complete screen;
+            // keep its existing Add/Subtract action available.
+            return loadGeneration === this.catalogLoadGeneration && (!selected || this.rulesReady);
+        } catch (error: unknown) {
+            if (!this.disposed && loadGeneration === this.catalogLoadGeneration) this.fail(error, '获取可创建玩法失败，请重试');
+            return false;
+        }
     }
     private async selectGame(game: HallCatalogGame): Promise<void> {
         if (this.schemaRefreshTimer !== null) clearTimeout(this.schemaRefreshTimer);
         this.schemaRefreshTimer = null; this.activeSchemaHash = ''; this.activeConfiguration = null;
         const selectionGeneration = ++this.selectionGeneration;
-        this.selectedCategory = this.categoryFor(game);
+        this.numKey?.dispose(); this.numKey = null; this.baseScoreDraft = '';
+        this.renderBaseScore();
         this.selectedGame = game; this.rulesReady = false; this.setCreateButtonBusy(false);
         for (const item of this.gameItems) {
-            const selected = item.name === `Game_${game.gameCode}`;
+            const selected = item.name === `Game_${game.gameId}`;
             const checked = item.getChildByName('Icon_Selected'); if (checked) checked.active = selected;
             const hot = item.getChildByName('Icon_Hot'); if (hot) hot.active = selected;
         }
@@ -209,9 +290,7 @@ export class PlaySelectorController {
             this.preferenceIdentity = { accountId: this.accountId, gameId: Number(game.gameId),
                 playVersion: game.playVersion, schemaHash, selectionFormat: configuration.ui.xmlGroupFormat ? 'XML_GROUP_INDEX_V1' : undefined };
             const savedRules = this.preferences.load(this.preferenceIdentity);
-            this.baseScore = this.readBaseScore(savedRules);
-            this.renderBaseScore();
-            this.presenter?.setSchema(fields, savedRules);
+            this.applyRuleSchema(fields, savedRules, game);
             this.rulesReady = true; this.setCreateButtonBusy(false);
             this.scheduleSchemaRefresh(game, selectionGeneration);
             this.setStatus(`${this.visibleGameName(game)} · ${game.playVersion}`);
@@ -248,15 +327,15 @@ export class PlaySelectorController {
             const publishedFields = Array.isArray(configuration.ui?.fields) ? configuration.ui.fields : [];
             const fields = publishedFields.length ? withJointDebuggingField(game.gameId, createRoomRuleFields(game.gameCode, publishedFields, configuration.ui?.configurationSource), configuration) : [];
             const schemaHash = String(configuration.ui?.roomRuleSourceHash ?? '');
-            if (fields.length && schemaHash && schemaHash !== this.activeSchemaHash) {
+            const baseScoreInputChanged = JSON.stringify(configuration.ui?.baseScoreInput ?? null)
+                !== JSON.stringify(this.activeConfiguration?.ui?.baseScoreInput ?? null);
+            if (fields.length && schemaHash && (schemaHash !== this.activeSchemaHash || baseScoreInputChanged)) {
                 this.activeSchemaHash = schemaHash;
                 this.activeConfiguration = configuration;
                 this.preferenceIdentity = { accountId: this.accountId, gameId: Number(game.gameId),
                     playVersion: game.playVersion, schemaHash, selectionFormat: configuration.ui.xmlGroupFormat ? 'XML_GROUP_INDEX_V1' : undefined };
                 const savedRules = this.preferences.load(this.preferenceIdentity);
-                this.baseScore = this.readBaseScore(savedRules);
-                this.renderBaseScore();
-                this.presenter?.setSchema(fields, savedRules);
+                this.applyRuleSchema(fields, savedRules, game);
                 this.rulesReady = true; this.setCreateButtonBusy(false);
             }
             if (fields.length && schemaHash === this.activeSchemaHash) this.activeConfiguration = configuration;
@@ -285,8 +364,8 @@ export class PlaySelectorController {
         }
         // 场景交接会销毁大厅 Presenter；成功记忆必须使用发请求前冻结的同一份规则，
         // 不能在 onCreated 返回后读取已清理的 UI 状态。
-        if (!this.isXmlConfiguration() && !this.isValidBaseScore(this.baseScore)) {
-            this.showCreateFeedback('房间底分必须是正数，最多保留两位小数');
+        if (this.isBaseScoreEditable() && !this.isValidBaseScore(this.baseScore)) {
+            this.showCreateFeedback(this.baseScoreError());
             return;
         }
         const draftRules = this.roomDraftRules();
@@ -343,6 +422,7 @@ export class PlaySelectorController {
         hideFallback = globalThis.setTimeout(hideSubmittingForm, 50);
         try {
             const clubId = Number(this.club?.clubId ?? 0);
+            const unionId = Number(this.club?.unionId ?? 0);
             const configurationRevision = this.activeConfiguration;
             if (!configurationRevision || String(configurationRevision.ui?.roomRuleSourceHash ?? '') !== this.activeSchemaHash) {
                 throw new Error('房间规则版本尚未就绪，请等待规则刷新后重试');
@@ -370,9 +450,9 @@ export class PlaySelectorController {
             // 由房间启动器直接以房间首帧替换，期间不暴露大厅。
             if (this.forms.isAlive()) this.forms.close(FORM_PATH);
             await this.onCreated({ ...handoff, gameId: selectedGame.gameId, gameName: selectedGame.gameCode,
-                entryOrigin: clubId > 0 ? 'CLUB' : 'GAME_LOBBY',
-                returnContext: clubId > 0 ? { clubId } : undefined,
-                ...(clubId > 0 ? { clubId, fromClub: true } : {}) });
+                entryOrigin: clubId > 0 ? unionId > 0 ? 'UNION' : 'CLUB' : 'GAME_LOBBY',
+                returnContext: clubId > 0 ? { clubId, unionId } : undefined,
+                ...(clubId > 0 ? { clubId, unionId, fromClub: true } : {}) });
             console.info('[CreateRoomSubmit] entered', {
                 gameCode: selectedGame.gameCode,
                 roomId: Number(handoff.roomId ?? 0),
@@ -524,6 +604,9 @@ export class PlaySelectorController {
         }
         const validation = this.presenter.validate();
         if (!validation.ok) { this.message(validation.message); return; }
+        if (this.isBaseScoreEditable() && !this.isValidBaseScore(this.baseScore)) {
+            this.message(this.baseScoreError()); return;
+        }
         let rules: Record<string, unknown>;
         try {
             rules = normalizeCreateRoomRules(this.selectedGame.gameCode,
@@ -532,6 +615,13 @@ export class PlaySelectorController {
         } catch (error: unknown) {
             this.message(error instanceof Error ? error.message : '房间结束条件无效');
             return;
+        }
+        if (this.activeConfiguration?.ui.xmlGroupFormat === 'chess-groups-v1') {
+            const quote = xmlRoomCardQuote(this.activeConfiguration, rules);
+            if (!quote) { this.message('模板所选人数和局数没有有效的房卡配置'); return; }
+            // These are Club display fields. Preserve the original XML choices
+            // for Hall, which validates and derives the authoritative rules again.
+            rules = { ...rules, playerNum: quote.players, setCount: quote.rounds };
         }
         await this.forms.show('ui/club/UnionRoomFee', { ...this.club, mode: this.club.roomFeeMode }, this.selectedGame.gameId, {
             ...rules,
@@ -583,6 +673,43 @@ export class PlaySelectorController {
         if (!/^[1-9]\d*$/.test(this.accountId)) throw new Error('最近创建玩法的账号作用域无效');
         return `lobby.recent-created-game.v1.${this.accountId}`;
     }
+    private gameVisibilityStorageKey(version: 1 | 2): string {
+        if (!/^[1-9]\d*$/.test(this.accountId)) throw new Error('玩法选择的账号作用域无效');
+        return `lobby.favorite-game-ids.v${version}.${this.accountId}`;
+    }
+    private loadGameVisibility(eligibleIds: readonly number[]): GameVisibility {
+        if (this.unsavedGameVisibility) return this.unsavedGameVisibility;
+        try {
+            const saved = readGameVisibility(this.recentGameStorage.get(this.gameVisibilityStorageKey(2)));
+            if (saved) return saved;
+            const migrated = migrateGameVisibility(this.recentGameStorage.get(this.gameVisibilityStorageKey(1)), eligibleIds);
+            if (migrated) {
+                this.saveGameVisibility(migrated);
+                return migrated;
+            }
+        } catch { /* An unavailable browser store must not prevent opening the selector. */ }
+        return DEFAULT_GAME_VISIBILITY;
+    }
+    private saveGameVisibility(visibility: GameVisibility): void {
+        try {
+            const key = this.gameVisibilityStorageKey(2);
+            const serialized = JSON.stringify(visibility);
+            this.recentGameStorage.set(key, serialized);
+            if (this.recentGameStorage.get(key) !== serialized) throw new Error('本地存储不可用');
+            this.unsavedGameVisibility = null;
+        } catch {
+            const firstFailure = this.unsavedGameVisibility === null;
+            this.unsavedGameVisibility = visibility;
+            if (firstFailure) this.message('本地存储不可用，玩法选择暂未保存');
+        }
+    }
+    private visibleGames(): HallCatalogGame[] {
+        return this.catalogGames.filter(game => Number(game.gameId) === this.entryGameId
+            || isGameVisible(this.gameVisibility, Number(game.gameId)));
+    }
+    private hasCustomGameVisibility(): boolean {
+        return !this.gameVisibility.defaultVisible || this.gameVisibility.overrides.length > 0;
+    }
     private readAllowedGames(serverPack: unknown): Set<string> {
         if (!serverPack || typeof serverPack !== 'object') return new Set();
         const list = (serverPack as { gameList?: unknown[] }).gameList;
@@ -603,25 +730,24 @@ export class PlaySelectorController {
         }
         return `${parts[0]}:${parts.slice(1).join('-')}`;
     }
-    private renderGames(games: readonly HallCatalogGame[], selected: HallCatalogGame): void {
+    private renderGames(games: readonly HallCatalogGame[], selected?: HallCatalogGame): void {
         for (const dispose of this.gameItemDisposers.splice(0)) dispose();
         for (const item of this.gameItems.splice(0)) if (item.isValid) item.destroy();
         const prototype = this.form?.find(GAME_LIST_TEMPLATE_PATH);
         const content = this.form?.find(GAME_LIST_CONTENT_PATH);
         if (!prototype || !content) throw new Error('创建房间玩法列表模板缺失');
         prototype.active = false;
-        const visibleGames = games.filter(game => this.favoriteGameIds.has(Number(game.gameId)));
         this.currentDisposerGroup = this.gameItemDisposers;
         try {
-            for (const game of visibleGames) {
-                const item = instantiate(prototype); item.name = `Game_${game.gameCode}`; item.active = true;
+            for (const game of games) {
+                const item = instantiate(prototype); item.name = `Game_${game.gameId}`; item.active = true;
                 const label = item.getChildByName('Label')?.getComponent(Label);
                 if (!label) throw new Error('创建房间玩法列表文字节点缺失');
                 label.string = this.visibleGameName(game);
                 const selectedNode = item.getChildByName('Icon_Selected');
-                if (selectedNode) selectedNode.active = game.gameId === selected.gameId;
+                if (selectedNode) selectedNode.active = game.gameId === selected?.gameId;
                 const hotNode = item.getChildByName('Icon_Hot');
-                if (hotNode) hotNode.active = game.gameId === selected.gameId;
+                if (hotNode) hotNode.active = game.gameId === selected?.gameId;
                 this.onClick(item, () => { void this.selectGame(game); });
                 content.addChild(item); this.gameItems.push(item);
             }
@@ -681,6 +807,22 @@ export class PlaySelectorController {
         for (const dispose of this.addGameRegionDisposers.splice(0)) dispose();
         for (const item of this.addGameRegionItems.splice(0)) if (item.isValid) item.destroy();
         prototype.active = false;
+        if (this.hasCustomGameVisibility()) {
+            const reset = instantiate(prototype); reset.name = 'RestoreDefaultGames'; reset.active = true;
+            const label = reset.getChildByName('Label')?.getComponent(Label);
+            if (!label) throw new Error('新增玩法地区列表文字节点缺失');
+            label.string = '恢复默认';
+            const selected = reset.getChildByName('Icon_Selected'); if (selected) selected.active = false;
+            const dispose = this.onClick(reset, () => {
+                this.gameVisibility = DEFAULT_GAME_VISIBILITY;
+                this.saveGameVisibility(this.gameVisibility);
+                this.updateFavoriteGameList();
+                this.renderAddGameRegions();
+                void this.renderAddGameItems().catch((error: unknown) => this.fail(error, '读取地区玩法失败，请重试'));
+            }, null, false);
+            if (dispose) this.addGameRegionDisposers.push(dispose);
+            content.addChild(reset); this.addGameRegionItems.push(reset);
+        }
         for (const filter of this.regionFilters) {
             const item = instantiate(prototype); item.name = 'Region_' + filter.regionCode; item.active = true;
             const label = item.getChildByName('Label')?.getComponent(Label);
@@ -713,20 +855,23 @@ export class PlaySelectorController {
         const generation = this.addGameGeneration;
         const catalog = regionCode === 'ALL' ? this.catalogGames : await this.gateway.catalog(regionCode);
         if (!form.isShown() || generation !== this.addGameGeneration || regionCode !== this.selectedRegionCode.toUpperCase()) return;
-        const catalogGameIds = new Set(this.catalogGames.map(game => Number(game.gameId)));
-        const games = catalog.filter(game => catalogGameIds.has(Number(game.gameId)));
+        const games = regionCode === 'ALL' ? this.catalogGames : gamesInPublishedRegion(this.catalogGames, catalog);
         for (const game of games) {
-            const item = instantiate(prototype); item.name = 'Game_' + game.gameCode; item.active = true;
+            const item = instantiate(prototype); item.name = `Game_${game.gameId}`; item.active = true;
             const label = item.getChildByName('Label')?.getComponent(Label);
             const toggleNode = item.getChildByName('AddGameToggle');
             const toggle = toggleNode?.getComponent(Toggle);
             if (!label || !toggleNode || !toggle) throw new Error('新增玩法模板契约无效: ' + game.gameCode);
             label.string = this.visibleGameName(game);
-            toggle.isChecked = this.favoriteGameIds.has(Number(game.gameId));
+            toggle.isChecked = isGameVisible(this.gameVisibility, Number(game.gameId));
             const updateSelection = (): void => {
-                if (toggle.isChecked) this.favoriteGameIds.add(Number(game.gameId));
-                else this.favoriteGameIds.delete(Number(game.gameId));
+                const wasCustom = this.hasCustomGameVisibility();
+                const next = withGameVisibility(this.gameVisibility, Number(game.gameId), toggle.isChecked);
+                if (next === this.gameVisibility) return;
+                this.gameVisibility = next;
+                this.saveGameVisibility(this.gameVisibility);
                 this.updateFavoriteGameList();
+                if (wasCustom !== this.hasCustomGameVisibility()) this.renderAddGameRegions();
             };
             toggleNode.on(Toggle.EventType.TOGGLE, updateSelection, this);
             this.addGameGridDisposers.push(() => {
@@ -738,17 +883,24 @@ export class PlaySelectorController {
     }
     private updateFavoriteGameList(): void {
         const previousGameId = Number(this.selectedGame?.gameId ?? 0);
-        const available = this.catalogGames.filter(game => this.favoriteGameIds.has(Number(game.gameId)));
+        const available = this.visibleGames();
         const selected = available.find(game => Number(game.gameId) === previousGameId) ?? available[0];
+        this.renderGames(available, selected);
         if (!selected) {
-            for (const item of this.gameItems.splice(0)) if (item.isValid) item.destroy();
-            this.selectedGame = null; this.rulesReady = false; this.presenter?.clear();
-            this.setCreateButtonBusy(false);
-            this.message('玩法列表已清空，请选择至少一个玩法');
+            this.clearFavoriteSelection();
             return;
         }
-        this.renderGames(available, selected);
         if (Number(selected.gameId) !== previousGameId) void this.selectGame(selected);
+    }
+    private clearFavoriteSelection(): void {
+        this.selectionGeneration += 1;
+        if (this.schemaRefreshTimer !== null) clearTimeout(this.schemaRefreshTimer);
+        this.schemaRefreshTimer = null;
+        this.activeSchemaHash = ''; this.activeConfiguration = null; this.preferenceIdentity = null;
+        this.selectedGame = null; this.rulesReady = false; this.presenter?.clear();
+        this.renderBaseScore();
+        this.setCreateButtonBusy(false);
+        this.message('请在「加减玩法」中勾选至少一个当前可建房的玩法');
     }
     private categoryFor(game: HallCatalogGame): string {
         const category = String(game.categoryCode ?? '').trim().toUpperCase();
@@ -774,6 +926,7 @@ export class PlaySelectorController {
         return game.displayName.trim();
     }
     private reset(): void {
+        this.catalogLoadGeneration += 1;
         this.selectionGeneration += 1;
         if (this.feedbackTimer !== null) clearTimeout(this.feedbackTimer);
         if (this.schemaRefreshTimer !== null) clearTimeout(this.schemaRefreshTimer);
@@ -785,45 +938,95 @@ export class PlaySelectorController {
         this.clearAddGameItems();
         const addGame = this.form?.find(ADD_GAME_PATH); if (addGame) addGame.active = false;
         this.regionFilters = []; this.selectedRegionCode = 'ALL';
-        this.favoriteGameIds.clear();
+        this.catalogGames = []; this.entryGameId = 0;
         this.numKey?.dispose(); this.numKey = null; this.baseScoreDraft = ''; this.baseScore = 1;
         this.selectedGame = null; this.preferenceIdentity = null; this.presenter?.clear(); this.club = null; this.allowedGameKeys.clear(); this.submitting = false; this.rulesReady = false;
     }
 
     private async openBaseScoreNumKey(): Promise<void> {
-        if (!this.form || this.numKey) return;
+        const form = this.form;
+        if (!form || this.numKey || !this.rulesReady || !this.isBaseScoreEditable()) return;
+        const selectionGeneration = this.selectionGeneration;
+        const input = this.chengduBaseScoreInput();
+        const canEdit = (): boolean => this.form === form && form.isShown()
+            && this.selectionGeneration === selectionGeneration && this.rulesReady && this.isBaseScoreEditable();
         this.baseScoreDraft = '';
         const close = (): void => { this.numKey?.dispose(); this.numKey = null; this.baseScoreDraft = ''; };
-        this.numKey = await this.numKeyService.open(this.form.node, () => this.forms.loadCommonNumKey(), {
+        const handle = await this.numKeyService.open(form.node, () => this.forms.loadCommonNumKey(), {
             close,
             confirm: () => {
+                if (!canEdit()) { close(); return; }
                 const value = Number(this.baseScoreDraft);
                 if (!this.isValidBaseScore(value) || !/^\d+(?:\.\d{1,2})?$/.test(this.baseScoreDraft)) {
-                    this.message('房间底分必须是正数，最多保留两位小数');
+                    this.message(this.baseScoreError());
                     return;
                 }
                 this.baseScore = value; this.renderBaseScore(); close();
             },
-        }, { digitCount: 6, maxDigits: 9, decimalPlaces: 2, value: () => this.baseScoreDraft, setValue: value => { this.baseScoreDraft = value; } }, { title: '设置房间底分' });
+        }, {
+            digitCount: input?.maxCharacters ?? 6, maxDigits: input?.maxCharacters ?? 9,
+            decimalPlaces: input?.decimalPlaces ?? 2, value: () => this.baseScoreDraft,
+            setValue: value => {
+                if (!input || value.length <= input.maxCharacters) this.baseScoreDraft = value;
+            },
+        }, { title: '设置房间底分' });
+        if (canEdit()) this.numKey = handle;
+        else handle?.dispose();
+    }
+
+    private applyRuleSchema(fields: readonly HallRoomRuleField[], savedRules: Record<string, unknown> | null,
+        game: HallCatalogGame): void {
+        const fixed = this.fixedXmlBaseScore();
+        const draft = this.chengduBaseScoreInput() && this.club?.templateRoomMode === true
+            ? this.savedChengduTemplateRules(game) : savedRules;
+        this.baseScore = this.readBaseScore(draft);
+        // The footer's separate room input does not replace the XML option id.
+        const remembered = fixed ? { ...draft, [fixed.key]: fixed.index } : draft;
+        this.presenter?.setSchema(fields, remembered, this.categoryFor(game) === 'MAHJONG', fixed?.key);
+        this.renderBaseScore();
+    }
+
+    private fixedXmlBaseScore(): Readonly<{ key: string; index: number; amount: number }> | null {
+        if (!this.isXmlConfiguration() || this.activeConfiguration?.ui.xmlGroupFormat !== 'chess-groups-v1') return null;
+        const fields = (this.activeConfiguration.ui.fields ?? []).filter(field => field.key.startsWith('xmlGroup_')
+            && field.visible !== false && !field.disabled && field.options?.some(option => option.runtimeType === 28));
+        if (fields.length !== 1) return null;
+        const field = fields[0];
+        // Optional and multi-tier groups keep their existing XML rule-list control.
+        const option = field.options?.[0];
+        if (field.control !== 'radio' || field.options?.length !== 1 || !option || option.disabled
+            || option.runtimeType !== 28 || option.value !== 0 || field.defaultValue !== option.value) return null;
+        const amount = option.parameters?.[0];
+        return typeof amount === 'number' && Number.isFinite(amount) && amount > 0
+            ? { key: field.key, index: option.value, amount } : null;
     }
 
     private renderBaseScore(): void {
+        if (!this.form) return;
         const legacyBaseScore = this.form?.find('Create/Btn/Ante');
         if (legacyBaseScore) legacyBaseScore.active = true;
+        const fixed = this.fixedXmlBaseScore();
+        const editable = this.isBaseScoreEditable();
         const baseButton = this.form?.find(BASE_SCORE_BUTTON_PATH);
-        if (baseButton) baseButton.active = !this.isXmlConfiguration();
+        if (baseButton) {
+            baseButton.active = editable || Boolean(fixed);
+            const button = baseButton.getComponent(Button);
+            if (button) button.interactable = editable;
+        }
         const baseTitle = this.form?.find('Create/Btn/Ante/Label');
-        if (baseTitle) baseTitle.active = !this.isXmlConfiguration();
-        if (this.isXmlConfiguration()) return;
+        if (baseTitle) baseTitle.active = editable || Boolean(fixed);
+        if (!editable && !fixed) return;
         const label = this.form?.find(BASE_SCORE_LABEL_PATH)?.getComponent(Label);
         if (!label) throw new Error(`创建房间预制体节点缺失: ${BASE_SCORE_LABEL_PATH}`);
-        label.string = String(this.baseScore);
+        label.string = fixed && !editable ? `${fixed.amount} 固定` : String(this.baseScore);
     }
     private isXmlConfiguration(): boolean {
         return this.activeConfiguration?.ui?.configurationSource === 'NEWSERVER_XML';
     }
     private roomDraftRules(): Record<string, unknown> {
         const { jointDebugging: _jointDebugging, ...values } = this.presenter?.snapshot() ?? {};
+        const input = this.chengduBaseScoreInput();
+        if (input) return { ...values, [input.key]: this.baseScore };
         return this.isXmlConfiguration() ? { ...values } : { ...values, baseScore: this.baseScore };
     }
     private renderXmlRoomCardCost(values: Record<string, unknown>): void {
@@ -833,12 +1036,50 @@ export class PlaySelectorController {
         if (label) label.string = quote ? String(quote.amount) : '未配置';
     }
 
+    private chengduBaseScoreInput(): HallRoomBaseScoreInput | null {
+        const configuration = this.activeConfiguration;
+        const input = configuration?.ui.baseScoreInput;
+        if (configuration?.gameId !== 1001 || configuration.ui.xmlGroupFormat !== 'chess-groups-v1'
+            || input?.key !== 'baseScoreDisplay' || input.decimalPlaces !== 2
+            || !Number.isInteger(input.maxCharacters) || input.maxCharacters < 1
+            || !Number.isFinite(input.min) || input.min <= 0 || !Number.isFinite(input.max) || input.max < input.min
+            || !Number.isFinite(input.defaultValue) || input.defaultValue < input.min || input.defaultValue > input.max) return null;
+        return input;
+    }
+
+    private isBaseScoreEditable(): boolean {
+        return Boolean(this.activeConfiguration && (!this.isXmlConfiguration() || this.chengduBaseScoreInput()));
+    }
+
+    private savedChengduTemplateRules(game: HallCatalogGame): Record<string, unknown> | null {
+        const config = this.club?.cfgData;
+        if (!config || Number(this.club?.gameIndex ?? 0) <= 0) return null;
+        const nested = config.bRoomConfigure;
+        const draft = nested && typeof nested === 'object' && !Array.isArray(nested)
+            ? nested as Record<string, unknown> : config;
+        const gameCode = String(draft.gameCode ?? this.club?.enableGameType ?? '').trim().toLowerCase();
+        const gameId = Number(draft.gameId ?? 0);
+        if ((!gameCode && !gameId) || (gameCode && gameCode !== game.gameCode.toLowerCase()) || (gameId && gameId !== game.gameId))
+            return null;
+        return draft;
+    }
+
     private readBaseScore(savedRules: Record<string, unknown> | null): number {
-        const value = Number(savedRules?.baseScore ?? 1);
-        return this.isValidBaseScore(value) ? value : 1;
+        const input = this.chengduBaseScoreInput();
+        const fallback = input?.defaultValue ?? 1;
+        const value = Number(savedRules?.[input?.key ?? 'baseScore'] ?? fallback);
+        return this.isValidBaseScore(value) ? value : fallback;
     }
 
     private isValidBaseScore(value: number): boolean {
-        return Number.isFinite(value) && value > 0 && Math.round(value * 100) === value * 100;
+        const input = this.chengduBaseScoreInput();
+        return Number.isFinite(value) && value > 0 && Number(value.toFixed(input?.decimalPlaces ?? 2)) === value
+            && (!input || value >= input.min && value <= input.max);
+    }
+
+    private baseScoreError(): string {
+        const input = this.chengduBaseScoreInput();
+        return input ? '房间底分须为 ' + input.min + ' 到 ' + input.max + '，最多两位小数'
+            : '房间底分必须是正数，最多保留两位小数';
     }
 }

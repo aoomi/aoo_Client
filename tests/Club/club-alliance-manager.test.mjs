@@ -362,21 +362,47 @@ test('ClubMain invite action opens current ClubDynamic with the active club cont
     assert.equal(shown[0][1].name, '测试圈');
     assert.equal(shown[0][1].selfPid, 7001);
 });
-test('authoritative union skin readback applies both presets and rejects stale or invalid projections', () => {
+test('authoritative union background is independent of the table and not saved as a global club preference', () => {
     localValues.clear();
     const controller = Object.create(Main.prototype), applied = [];
     controller.club = { unionId: 9 };
-    controller.applyBackground = value => applied.push(['background', value]);
+    controller.restoreBackground = value => applied.push(['background', value]);
     controller.applyTable = value => applied.push(['table', value]);
     assert.equal(controller.applyAuthoritativeUnionSkin({ unionId: 9, skinTable: 2, skinBackColor: 3 }), true);
     assert.equal(controller.selectedTable, 2);
     assert.equal(controller.selectedBackground, 3);
     assert.equal(localValues.get('ClubNewTb'), '2');
-    assert.equal(localValues.get('ClubNewBg'), '3');
+    assert.equal(localValues.has('ClubNewBg'), false);
     assert.deepEqual(applied, [['background', 3], ['table', 2]]);
-    assert.equal(controller.applyAuthoritativeUnionSkin({ unionId: 9, skinTable: -1, skinBackColor: 1 }), false);
+    assert.equal(controller.applyAuthoritativeUnionSkin({ unionId: 9, skinTable: -1, skinBackColor: 1 }), true);
     assert.equal(controller.applyAuthoritativeUnionSkin({ unionId: 0, skinTable: 1, skinBackColor: 1 }), false);
-    assert.equal(applied.length, 2);
+    assert.deepEqual(applied, [['background', 3], ['table', 2], ['background', 1]]);
+});
+test('a member background is scoped to their account and club, and does not replace the union table', async () => {
+    localValues.clear();
+    const controller = Object.create(Main.prototype), backgrounds = [];
+    controller.backgroundAccountId = '9007199254740993';
+    controller.playerId = 11;
+    controller.club = { id: 7, unionId: 9, unionPostType: 2 };
+    controller.applyBackground = async () => true;
+    controller.restoreBackground = index => backgrounds.push(index);
+    controller.applyTable = () => {};
+    await controller.selectBackground(7, 9, 1, 'personal');
+    assert.equal(localValues.get('aoo.club.background.v2.account.9007199254740993.7'), '1');
+    const union = { skinTable: 2, skinBackColor: 3, unionId: 9, unionPostType: 2 };
+    controller.applyAuthoritativeUnionSkin(union);
+    assert.equal(backgrounds.at(-1), 1);
+    assert.equal(controller.selectedTable, 2);
+    controller.club.id = 8;
+    controller.applyAuthoritativeUnionSkin(union);
+    assert.equal(backgrounds.at(-1), 3);
+    controller.club.id = 7;
+    controller.backgroundAccountId = '9007199254740994';
+    controller.applyAuthoritativeUnionSkin(union);
+    assert.equal(backgrounds.at(-1), 3);
+    controller.backgroundAccountId = '9007199254740993';
+    controller.applyAuthoritativeUnionSkin({ ...union, unionPostType: 3 });
+    assert.equal(backgrounds.at(-1), 3);
 });
 test('current UnionMgr add-member button opens the restored union invite route once and releases its listener', () => {
     const { root } = prefabFixture('assets/Club/Prefab/UnionMgr.prefab');

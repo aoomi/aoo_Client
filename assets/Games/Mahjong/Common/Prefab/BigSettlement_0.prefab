@@ -997,7 +997,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 111.27370070450252,
+      "width": 111.25668941476827,
       "height": 27.720000000000002
     },
     "_anchorPoint": {
@@ -1156,7 +1156,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 105.151502479534,
+      "width": 105.13542484943703,
       "height": 27.720000000000002
     },
     "_anchorPoint": {
@@ -1315,7 +1315,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 204.25594301007555,
+      "width": 204.224702965436,
       "height": 27.720000000000002
     },
     "_anchorPoint": {
@@ -4249,8 +4249,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 53.38166128778337,
-      "height": 30.366000000000003
+      "width": 53.38594854673999,
+      "height": 30.366
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -4551,8 +4551,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 53.38166128778337,
-      "height": 30.366000000000003
+      "width": 53.38594854673999,
+      "height": 30.366
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -5836,7 +5836,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 127.99999016057933,
+      "width": 127.97987856768789,
       "height": 40.32
     },
     "_anchorPoint": {
@@ -6197,7 +6197,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 127.99999016057933,
+      "width": 127.97987856768789,
       "height": 40.32
     },
     "_anchorPoint": {

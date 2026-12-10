@@ -1,5 +1,6 @@
+import type { CommonHeadController } from '../../../../Common/Code/UI/CommonHeadController';
 import type { LegacySubgameTicket } from '../../../../Common/Code/Runtime/subgame/AuthoritativeSubgameHandoff';
-import type { CommonRoomChatWindowPort } from '../Room/CommonRoomChatController';
+import type { CommonRoomChatPresentation, CommonRoomChatWindowPort } from '../Room/CommonRoomChatController';
 import type { CommonRoomSocialRenderer } from '../Room/CommonRoomSocialController';
 import type { CommonRoomVoiceCapturePort, CommonRoomVoiceWindowPort } from '../Room/CommonRoomVoiceController';
 import type {
@@ -12,6 +13,7 @@ import type { Node } from 'cc';
 import type { CommonRoomDefaultSocialMediaPorts } from '../Room/RoomNetworkControllerMount';
 import type { CommonRoomMoreMenuLayout } from '../Room/CommonRoomCapabilityController';
 import type { CommonRoomDissolvePort } from '../Room/CommonRoomDissolveController';
+import type { CommonRoomManualExitStatus } from '../Room/RoomController';
 import { ProtocolClient } from '../../../../Common/Code/Runtime/network/ProtocolClient';
 
 export interface CommonRoomPublicSeat {
@@ -85,6 +87,11 @@ export interface CommonRoomFeaturePorts {
     readonly socialRenderer?: CommonRoomSocialRenderer;
     /** Optional typed gameplay difference; Common supplies the production default. */
     readonly chatWindow?: CommonRoomChatWindowPort;
+    readonly chatPresentation?: CommonRoomChatPresentation;
+    readonly playRoomPreset?: (quickId: number) => Promise<void>;
+    readonly playRoomVoice?: (payload: unknown) => Promise<void> | void;
+    readonly seatChatLayout?: (slot: CommonRoomSeatSlot) => CommonRoomSeatChatLayout;
+    readonly configureHead?: (head: CommonHeadController) => void;
     /** Optional typed gameplay difference; Common supplies the production default. */
     readonly voiceCapture?: CommonRoomVoiceCapturePort;
     /** Optional typed gameplay difference; Common supplies the production default. */
@@ -110,6 +117,13 @@ export interface CommonRoomFeaturePorts {
     readonly report?: (error: unknown) => void;
 }
 
+export interface CommonRoomSeatChatLayout {
+    readonly textX: number;
+    readonly textY: number;
+    readonly emojiX: number;
+    readonly emojiY: number;
+}
+
 export interface CommonRoomSeatLayoutRequest {
     readonly seatCount: number;
     readonly slots: readonly CommonRoomSeatSlot[];
@@ -127,6 +141,8 @@ export type CommonRoomSeatLayoutPort = (
 ) => readonly CommonRoomSeatPosition[];
 
 export interface CommonRoomExitPort {
+    /** Live authoritative status sampled on Back; unknown must never leave. */
+    readonly status?: () => CommonRoomManualExitStatus;
     readonly request: () => Promise<void>;
 }
 

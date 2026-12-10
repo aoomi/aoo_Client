@@ -11,8 +11,8 @@ interface ManagementContext {
     myisminister?: number;
     mode?: 'club' | 'union';
     unionPostType?: number;
-    canSelectSkin?: boolean;
-    onApplySkin?: (index: number) => void | Promise<void>;
+    canSyncUnionBackground?: boolean;
+    onApplySkin?: (index: number, scope: 'personal' | 'union') => void | Promise<void>;
 }
 export class ClubSetController {
     private readonly disposers: Array<() => void> = [];
@@ -64,12 +64,7 @@ export class ClubSetController {
     }
 
     private canSelectSkin(): boolean {
-        if (this.clubId(this.context) <= 0 || this.context.canSelectSkin !== true) return false;
-        if (this.context.mode === 'union') {
-            return Number(this.context.unionId ?? 0) > 0 && Number(this.context.unionPostType ?? 0) === 3;
-        }
-        return this.context.mode === 'club'
-            && Number(this.context.minister ?? this.context.myisminister ?? 0) === 2;
+        return this.clubId(this.context) > 0 && typeof this.context.onApplySkin === 'function';
     }
 
     private async applySkinPreset(index: number): Promise<void> {
@@ -79,28 +74,44 @@ export class ClubSetController {
         const mode = this.context.mode;
         if (mode !== 'club' && mode !== 'union') return;
         const unionId = Number(this.context.unionId ?? 0);
-        const canSyncUnion = mode === 'union' && unionId > 0 && Number(this.context.unionPostType ?? 0) === 3;
-        if (mode === 'union' && !canSyncUnion) {
-            await this.tip('仅盟主可修改联盟皮肤');
-            return;
-        }
+        // The four choices are personal for every member except the existing
+        // union-owner operation, which alone may change the union default.
+        const canSyncUnion = mode === 'union' && this.context.canSyncUnionBackground === true
+            && unionId > 0 && Number(this.context.unionPostType ?? 0) === 3;
+        const scope = canSyncUnion ? 'union' : 'personal';
         const token = Symbol('club-set-skin');
         const generation = this.generation;
         this.skinRequest = token;
         try {
             if (canSyncUnion) {
-                await this.client.request('union.CUnionChangeSkin', {
+                // The existing endpoint requires a complete pair. Re-read the
+                // actual table setting and pass it through unchanged rather
+                // than treating this background button as a table selector.
+                const current = await this.client.request<{ clubId?: number; id?: number; unionId?: number; skinTable?: number }>(
+                    'club.CGetClubListById', { clubId });
+                if (generation !== this.generation || this.skinRequest !== token) return;
+                if (Number(current.clubId ?? current.id) !== clubId || Number(current.unionId) !== unionId) {
+                    throw new Error('当前位置已不属于原联盟，请重新打开设置');
+                }
+                const skinTable = current.skinTable;
+                if (typeof skinTable !== 'number' || !Number.isInteger(skinTable) || skinTable < 0 || skinTable > 3) {
+                    throw new Error('联盟还没有可保留的桌布配置，当前无法单独保存背景');
+                }
+                const saved = await this.client.request<{ clubId?: number; unionId?: number; skinBackColor?: number }>('union.CUnionChangeSkin', {
                     unionId,
                     clubId,
-                    skinTable: index,
+                    skinTable,
                     skinBackColor: index,
                 });
+                if (Number(saved.clubId) !== clubId || Number(saved.unionId) !== unionId || saved.skinBackColor !== index) {
+                    throw new Error('联盟背景保存结果未确认');
+                }
             }
             if (generation !== this.generation || this.skinRequest !== token) return;
-            await this.context.onApplySkin(index);
+            await this.context.onApplySkin(index, scope);
         } catch (error: unknown) {
             if (generation === this.generation && this.skinRequest === token) {
-                await this.tip(this.error(error, mode === 'union' ? '联盟皮肤切换失败' : '皮肤切换失败'));
+                await this.tip(this.error(error, scope === 'union' ? '联盟皮肤切换失败' : '个人背景切换失败'));
             }
         } finally {
             if (this.skinRequest === token) this.skinRequest = null;

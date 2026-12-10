@@ -35,6 +35,7 @@ export class CxGameRuntimeEntry implements GameRuntimeEntry {
     private gameRoom: Node | null = null;
     private roomView: CxLandscapeRoomViewComponent | null = null;
     private readonly settlementHistory = new RoomSettlementHistoryFeed();
+    private manualExitStatus: 'waiting' | 'active' | 'finished' | 'spectator' | 'unknown' = 'unknown';
     private roomId = 0;
 
     public constructor(private readonly options: CxGameRuntimeEntryOptions) {
@@ -118,7 +119,7 @@ export class CxGameRuntimeEntry implements GameRuntimeEntry {
         return {
             mountedRoot: root,
             mounted: view => roomView.bindCommonRoomMountedView(view),
-            exit: { request: async () => {
+            exit: { status: () => this.manualExitStatus, request: async () => {
                 if (controller.isSeated()) {
                     if (!await controller.stand()) throw new Error('[CX] stand was not committed');
                 } else {
@@ -156,6 +157,8 @@ export class CxGameRuntimeEntry implements GameRuntimeEntry {
     }
 
     private publishCommonRoomSeats(snapshot: CxSnapshot): void {
+        this.manualExitStatus = snapshot.viewerRole === 'SPECTATOR' ? 'spectator'
+            : snapshot.phase === 'FINISHED' ? 'finished' : snapshot.phase === 'WAITING' ? 'waiting' : 'active';
         const seatCount = snapshot.rules.maxPlayers;
         const localSeatId = snapshot.viewerRole === 'SEATED' ? snapshot.viewerSeat : -1;
         const seats = Array.from({ length: seatCount }, (_, seatId) => {
@@ -194,6 +197,7 @@ export class CxGameRuntimeEntry implements GameRuntimeEntry {
         this.gameRoom = null;
         this.roomView = null;
         this.settlementHistory.clear();
+        this.manualExitStatus = 'unknown';
         this.roomId = 0;
         this.client?.close();
         this.client = null;

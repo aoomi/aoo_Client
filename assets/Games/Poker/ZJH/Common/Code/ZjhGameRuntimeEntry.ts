@@ -44,6 +44,7 @@ export class ZjhGameRuntimeEntry implements GameRuntimeEntry {
     private recordNode: Node | null = null;
     private settlementNode: Node | null = null;
     private readonly settlementHistory = new RoomSettlementHistoryFeed();
+    private manualExitStatus: 'waiting' | 'active' | 'finished' | 'spectator' | 'unknown' = 'unknown';
     private settlementHistoryClose: (() => void) | null = null;
     private cumulativeScores = new Map<number, number>();
 
@@ -115,7 +116,7 @@ export class ZjhGameRuntimeEntry implements GameRuntimeEntry {
         if (!root?.isValid || this.roomId <= 0) throw new Error('[ZJH] common room is not mounted');
         return {
             mountedRoot: root,
-            exit: { request: async () => {
+            exit: { status: () => this.manualExitStatus, request: async () => {
                 await this.options.requestRoomExit(this.roomId);
                 this.destroy();
             } },
@@ -140,6 +141,8 @@ export class ZjhGameRuntimeEntry implements GameRuntimeEntry {
     }
 
     private publishCommonRoomSeats(snapshot: ZjhSnapshot): void {
+        this.manualExitStatus = snapshot.viewerRole === 'SPECTATOR' ? 'spectator'
+            : snapshot.state === 'FINISHED' ? 'finished' : snapshot.state === 'WAITING' ? 'waiting' : 'active';
         const seatCount = snapshot.seatLimit;
         const localSeatId = snapshot.viewerRole === 'SEATED'
             ? Object.entries(snapshot.seats).find(([, seat]) => seat.playerId === this.options.playerId)?.[0]
@@ -366,6 +369,7 @@ export class ZjhGameRuntimeEntry implements GameRuntimeEntry {
 
     private releaseSession(): void {
         this.settlementHistory.clear();
+        this.manualExitStatus = 'unknown';
         this.controller?.destroy(); this.controller = null;
         for (const binding of this.bindings) if (binding.node.isValid) binding.node.off(binding.event, binding.callback, this);
         this.bindings = [];

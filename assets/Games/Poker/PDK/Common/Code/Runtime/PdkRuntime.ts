@@ -70,6 +70,7 @@ export class PdkRuntime {
     private authorityStateVersion = -1;
     private authorityStateFingerprint = '';
     private authorityPhase = '';
+    private latestAuthorityView: PdkAuthoritativeRoomView | null = null;
     private readonly pendingActions = new Map<string, Promise<unknown>>();
     private activeDissolveApplicant = 0;
     private readonly appliedDissolveVotes = new Map<number, boolean>();
@@ -289,7 +290,7 @@ export class PdkRuntime {
 
     /** One in-flight request per user action; a rejected request is always released for retry. */
     public action<T = unknown>(key: string, event: string, body: unknown): Promise<T> {
-        if (this.disposed) return Promise.reject(new Error('房间会话已结束'));
+        if (this.disposed || this.terminalStateVersion >= 0) return Promise.reject(new Error('房间会话已结束'));
         const pending = this.pendingActions.get(key);
         if (pending) return pending as Promise<T>;
         const requestBody = this.withActionIdempotency(body);
@@ -335,17 +336,66 @@ export class PdkRuntime {
     /** Consumes the authoritative terminal marker returned to the final dissolve voter. */
     public acceptDissolveVoteResult(result: unknown): boolean {
         if (this.disposed || !result || typeof result !== 'object' || Array.isArray(result)) return false;
-        const body = result as Record<string, unknown>;
+        const body = this.unwrapDispatchPayload(result) as Record<string, unknown>;
+        if (!body || typeof body !== 'object') return false;
         const phase = String(body.phase ?? '').toUpperCase();
         if (body.roomTerminal !== true && body.dissolved !== true && phase !== 'DISSOLVED') return false;
+        const roomId = Number(body.roomId ?? this.authorityRoomId);
+        if (roomId !== this.authorityRoomId || roomId <= 0) return false;
         const stateVersion = Number(body.stateVersion ?? this.authorityStateVersion + 1);
-        this.options.onEvent?.('CommonPdk_DissolveRoom', {
-            roomId: Number(body.roomId ?? this.authorityRoomId),
-            operationId: String(body.operationId ?? ''),
-            stateVersion: Number.isSafeInteger(stateVersion) ? stateVersion : this.authorityStateVersion + 1,
-            reason: String(body.roomTerminalReason ?? body.dissolveReason ?? 'ROOM_DISSOLVED'),
-        });
+        if (Number.isSafeInteger(stateVersion) && stateVersion < this.authorityStateVersion) return false;
+        if (body.seats && body.ownerId) {
+            try {
+                // The final ballot response can be the only full terminal
+                // packet before the authority closes the game route.
+                this.applyAuthoritativePacket({ ...body, dissolved: true, phase: 'DISSOLVED' }, false);
+                return true;
+            } catch (error: unknown) {
+                console.warn('[PdkRuntime] terminal full view unavailable', error);
+            }
+        }
+        this.signalDissolved(roomId, Number.isSafeInteger(stateVersion) ? stateVersion : this.authorityStateVersion + 1,
+            String(body.roomTerminalReason ?? body.dissolveReason ?? 'ROOM_DISSOLVED'), String(body.operationId ?? ''));
         return true;
+    }
+
+    /** Display only the last validated authority totals, never the aborted hand's point list. */
+    public dissolvedFinalSettlement(roomId: number): Record<string, unknown> | null {
+        const view = this.latestAuthorityView;
+        if (!view || view.roomId !== roomId) throw new Error('房间大结算的权威数据未就绪');
+        if (view.roundNo === 0 && view.started !== true) return null;
+        const completedRounds = Math.max(0, view.roundNo - (view.finished === true ? 0 : 1));
+        const scoreScale = view.scoreScale === 100 ? 100 : 1;
+        const players: Array<Record<string, unknown>> = [];
+        const recordPosInfosList: Array<Record<string, unknown>> = [];
+        for (const [key, raw] of Object.entries(view.seats)) {
+            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+            const seat = raw as Record<string, unknown>;
+            const pos = Number(key), pid = Number(seat.playerId);
+            if (!Number.isSafeInteger(pos) || pos < 0 || !Number.isSafeInteger(pid) || pid <= 0) continue;
+            const known = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+            const point = known(seat.totalScore) ? seat.totalScore / scoreScale : completedRounds === 0 ? 0 : undefined;
+            players.push({ pos, pid, name: String(seat.displayName ?? seat.name ?? ('玩家' + pid)),
+                headImageUrl: String(seat.avatarUrl ?? seat.headImageUrl ?? '') });
+            recordPosInfosList.push({ pos, pid, point,
+                winCount: known(seat.winCount) ? seat.winCount : undefined,
+                loseCount: known(seat.loseCount) ? seat.loseCount : undefined });
+        }
+        return {
+            roomId, roomKey: roomId, setCnt: completedRounds, roundLimit: view.roundLimit, dissolved: true,
+            endSec: view.dissolved === true ? view.serverEpochMillis : undefined,
+            players, recordPosInfosList,
+        };
+    }
+
+    private signalDissolved(roomId: number, stateVersion: number, reason: string, operationId = ''): void {
+        if (this.disposed || this.terminalStateVersion >= stateVersion) return;
+        this.terminalStateVersion = stateVersion;
+        this.authorityPhase = 'DISSOLVED';
+        this.room.ClearDissolve();
+        this.activeDissolveApplicant = 0;
+        this.appliedDissolveVotes.clear();
+        this.options.onEvent?.('CommonPdk_DissolveRoom', { roomId, stateVersion, operationId, reason });
     }
 
     public competeDealer(compete: boolean): Promise<unknown> {
@@ -393,7 +443,12 @@ export class PdkRuntime {
             emit('CommonPdk_PosLeave', body);
             if (Number(body.pos) === Number(clientPos) && !body.beKick) this.options.onExit?.('authority-left');
         });
-        listen('CommonPdk_Dissolve', (body) => emit('CommonPdk_DissolveRoom', body));
+        listen('CommonPdk_Dissolve', (body) => {
+            if (this.authorityRoomId > 0) {
+                this.signalDissolved(this.authorityRoomId, this.authorityStateVersion + 1,
+                    String(body?.reason ?? 'ROOM_DISSOLVED'));
+            } else emit('CommonPdk_DissolveRoom', body);
+        });
         listen('CommonPdk_StartVoteDissolve', (body) => {
             emit('CommonPdk_StartVoteDissolve', this.room.OnStartVoteDissolve(body.createPos, body.endSec));
         });
@@ -418,7 +473,7 @@ export class PdkRuntime {
     }
 
     private async restoreRoomAfterReconnect(): Promise<void> {
-        if (this.disposed) return;
+        if (this.disposed || this.terminalStateVersion >= 0) return;
         if (this.resumePending) return this.resumePending;
         const pending = this.restoreRoomSnapshot();
         this.resumePending = pending;
@@ -454,11 +509,8 @@ export class PdkRuntime {
                 // boundary. Protocol V2 may remove the room before the final push is
                 // delivered. A definitive room terminal response remains authoritative
                 // even after the local ballot payload has been cleared by an earlier ack.
-                this.options.onEvent?.('CommonPdk_DissolveRoom', {
-                    roomId,
-                    stateVersion: this.authorityStateVersion + 1,
-                    reason: terminalRoom ? 'ROOM_DISSOLVED' : 'ROOM_AUTHORITY_REVOKED',
-                });
+                if (terminalRoom) this.signalDissolved(roomId, this.authorityStateVersion + 1, 'ROOM_DISSOLVED');
+                else if (this.terminalStateVersion < 0) this.options.onExit?.('room-not-found');
                 return;
             }
             // A failed opportunistic reconciliation must not eject a player. The normal
@@ -492,7 +544,11 @@ export class PdkRuntime {
                     stateVersion: this.authorityStateVersion,
                     reason: message,
                 });
-                this.options.onExit?.('room-not-found');
+                if (this.terminalStateVersion < 0) {
+                    if (this.activeDissolveApplicant > 0 && /dissolved|room (?:not found|does not exist)|room route not found/i.test(message)) {
+                        this.signalDissolved(roomId, this.authorityStateVersion + 1, 'ROOM_DISSOLVED');
+                    } else this.options.onExit?.('room-not-found');
+                }
                 return;
             }
             const attempt = ++this.roomRestoreAttempt;
@@ -525,6 +581,7 @@ export class PdkRuntime {
     private applyAuthoritativePacket(packet: unknown, force: boolean): void {
         if (this.disposed) return;
         const { view, snapshot } = projectPdkAuthoritativeView(packet, this.options.playerId);
+        if (this.authorityRoomId === view.roomId && this.terminalStateVersion >= 0 && !view.dissolved) return;
         const deadlineForFingerprint = view.operationDeadline && typeof view.operationDeadline === 'object'
             ? view.operationDeadline as Record<string, unknown> : {};
         const latestActionForFingerprint = view.tableLastOperation;
@@ -582,6 +639,7 @@ export class PdkRuntime {
         this.authorityStateVersion = view.stateVersion;
         this.authorityStateFingerprint = stateFingerprint;
         this.authorityPhase = view.phase;
+        this.latestAuthorityView = view;
         const deadline = view.operationDeadline && typeof view.operationDeadline === 'object'
             ? view.operationDeadline as Record<string, unknown> : {};
         const lastActionValue = view.tableLastOperation;
@@ -607,17 +665,8 @@ export class PdkRuntime {
             dealBoundary: liveDealBoundary,
         });
         if (Boolean(view.dissolved)) {
-            if (this.terminalStateVersion >= 0 && view.stateVersion <= this.terminalStateVersion) return;
-            this.terminalStateVersion = view.stateVersion;
-            this.activeDissolveApplicant = 0;
-            this.appliedDissolveVotes.clear();
-            this.options.onEvent?.('CommonPdk_DissolveRoom', {
-                roomId: view.roomId,
-                operationId: authorityOperationId,
-                stateVersion: view.stateVersion,
-                reason: String(view.dissolveReason ?? 'ROOM_DISSOLVED'),
-                ownnerForce: String(view.dissolveReason ?? '').includes('OWNER'),
-            });
+            this.signalDissolved(view.roomId, view.stateVersion,
+                String(view.dissolveReason ?? 'ROOM_DISSOLVED'), authorityOperationId);
             return;
         }
         this.applyDissolveVote(view);

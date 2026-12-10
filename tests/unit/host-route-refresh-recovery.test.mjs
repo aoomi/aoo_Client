@@ -8,6 +8,7 @@ test('公共刷新位置覆盖登录、大厅、亲友圈和游戏房间', () =>
     const route = read('assets/Common/Code/Runtime/navigation/Route.ts');
     const store = read('assets/Common/Code/Runtime/navigation/HostRouteStore.ts');
     for (const name of ['login', 'lobby', 'club', 'game']) assert.match(route, new RegExp(`name: '${name}'`));
+    assert.match(route, /ClubHostRoute[^\n]+clubId: number; unionId\?: number/);
     assert.match(store, /aoo\.host-route\.v1\./);
     assert.match(store, /this\.isRoute\(route\.returnTo\)/);
 });
@@ -15,13 +16,13 @@ test('公共刷新位置覆盖登录、大厅、亲友圈和游戏房间', () =>
 test('启动恢复优先服务端活动房间，否则恢复亲友圈或大厅', () => {
     const router = read('assets/Login/Code/Navigation/SceneRouter.ts');
     const activeRoom = router.indexOf('activeRoom = await gateway.activeRoom()');
-    const savedRoute = router.indexOf('hostRouteStore.load(String(account.accountId))');
+    const savedRoute = router.indexOf('hostRouteStore.load(accountId)');
     assert.ok(activeRoom >= 0 && savedRoute > activeRoom);
     assert.match(router, /savedRoute\?\.name === 'club'/);
-    assert.match(router, /restoreLastClubBeforeShow: true/);
-    assert.match(router, /Number\(savedRoute\.roomId\) === Number\(activeRoom\.roomId\)/);
-    assert.match(router, /entryOrigin: 'CLUB'[\s\S]*returnContext: \{ clubId: returnTo\.clubId \}/);
-    assert.match(router, /isPdkStartupRuntime[\s\S]*preloadLobbyPresentation\(routeReport\)[\s\S]*presentLobbyScene\(account, role, operationId, null, false\)/);
+    assert.match(router, /restoreClub: savedDestination/);
+    assert.match(router, /intent\.roomId === activeRoomId[\s\S]*savedRoute\.roomId === activeRoomId/);
+    assert.match(router, /activeRoom = \{ \.\.\.activeRoom, \.\.\.roomReturnOrigin\(activeReturnTo\) \}/);
+    assert.match(router, /isPdkStartupRuntime[\s\S]*preloadLobbyPresentation\(routeReport\)[\s\S]*presentLobbyScene\(account, role, operationId, \{ recoveredRoom: startupRoom \}, false\)/);
     assert.match(router, /PDK keeps its launcher-owned GameRoom2D handoff/);
 });
 
@@ -50,11 +51,30 @@ test('俱乐部房间返回使用本次进入房间的权威俱乐部 ID', () =>
     const router = read('assets/Login/Code/Navigation/SceneRouter.ts');
     const lobby = read('assets/Lobby/Code/LobbyScreenController.ts');
     const entry = read('assets/Lobby/Code/ClubList/LobbyClubEntryController.ts');
-    assert.match(router, /target\?\.returnContext/);
-    assert.match(router, /restoreClubId:/);
-    assert.match(lobby, /restoreLastClub\(this\.startupOptions\.restoreClubId\)/);
-    assert.match(entry, /return await this\.enterClub\(\{ id: Number\(preferredClubId\) \}\)/);
+    const route = read('assets/Common/Code/Runtime/navigation/Route.ts');
+    const chengdu = read('assets/Games/Mahjong/Chengdu1001/Code/Chengdu1001RuntimeEntry.ts');
+    assert.match(router, /const destination = resolveRoomReturnRoute\(target\)/);
+    assert.match(router, /restoreClub: destination\.name === 'club' \? destination : undefined/);
+    assert.match(route, /origin === 'GAME_LOBBY'[\s\S]*context\?\.clubId[\s\S]*context\?\.unionId/);
+    assert.match(lobby, /restoreClub\(this\.startupOptions\.restoreClub\)/);
+    assert.match(lobby, /active\?\.roomId === roomId \? active\.route/);
+    assert.match(chengdu, /returnFromDissolvedRoom\(this\.roomId\)/);
+    assert.match(entry, /return await this\.enterClub\(\{ id: destination\.clubId \}, false, destination\)/);
+    assert.doesNotMatch(lobby, /restoreLastClub\(/);
     assert.match(entry, /private async enterClub[\s\S]*Promise<boolean>/);
+});
+
+test('恢复房间或亲友圈须到目标首帧才移除导航 Loading', () => {
+    const router = read('assets/Login/Code/Navigation/SceneRouter.ts');
+    const lobby = read('assets/Lobby/Code/LobbyScreenController.ts');
+    const club = read('assets/Club/Code/Runtime/LegacyClubMainController.ts');
+    const transition = read('assets/Common/Code/Runtime/ui/PresentationTransitionCoordinator.ts');
+    assert.match(router, /if \(activeRoom \|\| savedDestination\?\.name === 'club'\) this\.startupTransition\?\.ensureVisible\(\)/);
+    assert.match(lobby, /onShow: form => \{ if \(this\.startupOptions\.restoreClub\) form\.node\.active = false/);
+    assert.match(lobby, /if \(this\.startupOptions\.recoveredRoom\) throw error/);
+    assert.match(router, /if \(!startup\?\.recoveredRoom\) this\.finishLobbyTransitionForPresentedRoom/);
+    assert.match(club, /if \(waitForPresentation\)[\s\S]{0,120}await this\.waitForClubDesks\(\)/);
+    assert.match(transition, /this\.initialPresentation\?\.isVisible\(\)\) return;/);
 });
 
 test('Lobby 断线恢复后重新拉取并渲染当前俱乐部模板桌', () => {

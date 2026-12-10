@@ -9,6 +9,7 @@ test('refresh queues every registered and module-routed form after the current s
     const manager = read('assets/Common/Code/Runtime/ui/LegacyFormManager.ts');
     const registry = read('assets/Common/Code/Runtime/ui/ModulePrefabRegistry.ts');
     const lobby = read('assets/Lobby/Code/LobbyScreenController.ts');
+    const router = read('assets/Login/Code/Navigation/SceneRouter.ts');
     assert.match(registry, /export function listModulePrefabForms/);
     assert.match(manager, /const paths = Array\.from\(new Set<string>\(\[/);
     assert.match(manager, /\.\.\.Array\.from\(this\.options\.keys\(\)\)/);
@@ -26,7 +27,10 @@ test('refresh queues every registered and module-routed form after the current s
     assert.match(manager, /requestIdleCallback/);
     assert.match(manager, /this\.deferBackgroundWarmup\(1_200\)/);
     assert.doesNotMatch(lobby, /await refreshSurfaceWarmup/);
-    assert.match(lobby, /setTimeout\(\(\) => \{ void this\.forms\?\.preloadRefreshSurface\(true, 1\); \}, 0\)/);
+    const mount = lobby.slice(lobby.indexOf('public async mount('), lobby.indexOf('public completeInitialPresentation('));
+    assert.doesNotMatch(mount, /preloadRefreshSurface\(/);
+    assert.match(lobby, /completeInitialPresentation\(\)[\s\S]*?setTimeout\([\s\S]*?preloadRefreshSurface\(true, 1\)/);
+    assert.match(router, /await this\.releaseStartupTransition\(\)[\s\S]*?this\.lobby\?\.completeInitialPresentation\(\)/);
 });
 
 test('login uses public warmup while an active room warms only room-reachable panels', () => {

@@ -1,13 +1,62 @@
-import { assetManager, director, instantiate, Node, Prefab, UITransform } from 'cc';
+import { assetManager, Canvas, director, instantiate, Node, Prefab, UITransform, Widget } from 'cc';
 
 const COMMON_ROOM_BUNDLE = 'games-common';
 const COMMON_ROOM_PREFAB = 'Prefab/CommonRoom';
 const pendingMounts = new WeakMap<Node, Promise<Node>>();
+const roomPresentationHosts = new WeakSet<Node>();
+
+let shellPrefab: Prefab | null = null;
+let shellPrefabLoad: Promise<Prefab> | null = null;
+
+/** Asset-only warmup; creates no scene, node, socket or room. */
+export async function preloadCommonRoomShell(): Promise<void> {
+    await loadCommonRoomShellPrefab();
+}
+
+function loadCommonRoomShellPrefab(): Promise<Prefab> {
+    if (shellPrefab?.isValid) return Promise.resolve(shellPrefab);
+    if (shellPrefabLoad) return shellPrefabLoad;
+    const pending = new Promise<Prefab>((resolve, reject) => {
+        const load = (bundle: ReturnType<typeof assetManager.getBundle>): void => {
+            if (!bundle) return reject(new Error('COMMON_ROOM_BUNDLE_MISSING'));
+            bundle.load(COMMON_ROOM_PREFAB, Prefab, (error, prefab) => error || !prefab
+                ? reject(error ?? new Error('COMMON_ROOM_PREFAB_MISSING')) : resolve(prefab));
+        };
+        const bundle = assetManager.getBundle(COMMON_ROOM_BUNDLE);
+        if (bundle) load(bundle);
+        else assetManager.loadBundle(COMMON_ROOM_BUNDLE, (error, loaded) => error ? reject(error) : load(loaded));
+    }).then(prefab => {
+        shellPrefab = prefab;
+        return prefab;
+    }).finally(() => {
+        if (shellPrefabLoad === pending) shellPrefabLoad = null;
+    });
+    shellPrefabLoad = pending;
+    return pending;
+}
+
+
+/** A room-owned UI branch: the table, shell and effects share the same sibling order. */
+export function createCommonRoomPresentationHost(source: Node): Node {
+    const canvas = resolveActiveCanvas(source);
+    if (!canvas) throw new Error('COMMON_ROOM_PARENT_INVALID');
+    const host = new Node('CommonRoomPresentationHost');
+    host.layer = canvas.layer;
+    const size = canvas.getComponent(UITransform)!.contentSize;
+    host.addComponent(UITransform).setContentSize(size.width, size.height);
+    const widget = host.addComponent(Widget);
+    widget.isAlignLeft = widget.isAlignRight = widget.isAlignTop = widget.isAlignBottom = true;
+    widget.left = widget.right = widget.top = widget.bottom = 0;
+    canvas.addChild(host);
+    widget.updateAlignment();
+    roomPresentationHosts.add(host);
+    return host;
+}
 
 /** The only feature-facing mount point for the shared CommonRoom prefab. */
 export function mountCommonRoomShell(parent: Node): Promise<Node> {
     const host = resolveCommonRoomHost(parent);
-    if (!host?.isValid || !host.children) {
+    if (!host) {
         return Promise.reject(new Error('COMMON_ROOM_PARENT_INVALID'));
     }
     const existing = host.children.find(child => child.isValid && child.name === 'CommonRoom');
@@ -19,49 +68,24 @@ export function mountCommonRoomShell(parent: Node): Promise<Node> {
     const pending = pendingMounts.get(host);
     if (pending) return pending;
 
-    const mounting = new Promise<Node>((resolve, reject) => {
-        // Canvas is the UI render root. Mounting through a plain Node creates
-        // an invisible branch because it is not a UI container. Gameplay may
-        // mount only its own content beside this direct Canvas child.
-        const mount = (bundle: ReturnType<typeof assetManager.getBundle>): void => {
-            if (!bundle) {
-                reject(new Error('COMMON_ROOM_BUNDLE_MISSING'));
-                return;
-            }
-            bundle.load(COMMON_ROOM_PREFAB, Prefab, (error, prefab) => {
-                if (error || !prefab) {
-                    reject(error ?? new Error('COMMON_ROOM_PREFAB_MISSING'));
-                    return;
-                }
-                const concurrent = host.children.find(child => child.isValid && child.name === 'CommonRoom');
-                if (concurrent) {
-                    concurrent.active = true;
-                    placeShellInMiddle(host, concurrent);
-                    resolve(concurrent);
-                    return;
-                }
-                const root = instantiate(prefab);
-                if (!host.isValid || !host.children) {
-                    root.destroy();
-                    reject(new Error('COMMON_ROOM_PARENT_INVALID'));
-                    return;
-                }
-                try {
-                    host.addChild(root);
-                    placeShellInMiddle(host, root);
-                    resolve(root);
-                } catch (mountError) {
-                    if (root.isValid) root.destroy();
-                    reject(mountError);
-                }
-            });
-        };
-        const bundle = assetManager.getBundle(COMMON_ROOM_BUNDLE);
-        if (bundle) mount(bundle);
-        else assetManager.loadBundle(COMMON_ROOM_BUNDLE, (error, loaded) => {
-            if (error) reject(error);
-            else mount(loaded);
-        });
+    const mounting = loadCommonRoomShellPrefab().then(prefab => {
+        // A bundle callback may outlive the scene or the chosen Canvas.
+        if (resolveCommonRoomHost(parent) !== host) throw new Error('COMMON_ROOM_PARENT_INVALID');
+        const concurrent = host.children.find(child => child.isValid && child.name === 'CommonRoom');
+        if (concurrent) {
+            concurrent.active = true;
+            placeShellInMiddle(host, concurrent);
+            return concurrent;
+        }
+        const root = instantiate(prefab);
+        try {
+            host.addChild(root);
+            placeShellInMiddle(host, root);
+            return root;
+        } catch (error) {
+            if (root.isValid) root.destroy();
+            throw error;
+        }
     });
     pendingMounts.set(host, mounting);
     void mounting.then(() => {
@@ -105,31 +129,38 @@ function placeShellInMiddle(host: Node, root: Node): void {
 /**
  * Resolve a renderable, touch-enabled UI host at the point a room is entered.
  *
- * Some shipped scenes use a direct `Canvas` child, while others keep the real
- * UI root below a scene-management node.  Falling back to `Scene` itself is
- * invalid for a UI prefab: it can render behind gameplay and is outside the
- * UI event path.  The lobby node is authoritative when it still belongs to
- * the active scene; otherwise use the active scene's Canvas or first UI root.
+ * Locate the current scene's real Canvas component, not a node called Canvas.
+ * The source node is also used as a lobby event bus and can legitimately be
+ * inactive while a sibling Club form is shown. Its active Canvas ancestor is
+ * still the correct UI host. Fall back only to an unambiguous active Canvas.
  */
-function resolveCommonRoomHost(parent: Node): Node | null {
-    const scene = director.getScene();
-    if (!scene?.isValid) return parent?.isValid ? parent : null;
-
-    const canvas = findActiveNode(scene, node => node.name === 'Canvas'
-        && Boolean(node.getComponent(UITransform)));
-    if (canvas) return canvas;
-
-    if (parent?.isValid && parent.scene === scene && parent.getComponent(UITransform)) return parent;
-
-    return findActiveNode(scene, node => Boolean(node.getComponent(UITransform)));
+export function resolveCommonRoomHost(parent: Node): Node | null {
+    const canvas = resolveActiveCanvas(parent);
+    if (!roomPresentationHosts.has(parent)) return canvas;
+    return canvas && parent.parent === canvas && parent.isValid && parent.activeInHierarchy
+        && parent.layer === canvas.layer && parent.getComponent(UITransform) ? parent : null;
 }
 
-function findActiveNode(root: Node, predicate: (node: Node) => boolean): Node | null {
-    for (const child of root.children) {
-        if (!child.isValid || !child.activeInHierarchy) continue;
-        if (predicate(child)) return child;
-        const nested = findActiveNode(child, predicate);
-        if (nested) return nested;
+function resolveActiveCanvas(parent: Node): Node | null {
+    const scene = director.getScene();
+    if (!scene?.isValid) return null;
+    const isCanvas = (node: Node): boolean => node.isValid && node.activeInHierarchy
+        && Boolean(node.getComponent(Canvas)?.enabledInHierarchy && node.getComponent(UITransform));
+
+    if (parent?.isValid && parent.scene === scene) {
+        for (let node: Node | null = parent; node && node !== scene; node = node.parent) {
+            if (isCanvas(node)) return node;
+        }
     }
-    return null;
+
+    const candidates: Node[] = [];
+    const visit = (root: Node): void => {
+        for (const child of root.children) {
+            if (!child.isValid || !child.activeInHierarchy) continue;
+            if (isCanvas(child)) candidates.push(child);
+            visit(child);
+        }
+    };
+    visit(scene);
+    return candidates.length === 1 ? candidates[0] : null;
 }

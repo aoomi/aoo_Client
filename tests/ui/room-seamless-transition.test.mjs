@@ -180,8 +180,8 @@ test('regional PDK desk clicks use one authoritative scene launch after admissio
     const launchAt = enterRoom.indexOf('this.enterAuthoritativeSubgame');
     assert.ok(admissionAt >= 0 && launchAt > admissionAt, 'the room scene must launch only after Hall admission succeeds');
     assert.doesNotMatch(enterRoom, /presentDefaultRoomShell|rollbackRoomShell/);
-    assert.match(router, /startupMessage: typeof target\?\.startupMessage === 'string'/);
-    assert.ok(lobby.indexOf('prewarmDefaultRoom()') < lobby.indexOf('restoreLastClub('),
+    assert.match(router, /startupMessage: target\?\.startupMessage/);
+    assert.ok(lobby.indexOf('prewarmDefaultRoom()') < lobby.indexOf('this.clubEntry.restoreClub('),
         'default room prewarm must begin before club restoration exposes desks');
 });
 

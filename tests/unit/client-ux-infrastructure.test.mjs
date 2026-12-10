@@ -310,9 +310,9 @@ test('Zhongzhi time and league summary reject stale close/reopen and period resp
 test('refresh restoration and login-to-lobby transition keep one authoritative presentation owner', () => {
     const route = read('assets/Login/Code/Navigation/SceneRouter.ts');
     const transition = read('assets/Common/Code/Runtime/ui/PresentationTransitionCoordinator.ts');
-    assert.match(route, /hostRouteStore\.load\(String\(account\.accountId\)\)/);
+    assert.match(route, /hostRouteStore\.load\(accountId\)/);
     assert.match(route, /savedRoute\?\.name === 'club'/);
-    assert.match(route, /restoreLastClubBeforeShow: true/);
+    assert.match(route, /restoreClub: savedDestination/);
     assert.ok(route.indexOf("await getOrLoadBundle('lobby')") < route.indexOf("await this.loadOwnedScene('MainScene')"));
     assert.match(route, /await this\.waitForTargetPresentation\(\);[\s\S]*await this\.releaseStartupTransition\(\)/);
     assert.match(route, /retainCurrentFrame: !showDuringProgress/);

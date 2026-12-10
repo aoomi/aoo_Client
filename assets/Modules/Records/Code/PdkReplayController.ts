@@ -1,20 +1,23 @@
-import { assetManager, Button, Color, instantiate, isValid, Label, Layout, Node, Prefab, UITransform } from 'cc';
+import { assetManager, Color, instantiate, Label, Layout, Node, Prefab, UITransform } from 'cc';
 import type { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
+import { COMMON_ASSET_BUNDLE, COMMON_HEAD_ASSET } from '../../../Common/Code/Runtime/ui/CommonPrefabRegistry';
+import { CommonHeadController } from '../../../Common/Code/UI/CommonHeadController';
 import { PdkCardPresenter } from '../../../Games/Poker/PDK/Common/Code/Runtime/Room/PdkCardPresenter';
-import { createSeatEntries, PdkSeatPresenter } from '../../../Games/Poker/PDK/Common/Code/Runtime/Room/PdkSeatPresenter';
+import { createSeatEntries, type PdkSeatEntry } from '../../../Games/Poker/PDK/Common/Code/Runtime/Room/PdkSeatPresenter';
 import { PdkAnimationResolver } from '../../../Games/Poker/PDK/Common/Code/Runtime/PdkAnimationResolver';
+import { primeReplayAudio, ReplayAudio } from '../../../Common/Code/Runtime/Replay/ReplayAudio';
+import { pdkReplaySoundCues } from './ReplaySoundCues';
+import { PDK_GAME_AUDIO_BUNDLE } from '../../../Games/Poker/PDK/Common/Code/Runtime/Room/PdkGameAudioPresenter';
 import type { ReplayGateway } from '../../../Common/Code/Runtime/Replay/ReplayGateway';
+import { loadReplayControlsPrefab, mountReplayControls, type MountedReplayControls } from '../../../Common/Code/Runtime/Replay/ReplayControls';
+import {
+    isReplayTerminal, makeReplayTimeline, replayAction, replayCards, replayHand, replayTime,
+    type ReplayEvent, type ReplayFrame, type ReplayOperation, type ReplaySeat, type ReplaySnapshot, type ReplayTimeline,
+} from './PdkReplayTimeline';
 
 export interface PdkReplayTarget {
     readonly roomId: string;
     readonly setId: string;
-}
-
-interface ReplayEvent {
-    readonly sequence?: number;
-    readonly messageId?: string;
-    readonly playVersion?: string;
-    readonly payload?: string;
 }
 
 interface ReplayChunk {
@@ -23,61 +26,47 @@ interface ReplayChunk {
     readonly hasMore?: boolean;
 }
 
-interface ReplaySeat {
-    readonly playerId?: number | string;
-    readonly name?: string;
-    readonly totalScore?: number;
-    readonly roundScore?: number;
-    readonly cards?: readonly number[];
-    readonly remainingCards?: readonly number[];
-    readonly cardCount?: number;
-    readonly headImageUrl?: string;
-}
-
-interface ReplaySnapshot {
-    readonly family?: string;
-    readonly roomId?: number | string;
-    readonly roundNo?: number;
-    readonly roundLimit?: number;
-    readonly phase?: string;
-    readonly currentSeat?: number;
-    readonly serverEpochMillis?: number;
-    readonly ruleOptions?: Readonly<Record<string, unknown>>;
-    readonly currentTrick?: { readonly seat?: number; readonly cards?: readonly number[] };
-    readonly playHistory?: ReadonlyArray<{
-        readonly seat?: number;
-        readonly cards?: readonly number[];
-        readonly playIndex?: number;
-        readonly playedAtEpochMillis?: number;
-        readonly type?: string;
-    }>;
-    readonly seats?: Readonly<Record<string, ReplaySeat>>;
-}
-
+const FORM = 'pdk/AuthoritativeReplay';
 const MAX_REPLAY_CHUNKS = 10_000;
+const MAX_TIMEOUT_MS = 2_147_483_647;
+const ACTIVE_PHASES = new Set(['PLAYING', 'COMPETE_DEALER', 'TRICK_OPEN', 'TRICK_ACTIVE']);
+const PHASE_NAMES: Readonly<Record<string, string>> = {
+    WAITING: '准备中', COMPETE_DEALER: '抢庄', PLAYING: '打牌中', TRICK_OPEN: '新一轮出牌',
+    TRICK_ACTIVE: '打牌中', FINISHED: '本局结算', ROUND_SETTLEMENT: '本局结算',
+    SETTLED: '本局结算', DIRECT_WIN: '直接获胜', DISSOLVED: '房间已解散',
+};
 
-interface ReplayFrame {
-    readonly sequence: number;
-    readonly messageId: string;
-    readonly playVersion: string;
-    readonly snapshot: ReplaySnapshot;
-    readonly playedAtEpochMillis?: number;
-    readonly playIndex?: number;
-    readonly playType?: string;
+interface SeatVisual {
+    readonly head: Node;
+    readonly controller: CommonHeadController;
+    readonly hand: Node;
+    readonly badge: Label;
+    statKey: string;
+    handKey: string;
+    outKey: string;
+    tableKey: string;
 }
 
-/** Plays ordered hall replay chunks inside the same PDK_CommonRoom used by live play. */
 export class PdkReplayController {
     private form: LegacyForm | null = null;
     private readonly cards = new PdkCardPresenter();
     private readonly animations = new PdkAnimationResolver(path => this.node(path));
-    private seats: PdkSeatPresenter | null = null;
-    private readonly bindings: Array<{ node: Node; action: () => void }> = [];
-    private frames: ReplayFrame[] = [];
-    private frameIndex = 0;
-    private paused = false;
+    private controls: MountedReplayControls | null = null;
+    private audio: ReplayAudio | null = null;
+    private frameAudio: readonly (readonly string[])[] = [];
+    private headPrefab: Prefab | null = null;
+    private readonly seats = new Map<number, SeatVisual>();
+    private timeline: ReplayTimeline | null = null;
+    private displayed = -1;
+    private paused = true;
     private timer = 0;
-    private renderGeneration = 0;
+    private clockTimer = 0;
+    private playhead = 0;
+    private resumeAt: number | null = null;
+    private clockFrame: { at: number; elapsed: number; deadline: number } | null = null;
+    private generation = 0;
+    private rendering = false;
+    private loading = false;
     private target: PdkReplayTarget | null = null;
     private loadingKey = '';
 
@@ -89,356 +78,571 @@ export class PdkReplayController {
     ) {}
 
     public install(): void {
-        this.forms.register('pdk/AuthoritativeReplay', { zOrder: 20, modal: true, lifecycle: {
+        this.forms.register(FORM, { zOrder: 20, modal: true, lifecycle: {
             onCreate: form => this.onCreate(form),
-            onShow: (_form, target) => this.onShow(target as PdkReplayTarget),
-            onClose: () => { this.loadingKey = ''; this.stop(); },
+            onShow: (_form, target, first) => this.onShow(target as PdkReplayTarget, first as ReplayChunk | undefined),
+            onClose: () => { this.loadingKey = ''; this.resetPlayback(); },
             onDestroy: () => this.destroy(),
         }});
     }
 
-    public async open(target: PdkReplayTarget): Promise<void> {
+    public async open(target: PdkReplayTarget, first?: ReplayChunk): Promise<void> {
         const roomId = String(target.roomId ?? ''), setId = String(target.setId ?? '');
-        if (!/^\d+$/.test(roomId) || roomId === '0' || !/^\d+$/.test(setId)) {
-            throw new Error('回放参数无效，请重新选择战绩');
-        }
-        const form = await this.forms.show('pdk/AuthoritativeReplay', { roomId, setId });
-        if (!form) throw new Error('回放界面加载失败，请稍后重试');
+        if (!/^[1-9]\d*$/.test(roomId) || !/^\d+$/.test(setId)) throw new Error('回放参数无效，请重新选择战绩');
+        if (!await this.forms.show(FORM, { roomId, setId }, first)) throw new Error('回放界面加载失败，请稍后重试');
     }
 
     public destroy(): void {
-        this.stop();
+        this.resetPlayback();
         this.animations.destroy();
-        this.seats?.clear();
-        this.seats = null;
-        for (const binding of this.bindings.splice(0)) {
-            if (isValid(binding.node, true)) binding.node.off(Button.EventType.CLICK, binding.action, this);
-        }
+        this.clearTable();
+        this.controls?.destroy();
+        this.controls = null;
+        this.headPrefab = null;
+        this.seats.clear();
         this.form = null;
     }
 
     private onCreate(form: LegacyForm): void {
         this.form = form;
-        this.seats = new PdkSeatPresenter(form.node);
-        this.prepareCommonRoom(form.node);
-        void this.mountControls(form);
-        this.ensureStatus(form.node);
+        for (const name of ['Btn', 'Gps', 'Panel']) this.active(name, false);
+        this.ensureLabel(form.node, 'ReplayHeadline', 327, 27, 940);
+        const rules = this.ensureLabel(form.node, 'ReplayRules', 291, 19, 660);
+        rules.node.setPosition(-155, 291, 0);
+        this.ensureLabel(form.node, 'ReplayDetail', -150, 23, 900);
     }
 
-    private onShow(target: PdkReplayTarget): void {
-        const key = `${target.roomId}:${target.setId}`;
+    private onShow(target: PdkReplayTarget, first?: ReplayChunk): void {
+        const key = target.roomId + ':' + target.setId;
         if (this.loadingKey === key) return;
         this.loadingKey = key;
         this.target = target;
-        this.stop();
-        this.frames = [];
-        this.frameIndex = 0;
-        this.setPaused(true);
+        this.resetPlayback();
         this.clearTable();
-        this.status('正在加载权威回放…');
-        void this.load(target);
+        this.status('正在读取牌局记录…');
+        this.loading = true;
+        void this.load(target, ++this.generation, first);
     }
 
-    private async load(target: PdkReplayTarget): Promise<void> {
-        const generation = ++this.renderGeneration;
+    private async load(target: PdkReplayTarget, generation: number, first?: ReplayChunk): Promise<void> {
+        const form = this.form;
+        if (!form) return;
         try {
-            const events: ReplayEvent[] = [];
-            const cursors = new Set<number>();
-            let afterSequence = 0;
-            let paginationComplete = false;
-            for (let page = 0; page < MAX_REPLAY_CHUNKS; page += 1) {
-                if (cursors.has(afterSequence)) throw new Error('回放分页游标重复');
-                cursors.add(afterSequence);
-                const chunk = await this.api.chunks(target.roomId, target.setId, afterSequence, 100) as ReplayChunk;
-                if (generation !== this.renderGeneration || !this.form?.isShown()) return;
-                if (Array.isArray(chunk.events)) events.push(...chunk.events);
-                if (!chunk.hasMore) { paginationComplete = true; break; }
-                const next = Number(chunk.nextSequence ?? -1);
-                if (!Number.isSafeInteger(next) || next <= afterSequence) throw new Error('回放分页数据无效');
-                afterSequence = next;
+            if (!this.controls) {
+                const prefab = await loadReplayControlsPrefab();
+                if (!this.current(generation)) return;
+                this.controls = mountReplayControls(form.node, prefab, {
+                    exit: () => this.forms.close(FORM),
+                    play: () => { primeReplayAudio(); this.resume(); },
+                    pause: () => this.setPaused(true),
+                    stepBack: () => this.manualStep(-1),
+                    stepForward: () => this.manualStep(1),
+                    previousRound: () => { void this.changeRound(-1); },
+                    nextRound: () => { void this.changeRound(1); },
+                });
+                this.positionControls();
+                this.controls.setPaused(true);
             }
-            if (!paginationComplete) throw new Error('回放分页超过安全上限');
-            this.frames = this.decode(events, target.setId);
-            if (!this.frames.length) throw new Error('该战绩暂无可播放的权威状态');
-            this.status(`房间 ${target.roomId} · 共 ${this.frames.length} 帧`);
-            this.start();
+            const heads = this.headPrefab ?? await this.loadHeadPrefab();
+            if (!this.current(generation)) return;
+            this.headPrefab = heads;
+            const timeline = await this.fetchTimeline(target, generation, first);
+            if (!this.current(generation) || !timeline) return;
+            this.timeline = timeline;
+            this.audio = new ReplayAudio(form.node, PDK_GAME_AUDIO_BUNDLE);
+            this.prepareFrameAudio(timeline);
+            await this.beginTiming(generation);
+            if (this.current(generation)) this.loading = false;
         } catch (failure: unknown) {
-            if (generation !== this.renderGeneration) return;
+            if (!this.current(generation)) return;
+            this.loading = false;
+            if (!this.controls) {
+                this.forms.close(FORM);
+                this.reportError(new Error('回放控制条加载失败，请稍后重试', { cause: failure }));
+                return;
+            }
             this.status(this.message(failure, '回放加载失败，请稍后重试'), new Color(255, 205, 205, 255));
             this.reportError(failure);
         }
     }
 
-    private decode(events: readonly ReplayEvent[], setId: string): ReplayFrame[] {
-        const frames: ReplayFrame[] = [];
-        const expectedRound = Number(setId) + 1;
-        let previous = -1;
-        let complete = false;
-        for (const event of events) {
-            const sequence = Number(event.sequence ?? -1);
-            if (!Number.isSafeInteger(sequence) || sequence < previous) throw new Error('回放事件顺序无效');
-            previous = sequence;
-            const messageId = String(event.messageId ?? '');
-            if (!messageId.endsWith('_resp') || !event.payload) continue;
-            const snapshot = this.decodePayload(event.payload);
-            if (snapshot.family && snapshot.family !== 'poker:pao-de-kuai') continue;
-            if (!snapshot.seats || !Object.keys(snapshot.seats).length) continue;
-            // A continue request can be persisted under the preceding set before
-            // the recorder advances its set id. Never let that next-round empty
-            // snapshot erase the selected round's final cards.
-            if (Number.isSafeInteger(expectedRound) && expectedRound > 0
-                && Number(snapshot.roundNo ?? expectedRound) !== expectedRound) continue;
-            const playVersion = String(event.playVersion ?? '');
-            const history = Array.isArray(snapshot.playHistory) ? snapshot.playHistory : [];
-            if (this.isTerminalSnapshot(snapshot) && history.length > 0) {
-                // The durable terminal projection contains the authoritative play
-                // history even when intermediate network snapshots were compacted.
-                // Expand it so opening a record starts an actual hand-by-hand replay.
-                for (const play of [...history].sort((left, right) =>
-                    Number(left.playIndex ?? 0) - Number(right.playIndex ?? 0))) {
-                    const cards = this.cardsOf(play.cards);
-                    if (!cards.length) continue;
-                    frames.push({ sequence, messageId, playVersion,
-                        playIndex: Number(play.playIndex ?? 0), playType: String(play.type ?? ''),
-                        playedAtEpochMillis: Number(play.playedAtEpochMillis ?? snapshot.serverEpochMillis ?? 0), snapshot: {
-                        ...snapshot,
-                        phase: 'PLAYING',
-                        currentTrick: { seat: Number(play.seat ?? 0), cards },
-                    }});
-                }
-            } else {
-                frames.push({ sequence, messageId, playVersion,
-                    playedAtEpochMillis: Number(snapshot.serverEpochMillis ?? 0), snapshot });
-            }
-            if (this.isTerminalSnapshot(snapshot)) { complete = true; break; }
+    private async fetchTimeline(target: PdkReplayTarget, generation: number, first?: ReplayChunk): Promise<ReplayTimeline | null> {
+        const events: ReplayEvent[] = [], cursors = new Set<number>();
+        let afterSequence = 0;
+        for (let page = 0; page < MAX_REPLAY_CHUNKS; page += 1) {
+            if (cursors.has(afterSequence)) throw new Error('回放分页游标重复');
+            cursors.add(afterSequence);
+            const chunk = page === 0 && first ? first : await this.api.chunks(target.roomId, target.setId, afterSequence, 100) as ReplayChunk;
+            if (!this.current(generation)) return null;
+            if (Array.isArray(chunk.events)) events.push(...chunk.events);
+            if (!chunk.hasMore) return makeReplayTimeline(events, target.setId);
+            const next = Number(chunk.nextSequence ?? -1);
+            if (!Number.isSafeInteger(next) || next <= afterSequence) throw new Error('回放分页数据无效');
+            afterSequence = next;
         }
-        if (!complete) throw new Error('本小局回放数据不完整，暂不可播放');
-        return frames;
+        throw new Error('回放分页超过安全上限');
     }
 
-    private isTerminalSnapshot(snapshot: ReplaySnapshot): boolean {
-        return snapshot.phase === 'FINISHED' || snapshot.phase === 'ROUND_SETTLEMENT'
-            || snapshot.phase === 'SETTLED' || snapshot.phase === 'DIRECT_WIN';
-    }
-
-    private decodePayload(payload: string): ReplaySnapshot {
-        try {
-            const binary = globalThis.atob(payload);
-            const bytes = Uint8Array.from(binary, value => value.charCodeAt(0));
-            return JSON.parse(new TextDecoder().decode(bytes)) as ReplaySnapshot;
-        } catch { throw new Error('回放事件内容损坏'); }
-    }
-
-    private start(): void {
-        this.stopTimer();
-        this.setPaused(false);
-        this.scheduleStep(0);
-    }
-
-    private stop(): void {
-        this.renderGeneration += 1;
-        this.stopTimer();
+    private resetPlayback(): void {
+        this.generation += 1;
         this.setPaused(true);
+        this.audio?.destroy();
+        this.audio = null;
+        this.frameAudio = [];
+        this.stopCountdown();
+        this.timeline = null;
+        this.loading = false;
+        this.rendering = false;
+        this.displayed = -1;
+        this.playhead = 0;
+        this.resumeAt = null;
     }
 
-    private stopTimer(): void {
-        if (this.timer) globalThis.clearTimeout(this.timer);
-        this.timer = 0;
+    private nowInReplay(): number {
+        return this.playhead + (this.resumeAt === null ? 0 : performance.now() - this.resumeAt);
     }
 
-    private setPaused(value: boolean): void {
-        const changed = this.paused !== value;
+    private setPaused(value: boolean, cancelAudio = true): void {
+        if (value) {
+            if (cancelAudio) this.audio?.cancel();
+            this.playhead = this.nowInReplay();
+            this.resumeAt = null;
+            if (this.timer) globalThis.clearTimeout(this.timer);
+            this.timer = 0;
+            this.stopCountdown(false);
+        } else if (this.resumeAt === null) {
+            this.resumeAt = performance.now();
+        }
         this.paused = value;
-        if (value) this.stopTimer();
-        else if (changed && this.frames.length && this.timer === 0) this.scheduleStep(0);
-        this.active('control/btn_play', value);
-        this.active('control/btn_pause', !value);
+        this.controls?.setPaused(value);
         this.form?.node.emit('authoritative-replay-state', {
             roomId: this.target?.roomId, setId: this.target?.setId,
-            frameIndex: this.frameIndex, frameCount: this.frames.length, paused: value,
+            frameIndex: this.displayed + 1, frameCount: this.timeline?.frames.length ?? 0, paused: value,
         });
+        if (!value) { this.prefetchAudio(); this.startCountdown(); this.schedule(); }
+        else this.updateCountdown();
     }
 
-    private scheduleStep(delayMs: number): void {
-        if (this.paused || this.timer !== 0 || !this.frames.length) return;
+    private resume(): void {
+        if (this.loading || this.rendering || !this.timeline) return;
+        if (this.displayed >= this.timeline.frames.length - 1) {
+            this.audio?.cancel();
+            this.playhead = 0;
+            this.displayed = -1;
+            this.stopCountdown();
+            void this.beginTiming(this.generation);
+            return;
+        }
+        this.setPaused(false);
+    }
+
+    private async beginTiming(generation: number): Promise<void> {
+        // The virtual clock starts once the first table frame is painted.
+        // A first-use asset download is not part of the recorded play delay.
+        await this.present(0, true);
+        if (this.current(generation) && this.displayed === 0 && (this.timeline?.frames.length ?? 0) > 1) this.setPaused(false);
+    }
+
+    private schedule(): void {
+        if (this.paused || this.timer || this.rendering) return;
+        const next = this.timeline?.frames[this.displayed + 1];
+        if (!next) { this.setPaused(true, false); return; }
+        const wait = Math.max(0, next.elapsed - this.nowInReplay());
+        const generation = this.generation;
         this.timer = globalThis.setTimeout(() => {
             this.timer = 0;
-            void this.step(1).then(() => {
-                if (!this.paused && this.frameIndex < this.frames.length) this.scheduleStep(1200);
+            if (!this.current(generation) || this.paused) return;
+            if (next.elapsed - this.nowInReplay() > 2) this.schedule();
+            else void this.present(this.displayed + 1, false);
+        }, Math.min(MAX_TIMEOUT_MS, Math.ceil(wait)));
+    }
+
+    private manualStep(delta: -1 | 1): void {
+        if (this.loading || this.rendering || !this.timeline) return;
+        this.setPaused(true);
+        const next = Math.max(0, Math.min(this.timeline.frames.length - 1, this.displayed + delta));
+        if (next !== this.displayed) void this.present(next, true);
+    }
+
+    private async present(index: number, manual: boolean): Promise<void> {
+        const timeline = this.timeline, frame = timeline?.frames[index], heads = this.headPrefab;
+        if (!timeline || !frame || !heads || this.rendering) return;
+        const generation = this.generation;
+        this.rendering = true;
+        try {
+            if (manual) this.playhead = frame.elapsed;
+            const seatIds = Object.keys(frame.snapshot.seats ?? {}).map(Number).sort((a, b) => a - b);
+            const own = seatIds.find(id => String(frame.snapshot.seats?.[String(id)]?.playerId) === this.playerId);
+            const configuredSeats = Number(frame.snapshot.playerCount ?? frame.snapshot.seatLimit);
+            const count = [2, 3, 4].includes(configuredSeats) ? configuredSeats : Math.max(2, ...seatIds.map(id => id + 1));
+            const layout = createSeatEntries(count, own ?? seatIds[0]);
+            if (!await this.render(timeline, frame, heads, layout, generation)) return;
+            this.displayed = index;
+            this.renderClock(frame, layout);
+            this.renderMeta(timeline, frame, index);
+            this.form?.node.emit('authoritative-replay-frame', {
+                roomId: this.target?.roomId, setId: this.target?.setId, frameIndex: index + 1,
+                frameCount: timeline.frames.length, sequence: frame.sequence, messageId: frame.messageId,
+                stateVersion: frame.snapshot.stateVersion, recordedAtEpochMillis: frame.at,
             });
-        }, delayMs);
-    }
-
-    private async step(delta: number): Promise<void> {
-        if (!this.frames.length) return;
-        if (delta < 0) this.frameIndex = Math.max(0, this.frameIndex - 2);
-        const frame = this.frames[this.frameIndex];
-        if (!frame) { this.setPaused(true); return; }
-        await this.render(frame);
-        this.frameIndex += 1;
-        const playedAt = this.playedAt(frame.playedAtEpochMillis, this.frameIndex);
-        this.status(`房间 ${this.target?.roomId ?? '-'} · 第${Number(this.target?.setId ?? 0) + 1}局 · ${this.frameIndex}/${this.frames.length}${playedAt ? ` · 出牌时间 ${playedAt}` : ''}`);
-        this.form?.node.emit('authoritative-replay-frame', {
-            roomId: this.target?.roomId, setId: this.target?.setId,
-            frameIndex: this.frameIndex, frameCount: this.frames.length,
-            sequence: frame.sequence, messageId: frame.messageId,
-        });
-        if (this.frameIndex >= this.frames.length) this.setPaused(true);
-    }
-
-    private async render(frame: ReplayFrame): Promise<void> {
-        const snapshot = frame.snapshot, seats = snapshot.seats ?? {};
-        const seatEntries = Object.entries(seats).sort(([left], [right]) => Number(left) - Number(right));
-        const own = seatEntries.find(([, seat]) => String(seat.playerId ?? '') === this.playerId);
-        const clientSeat = Number(own?.[0] ?? seatEntries[0]?.[0] ?? 0);
-        const layout = createSeatEntries(seatEntries.length, clientSeat);
-        const physicalSlot = (dataSeat: number): number => layout.find(entry => entry.dataSeat === dataSeat)?.physicalSlot ?? 0;
-        this.text('Panel/Bg_Wanfa/Labei_Wanfa', '跑得快 · 权威回放');
-        this.text('BG/Room_Info/Room_Num', `${seatEntries.length}人场  局数:${snapshot.roundNo ?? 0}/${snapshot.roundLimit ?? '-'}`);
-        this.text('BG/Room_Info/Room_Id', `房间号:${snapshot.roomId ?? this.target?.roomId ?? ''}`);
-        for (let ui = 0; ui < 4; ui += 1) {
-            this.active(`Users/Seat_${ui}`, false);
-            this.active(`Users/Seat_${ui}/Clock`, false);
-            this.clearOutCard(ui);
-            this.node(`Users/Seat_${ui}/Card/Table_Cards`)?.removeAllChildren();
-            this.node(`Users/Seat_${ui}/Card/Card_Layout`)?.removeAllChildren();
+            if (!manual && !this.paused) this.audio?.play(this.frameAudio[index] ?? []);
+            this.prefetchAudio();
+            if (index >= timeline.frames.length - 1) this.setPaused(true, false);
+        } catch (failure: unknown) {
+            if (!this.current(generation)) return;
+            this.setPaused(true);
+            this.status(this.message(failure, '此回放画面加载失败'), new Color(255, 205, 205, 255));
+            this.reportError(failure);
+        } finally {
+            if (this.current(generation)) {
+                this.rendering = false;
+                if (!this.paused) this.schedule();
+            }
         }
-        this.node('Users/Seat_0/Card/Hand_Cards')?.removeAllChildren();
-        for (const [key, seat] of seatEntries) {
-            const dataSeat = Number(key);
-            const ui = physicalSlot(dataSeat);
-            this.active(`Users/Seat_${ui}`, true);
-            this.active(`Users/Seat_${ui}/Head`, true);
-            const hand = this.remainingHand(snapshot, dataSeat, frame.playIndex ?? 0, seat);
-            const score = (frame.playIndex ?? 0) < this.maxPlayIndex(snapshot)
-                ? Number(seat.totalScore ?? 0) - Number(seat.roundScore ?? 0)
-                : Number(seat.totalScore ?? 0);
-            await this.seats?.renderHead(dataSeat, ui, {
-                pid: Number(seat.playerId ?? 0), name: String(seat.name ?? ''),
-                headImageUrl: String(seat.headImageUrl ?? ''), totalScore: score,
-            });
-            const handPath = ui === 0 ? 'Users/Seat_0/Card/Hand_Cards' : `Users/Seat_${ui}/Card/Card_Layout`;
-            if (hand.length) await this.renderCards(handPath, this.sortCards(hand));
-            this.text(`Users/Seat_${ui}/Head/Count`, `${hand.length}张`);
-        }
-        const lastPlay = Array.isArray(snapshot.playHistory) && snapshot.playHistory.length
-            ? [...snapshot.playHistory].sort((left, right) => Number(left.playIndex ?? 0) - Number(right.playIndex ?? 0)).at(-1)
-            : undefined;
-        const trickCards = this.cardsOf(snapshot.currentTrick?.cards, lastPlay?.cards);
-        if (trickCards.length) {
-            const ui = physicalSlot(Number(snapshot.currentTrick?.seat ?? lastPlay?.seat ?? 0));
-            await this.renderCards(`Users/Seat_${ui}/Card/Out_Card`, trickCards);
-            const animation = this.animationKey(frame.playType);
-            if (animation) void this.animations.play(animation, ui).catch(this.reportError);
-        }
-        await this.renderTableCards(snapshot, layout, frame.playIndex ?? 0);
-        this.renderTurnCountdown(snapshot, layout, frame.playIndex ?? 0);
     }
 
-    private cardsOf(...values: ReadonlyArray<readonly number[] | undefined>): number[] {
-        for (const value of values) if (Array.isArray(value)) return value.filter(card => Number.isInteger(card) && card > 0);
-        return [];
+    private async render(timeline: ReplayTimeline, frame: ReplayFrame, heads: Prefab, layout: readonly PdkSeatEntry[], generation: number): Promise<boolean> {
+        const s = frame.snapshot, terminal = !frame.inferred && isReplayTerminal(s);
+        const lastAction = replayAction(frame.operation), played = timeline.operations.slice(0, frame.operationCount);
+        const occupied = new Set(layout.filter(entry => s.seats?.[String(entry.dataSeat)]).map(entry => entry.physicalSlot));
+        for (let slot = 0; slot < 4; slot += 1) {
+            this.active(this.seatPath(slot), occupied.has(slot));
+            this.active(this.seatPath(slot, '/Clock'), false);
+            this.active(this.seatPath(slot, '/Tip/Pass'), false);
+        }
+        const table = s.tableSnapshot, currentTurn = Number(table?.turnSeat ?? s.currentSeat ?? -1);
+        const comparison = table?.comparison ?? s.currentTrick;
+        const trick = frame.inferred ? played.filter(op => frame.operation?.trickId !== undefined && op.trickId === frame.operation.trickId)
+            : table?.trickOperations ?? [];
+        const allInOrder = (table?.displayMode ?? s.ruleOptions?.playedCardVisibility) === 'ALL_IN_ORDER';
+        for (const entry of layout) {
+            const seat = s.seats?.[String(entry.dataSeat)], slot = entry.physicalSlot;
+            if (!seat) continue;
+            const view = this.seatVisual(slot, heads);
+            if (!view) continue;
+            const stats = this.replayIdentity(seat, s, terminal, frame.inferred);
+            const statKey = JSON.stringify(stats);
+            if (view.statKey !== statKey) {
+                view.statKey = statKey;
+                view.controller.renderPublicSeat(stats);
+            }
+            const flags = [
+                entry.dataSeat === Number(s.bankerSeat) ? '庄' : '',
+                !frame.inferred && seat.hosting ? '托管' : '',
+                !frame.inferred && seat.offline ? '离线' : '',
+                terminal && entry.dataSeat === Number(s.winnerSeat) ? '赢家' : '',
+                terminal && Number.isFinite(Number(seat.roundScore))
+                    ? '本局 ' + this.formatDelta(Number(seat.roundScore) / this.scoreScale(s)) : '',
+            ];
+            view.badge.string = flags.filter(Boolean).join(' · ');
+            view.badge.node.active = Boolean(view.badge.string);
+            const hand = replayHand(timeline, frame, entry.dataSeat);
+            const countPath = this.seatPath(slot, '/Head/RemainingCount');
+            this.active(countPath, hand.count >= 0 && (frame.inferred || s.cardsDealt !== false) && s.started !== false);
+            this.text(countPath + '/Count', hand.count >= 0 ? hand.count + '张' : '');
+            const sort = [...hand.cards].sort((l, r) => r % 100 - l % 100 || r - l);
+            const handKey = sort.join(':');
+            if (view.handKey !== handKey) {
+                if (!await this.renderCards(view.hand, sort, generation, ['Dome'])) return false;
+                view.handKey = handKey;
+            }
+
+            const trickAction = [...trick].reverse().find(op => Number(op.seat) === entry.dataSeat);
+            const wasPassed = !frame.inferred && (table?.passSeats ?? []).includes(entry.dataSeat);
+            const isPass = lastAction === 'pass' && Number(frame.operation?.seat) === entry.dataSeat;
+            this.active(this.seatPath(slot, '/Tip/Pass'), isPass || wasPassed
+                || (replayAction(trickAction) === 'pass' && (frame.inferred || currentTurn !== entry.dataSeat)));
+            const operation = isPass ? undefined
+                : lastAction === 'play' && Number(frame.operation?.seat) === entry.dataSeat ? frame.operation
+                    : allInOrder && (frame.inferred || terminal || currentTurn !== entry.dataSeat) && trickAction ? trickAction
+                        : !frame.inferred && Number(comparison?.seat) === entry.dataSeat ? comparison : undefined;
+            const outgoing = replayCards(operation?.cards), outKey = outgoing.join(':') + ':' + (allInOrder ? operation?.playIndex ?? '' : '');
+            if (outKey !== view.outKey) {
+                const host = this.node(this.seatPath(slot, '/Card/Out_Card'));
+                if (!await this.renderCards(host, outgoing, generation, ['Demo', 'Count'])) return false;
+                if (allInOrder && host) this.placePlayIndex(host, operation?.playIndex);
+                view.outKey = outKey;
+            }
+            if (allInOrder && !await this.renderTableRecords(view, entry, played, operation, generation)) return false;
+            if (!allInOrder) {
+                this.active(this.seatPath(slot, '/Card/Table_Cards'), false);
+                view.tableKey = '';
+            }
+        }
+        const actor = frame.operation && layout.find(entry => entry.dataSeat === Number(frame.operation?.seat));
+        const animation = lastAction === 'play' && this.animationKey(frame.operation?.cardType ?? frame.operation?.type);
+        if (actor && animation) void this.animations.play(animation, actor.physicalSlot).catch(this.reportError);
+        return this.current(generation);
     }
 
-    private async renderCards(path: string, cards: readonly number[]): Promise<void> {
-        const parent = this.node(path); if (!parent) return;
-        if (path.endsWith('/Out_Card')) {
-            this.cards.clearExcept(parent, ['Count']);
-            const count = parent.getChildByName('Count');
-            if (count) count.active = false;
-        } else parent.removeAllChildren();
+    private replayIdentity(seat: ReplaySeat, snapshot: ReplaySnapshot, terminal: boolean, inferred: boolean) {
+        const playerId = Number(seat.playerId ?? 0);
+        const score = Number(seat.totalScore);
+        return {
+            occupied: true, playerId, displayName: String(seat.displayName || seat.name || '').trim() || '玩家' + playerId,
+            // Inferred frames may carry the terminal roster, not the terminal score.
+            score: inferred ? '—' : Number.isFinite(score) ? score / this.scoreScale(snapshot) : '—',
+            avatarUrl: seat.avatarUrl || seat.headImageUrl,
+            ready: !inferred && !terminal && snapshot.phase === 'WAITING' && seat.ready === true,
+        } as const;
+    }
+
+    private scoreScale(s: ReplaySnapshot): number { return s.scoreScale === 100 ? 100 : 1; }
+
+    private async renderCards(parent: Node | null, cards: readonly number[], generation: number, preserve: readonly string[] = []): Promise<boolean> {
+        if (!this.current(generation)) return false;
+        if (!parent?.isValid) return true;
+        this.cards.clearExcept(parent, preserve);
+        for (const name of preserve) { const template = parent.getChildByName(name); if (template) template.active = false; }
         parent.active = cards.length > 0;
-        for (const card of cards) await this.cards.create(parent, card);
-    }
-
-    private clearTable(): void {
-        this.node('Users/Seat_0/Card/Hand_Cards')?.removeAllChildren();
-        for (let index = 0; index < 4; index += 1) {
-            this.clearOutCard(index);
-            this.node(`Users/Seat_${index}/Card/Table_Cards`)?.removeAllChildren();
-            this.node(`Users/Seat_${index}/Card/Card_Layout`)?.removeAllChildren();
+        // Creating a frame may yield while Creator loads its assets. A superseded
+        // room generation must never attach cards into the next round.
+        for (const value of cards) {
+            const card = await this.cards.create(parent, value);
+            if (!this.current(generation)) { card.destroy(); return false; }
         }
+        parent.getComponent(Layout)?.updateLayout();
+        return true;
     }
 
-    private remainingHand(snapshot: ReplaySnapshot, dataSeat: number, playIndex: number, seat: ReplaySeat): number[] {
-        const cards = [...this.cardsOf(seat.remainingCards, seat.cards)];
-        const history = Array.isArray(snapshot.playHistory) ? snapshot.playHistory : [];
-        for (const play of history) {
-            if (Number(play.seat ?? -1) !== dataSeat || Number(play.playIndex ?? 0) <= playIndex) continue;
-            cards.push(...this.cardsOf(play.cards));
-        }
-        return cards;
-    }
-
-    private maxPlayIndex(snapshot: ReplaySnapshot): number {
-        return Math.max(0, ...(snapshot.playHistory ?? []).map(play => Number(play.playIndex ?? 0)));
-    }
-
-    private async renderTableCards(snapshot: ReplaySnapshot, layout: readonly { dataSeat: number; physicalSlot: number }[], playIndex: number): Promise<void> {
-        if (String(snapshot.ruleOptions?.playedCardVisibility ?? '') !== 'ALL_IN_ORDER') return;
-        const history = Array.isArray(snapshot.playHistory) ? snapshot.playHistory : [];
-        for (const play of history) {
-            const index = Number(play.playIndex ?? 0);
-            if (index <= 0 || index >= playIndex) continue;
-            const slot = layout.find(entry => entry.dataSeat === Number(play.seat ?? -1))?.physicalSlot;
-            if (slot === undefined) continue;
-            const parent = this.node(`Users/Seat_${slot}/Card/Table_Cards`);
-            if (!parent) continue;
-            parent.active = true;
-            const outer = parent.getComponent(Layout) ?? parent.addComponent(Layout);
-            outer.type = Layout.Type.HORIZONTAL; outer.resizeMode = Layout.ResizeMode.CONTAINER; outer.spacingX = 2;
-            const hand = new Node(`Play_${index}`);
+    private async renderTableRecords(view: SeatVisual, entry: PdkSeatEntry, operations: readonly ReplayOperation[], currentOp: ReplayOperation | undefined,
+        generation: number): Promise<boolean> {
+        const prior = operations.filter(op => replayAction(op) === 'play' && Number(op.seat) === entry.dataSeat
+            && (currentOp?.playIndex === undefined || currentOp.playIndex !== op.playIndex));
+        const key = prior.map(op => Number(op.playIndex)).join(':');
+        if (view.tableKey === key) return this.current(generation);
+        const parent = this.node(this.seatPath(entry.physicalSlot, '/Card/Table_Cards'));
+        if (!parent) return true;
+        this.cards.clearExcept(parent, ['Demo']);
+        parent.active = prior.length > 0;
+        const outer = parent.getComponent(Layout) ?? parent.addComponent(Layout);
+        outer.type = Layout.Type.HORIZONTAL; outer.resizeMode = Layout.ResizeMode.CONTAINER; outer.spacingX = 2;
+        for (const op of prior) {
+            const hand = new Node('Play_' + Number(op.playIndex));
+            hand.layer = parent.layer;
             hand.addComponent(UITransform).setContentSize(0, 0);
             const inner = hand.addComponent(Layout);
             inner.type = Layout.Type.HORIZONTAL; inner.resizeMode = Layout.ResizeMode.CONTAINER; inner.spacingX = -54;
             parent.addChild(hand);
-            for (const card of this.cardsOf(play.cards)) await this.cards.create(hand, card);
-            inner.updateLayout();
+            if (!await this.renderCards(hand, replayCards(op.cards), generation)) return false;
             inner.enabled = false;
-            this.addPlayCount(hand, index);
-            outer.updateLayout();
+            this.placePlayIndex(hand, op.playIndex);
+        }
+        outer.updateLayout();
+        view.tableKey = key;
+        return true;
+    }
+
+    private placePlayIndex(host: Node, ordinal: number | undefined): void {
+        const end = host.children.filter(node => node.active).at(-1);
+        const template = this.node('RoomCommon/PlayCount');
+        if (!end || !template || !Number.isSafeInteger(ordinal) || Number(ordinal) <= 0) return;
+        // Parent it under the poker card so Layout does not count the badge as a card.
+        const count = instantiate(template);
+        count.name = 'ReplayPlayIndex';
+        end.addChild(count);
+        count.active = true;
+        count.setPosition(31, -91, 0);
+        const label = count.getChildByName('Label')?.getComponent(Label);
+        if (label) label.string = String(ordinal);
+    }
+
+    private seatVisual(slot: number, prefab: Prefab): SeatVisual | undefined {
+        const existing = this.seats.get(slot);
+        if (existing?.head.isValid && existing.hand.isValid) return existing;
+        const host = this.node(this.seatPath(slot, '/Head')), cardHost = this.node(this.seatPath(slot, '/Card'));
+        if (!host || !cardHost) return undefined;
+        const head = instantiate(prefab);
+        head.name = 'ReplayCommonHead';
+        host.addChild(head);
+        const controller = head.getComponent(CommonHeadController);
+        if (!controller) { head.destroy(); throw new Error('回放头像预制体缺少公共组件'); }
+        this.active(this.seatPath(slot, '/Head/Btn_CardSelection'), false);
+        this.active(this.seatPath(slot, '/Head/Btn_DealQuality'), false);
+        const badge = this.ensureLabel(host, 'ReplaySeatFlags', -81, 19, 185);
+        const hand = slot === 0 ? cardHost.getChildByName('Hand_Cards') : this.createOpponentHand(cardHost, slot);
+        if (!hand) { head.destroy(); return undefined; }
+        const value: SeatVisual = { head, controller, hand, badge, statKey: '', handKey: 'initial', outKey: 'initial', tableKey: '' };
+        this.seats.set(slot, value);
+        return value;
+    }
+
+    private createOpponentHand(parent: Node, slot: number): Node {
+        const existing = parent.getChildByName('ReplayHand');
+        if (existing) return existing;
+        const hand = new Node('ReplayHand');
+        hand.layer = parent.layer;
+        parent.addChild(hand);
+        const [x, y] = slot === 1 ? [-96, 75] : slot === 2 ? [-155, 3] : [96, 75];
+        hand.setPosition(x, y, 0);
+        hand.setScale(.31, .31, 1);
+        hand.addComponent(UITransform).setContentSize(170, 233);
+        const layout = hand.addComponent(Layout);
+        layout.type = Layout.Type.HORIZONTAL;
+        layout.resizeMode = Layout.ResizeMode.CONTAINER;
+        layout.spacingX = -118;
+        return hand;
+    }
+
+    private async loadHeadPrefab(): Promise<Prefab> {
+        const bundle = assetManager.getBundle(COMMON_ASSET_BUNDLE) ?? await new Promise<import('cc').AssetManager.Bundle>((resolve, reject) => {
+            assetManager.loadBundle(COMMON_ASSET_BUNDLE, (error, asset) =>
+                error || !asset ? reject(error ?? new Error('公共头像资源加载失败')) : resolve(asset));
+        });
+        return new Promise<Prefab>((resolve, reject) => bundle.load(COMMON_HEAD_ASSET, Prefab, (error, asset) =>
+            error || !asset ? reject(error ?? new Error('回放头像加载失败')) : resolve(asset)));
+    }
+
+    private clearTable(): void {
+        this.stopCountdown();
+        this.active('Clock', false);
+        for (let slot = 0; slot < 4; slot += 1) {
+            this.active(this.seatPath(slot), false);
+            this.active(this.seatPath(slot, '/Tip/Pass'), false);
+            this.active(this.seatPath(slot, '/Head/RemainingCount'), false);
+            this.cards.clearExcept(this.node(this.seatPath(slot, '/Card/Out_Card')), ['Demo', 'Count']);
+            this.cards.clearExcept(this.node(this.seatPath(slot, '/Card/Table_Cards')), ['Demo']);
+            const view = this.seats.get(slot);
+            if (view) {
+                this.cards.clearExcept(view.hand, ['Demo', 'Dome']);
+                view.handKey = 'initial'; view.outKey = 'initial'; view.tableKey = '';
+            }
+        }
+        this.text('ReplayDetail', '');
+        this.text('ReplayRules', '');
+    }
+
+    private renderClock(frame: ReplayFrame, layout: readonly PdkSeatEntry[]): void {
+        const s = frame.snapshot, turn = Number(s.tableSnapshot?.turnSeat ?? s.currentSeat);
+        const slot = layout.find(entry => entry.dataSeat === turn)?.physicalSlot;
+        const visible = !frame.inferred && slot !== undefined && !isReplayTerminal(s) && ACTIVE_PHASES.has(String(s.phase));
+        this.active('Clock', visible);
+        this.active('Clock/Pointer', visible);
+        this.stopCountdown();
+        if (!visible || slot === undefined) return;
+        this.node('Clock/Pointer')?.setRotationFromEuler(0, 0, 180 + 90 * slot);
+        const deadline = replayTime(s.operationDeadline?.deadlineEpochMillis);
+        const known = deadline !== undefined && frame.at !== undefined && s.operationDeadline?.unlimited !== true
+            && Number(s.operationDeadline?.seatId ?? turn) === turn;
+        this.active('Clock/Time', known);
+        if (!known) return;
+        this.clockFrame = { at: frame.at!, elapsed: frame.elapsed, deadline };
+        this.startCountdown();
+    }
+
+    private startCountdown(): void {
+        this.updateCountdown();
+        if (!this.clockFrame || this.paused || this.clockTimer) return;
+        this.clockTimer = globalThis.setInterval(() => this.updateCountdown(), 100);
+    }
+
+    private stopCountdown(clear = true): void {
+        if (this.clockTimer) globalThis.clearInterval(this.clockTimer);
+        this.clockTimer = 0;
+        if (clear) this.clockFrame = null;
+    }
+
+    private updateCountdown(): void {
+        if (!this.clockFrame) return;
+        const { at, elapsed, deadline } = this.clockFrame;
+        const time = at + Math.max(0, this.nowInReplay() - elapsed);
+        this.text('Clock/Time', String(Math.max(0, Math.ceil((deadline - time) / 1000))));
+    }
+
+    private renderMeta(timeline: ReplayTimeline, frame: ReplayFrame, index: number): void {
+        const s = frame.snapshot;
+        const time = frame.at === undefined ? '未记录时间' : new Date(frame.at).toLocaleTimeString('zh-CN', { hour12: false });
+        const room = s.roomId ?? this.target?.roomId ?? '-';
+        const round = s.roundNo ?? Number(this.target?.setId ?? 0) + 1;
+        this.status(['回放', '房号:' + room, '第' + round + '/' + (s.roundLimit ?? '-') + '局', index + 1 + '/' + timeline.frames.length, time].join(' · '));
+        const rules = s.ruleOptions ?? {};
+        const cardCount = Number(rules.cardsPerPlayer ?? 0), seatCount = Number(s.playerCount ?? s.seatLimit ?? 0);
+        const visibility = String(s.tableSnapshot?.displayMode ?? rules.playedCardVisibility ?? '');
+        this.text('ReplayRules', [seatCount > 0 ? seatCount + '人场' : '', cardCount > 0 ? cardCount + '张牌' : '',
+            visibility === 'ALL_IN_ORDER' ? '依次显示出牌' : visibility === 'LAST_ONLY' ? '只显示当前牌' : '',
+            rules.allowPassByRoomRule === true ? '允许不出' : '',
+            typeof s.stockCount === 'number' && s.stockCount > 0 ? '余牌 ' + s.stockCount : ''].filter(Boolean).join('  ·  '));
+        const seatName = (id: unknown): string => {
+            const seat = s.seats?.[String(id)];
+            return String(seat?.displayName || seat?.name || (seat?.playerId ? '玩家' + seat.playerId : ''));
+        };
+        const action = replayAction(frame.operation), actor = action ? seatName(frame.operation?.seat) : '';
+        const phase = frame.inferred ? '历史操作' : PHASE_NAMES[String(s.phase)] ?? '';
+        const turn = !frame.inferred && !isReplayTerminal(s) && ACTIVE_PHASES.has(String(s.phase))
+            ? seatName(s.tableSnapshot?.turnSeat ?? s.currentSeat) : '';
+        const terminal = !frame.inferred && isReplayTerminal(s);
+        const extra = terminal && s.winnerSeat !== undefined ? seatName(s.winnerSeat)
+            : s.phase === 'COMPETE_DEALER' ? seatName(s.competeDealerSeat) : '';
+        const suffix = terminal && extra ? '赢家：' + extra : extra && s.phase === 'COMPETE_DEALER' ? extra + ' 抢庄' : '';
+        const archived = timeline.missingTiming ? '旧档缺少部分操作时间'
+            : timeline.missingDetails ? '旧档缺少部分过程画面' : '';
+        this.text('ReplayDetail', [phase, actor ? actor + (action === 'pass' ? ' 不出' : ' 出牌') : '',
+            turn ? '轮到 ' + turn : '', suffix, terminal && s.matchFinished ? '整场结束' : '', archived].filter(Boolean).join('  ·  '));
+    }
+
+    private ensureLabel(root: Node, name: string, y: number, font: number, width: number): Label {
+        const existing = root.getChildByName(name)?.getComponent(Label);
+        if (existing) return existing;
+        const node = new Node(name);
+        node.layer = root.layer;
+        node.setPosition(0, y, 0);
+        node.addComponent(UITransform).setContentSize(width, font + 10);
+        const label = node.addComponent(Label);
+        label.fontSize = font; label.lineHeight = font + 4; label.color = Color.WHITE;
+        label.horizontalAlign = Label.HorizontalAlign.CENTER; label.overflow = Label.Overflow.SHRINK;
+        root.addChild(node);
+        return label;
+    }
+
+    private positionControls(): void {
+        const control = this.node('control');
+        if (!control) return;
+        const layout = control.getComponent(Layout);
+        if (layout) layout.enabled = false;
+        control.setPosition(0, -104, 0);
+        control.setScale(.67, .67, 1);
+        const positions: Readonly<Record<string, number>> = {
+            Btn_Last: -380, Btn_Back: -228, Btn_Play: -84, Btn_Pause: -84,
+            Btn_Forward: 57, Btn_Next: 205, Btn_Return: 376,
+        };
+        for (const node of control.children) node.setPosition(positions[node.name] ?? 0, 0, 0);
+    }
+
+    private async changeRound(delta: -1 | 1): Promise<void> {
+        const current = Number(this.target?.setId ?? -1), next = current + delta;
+        if (this.loading || this.rendering || !this.target) return;
+        if (next < 0) { this.showMessage('当前已经是第一局'); return; }
+        const target = { roomId: this.target.roomId, setId: String(next) };
+        this.setPaused(true);
+        const generation = ++this.generation;
+        this.loading = true;
+        this.status('正在加载第' + (next + 1) + '局…');
+        try {
+            const timeline = await this.fetchTimeline(target, generation);
+            if (!timeline || !this.current(generation)) return;
+            this.timeline = timeline; this.target = target; this.loadingKey = target.roomId + ':' + target.setId;
+            this.displayed = -1; this.playhead = 0;
+            this.prepareFrameAudio(timeline);
+            this.clearTable();
+            await this.beginTiming(generation);
+        } catch (failure: unknown) {
+            if (this.current(generation)) this.status(this.message(failure, delta < 0 ? '当前已经是第一局' : '当前已经是最后一局'));
+        } finally {
+            if (this.current(generation)) this.loading = false;
         }
     }
 
-    private addPlayCount(hand: Node, playIndex: number): void {
-        const template = this.node('Users/Seat_0/Card/Out_Card/Count');
-        const cards = hand.children.filter(child => !child.name.startsWith('PlayCount_'));
-        const lastCard = cards[cards.length - 1];
-        if (!template || !lastCard || playIndex <= 0) return;
-        const count = instantiate(template);
-        count.name = `PlayCount_${playIndex}`;
-        count.active = true;
-        hand.addChild(count);
-        count.setPosition(lastCard.position.x, lastCard.position.y - 12, lastCard.position.z + 1);
-        const label = count.getComponent(Label) ?? count.getChildByName('Label')?.getComponent(Label);
-        if (label) label.string = String(playIndex);
+    private prepareFrameAudio(timeline: ReplayTimeline): void {
+        this.frameAudio = timeline.frames.map((frame, index) => index > 0
+            ? pdkReplaySoundCues(timeline.frames[index - 1], frame, this.playerId) : []);
+        this.prefetchAudio();
     }
 
-    private clearOutCard(slot: number): void {
-        const parent = this.node(`Users/Seat_${slot}/Card/Out_Card`);
-        this.cards.clearExcept(parent, ['Count']);
-        const count = parent?.getChildByName('Count');
-        if (count) count.active = false;
+    private prefetchAudio(): void {
+        this.audio?.prefetch(this.frameAudio.slice(this.displayed + 1, this.displayed + 9).flat());
     }
 
-    private renderTurnCountdown(snapshot: ReplaySnapshot, layout: readonly { dataSeat: number; physicalSlot: number }[], playIndex: number): void {
-        for (let slot = 0; slot < 4; slot += 1) this.active(`Users/Seat_${slot}/Clock`, false);
-        const history = Array.isArray(snapshot.playHistory) ? snapshot.playHistory : [];
-        const next = [...history]
-            .filter(play => Number(play.playIndex ?? 0) > playIndex)
-            .sort((left, right) => Number(left.playIndex ?? 0) - Number(right.playIndex ?? 0))[0];
-        if (!next) return;
-        const slot = layout.find(entry => entry.dataSeat === Number(next.seat ?? -1))?.physicalSlot;
-        if (slot === undefined) return;
-        this.active(`Users/Seat_${slot}/Clock`, true);
-        this.text(`Users/Seat_${slot}/Clock/Num`, '1');
-    }
-
-    private sortCards(cards: readonly number[]): number[] {
-        const rank = (card: number): number => { const value = card & 0x0f; return value === 1 ? 16 : value === 2 ? 17 : value; };
-        return [...cards].sort((left, right) => rank(right) - rank(left));
-    }
-
+    private formatDelta(n: number): string { return n > 0 ? '+' + n : String(n); }
     private animationKey(type: string | undefined): string {
         const keys: Readonly<Record<string, string>> = {
             BOMB: 'Bomb', STRAIGHT: 'Straight', CONSECUTIVE_PAIRS: 'ConsecutivePairs',
@@ -450,104 +654,15 @@ export class PdkReplayController {
         };
         return keys[String(type ?? '').toUpperCase()] ?? '';
     }
-
-    private prepareCommonRoom(root: Node): void {
-        for (const name of ['Btn', 'Gps', 'Panel']) {
-            const node = root.getChildByName(name);
-            if (node) node.active = name === 'Panel';
-        }
-    }
-
-    private async mountControls(form: LegacyForm): Promise<void> {
-        const bundle = assetManager.getBundle('records-ui') ?? await new Promise<import('cc').AssetManager.Bundle>((resolve, reject) => {
-            assetManager.loadBundle('records-ui', (error, loaded) => error || !loaded ? reject(error ?? new Error('战绩资源加载失败')) : resolve(loaded));
-        });
-        const prefab = await new Promise<Prefab>((resolve, reject) => {
-            bundle.load('Prefab/ReplayControls', Prefab, (error, loaded) => error || !loaded ? reject(error ?? new Error('回放控制条加载失败')) : resolve(loaded));
-        });
-        if (!form.isShown() || form.node.getChildByName('control')) return;
-        const control = instantiate(prefab); control.name = 'control'; form.node.addChild(control);
-        this.bind('control/btn_return', () => this.forms.close('pdk/AuthoritativeReplay'));
-        this.bind('control/btn_play', () => this.setPaused(false));
-        this.bind('control/btn_pause', () => this.setPaused(true));
-        this.bind('control/btn_forward', () => { this.setPaused(true); void this.step(1); });
-        this.bind('control/btn_back', () => { this.setPaused(true); void this.step(-1); });
-        this.bind('control/btn_last', () => { void this.changeRound(-1); });
-        this.bind('control/btn_next', () => { void this.changeRound(1); });
-        this.setPaused(this.paused);
-    }
-
-    private ensureStatus(root: Node): void {
-        if (root.getChildByName('runtime-authoritative-replay-status')) return;
-        const node = new Node('runtime-authoritative-replay-status');
-        node.setPosition(0, 294, 0);
-        node.addComponent(UITransform).setContentSize(680, 38);
-        const label = node.addComponent(Label);
-        label.fontSize = 22; label.lineHeight = 28; label.color = Color.WHITE;
-        label.horizontalAlign = Label.HorizontalAlign.CENTER;
-        root.addChild(node);
-    }
-
-    private async changeRound(delta: -1 | 1): Promise<void> {
-        const current = Number(this.target?.setId ?? -1);
-        const next = current + delta;
-        if (!this.target || next < 0) { this.showMessage('当前已经是第一局'); return; }
-        const target = { roomId: this.target.roomId, setId: String(next) };
-        const previousTarget = this.target;
-        const previousFrames = this.frames;
-        const previousIndex = this.frameIndex;
-        this.stopTimer();
-        this.setPaused(true);
-        this.status(`正在加载第${next + 1}局…`);
-        try {
-            const events: ReplayEvent[] = [];
-            let afterSequence = 0;
-            const cursors = new Set<number>();
-            let paginationComplete = false;
-            for (let page = 0; page < MAX_REPLAY_CHUNKS; page += 1) {
-                if (cursors.has(afterSequence)) throw new Error('回放分页游标重复');
-                cursors.add(afterSequence);
-                const chunk = await this.api.chunks(target.roomId, target.setId, afterSequence, 100) as ReplayChunk;
-                if (Array.isArray(chunk.events)) events.push(...chunk.events);
-                if (!chunk.hasMore) { paginationComplete = true; break; }
-                const cursor = Number(chunk.nextSequence ?? -1);
-                if (!Number.isSafeInteger(cursor) || cursor <= afterSequence) throw new Error('回放分页数据无效');
-                afterSequence = cursor;
-            }
-            if (!paginationComplete) throw new Error('回放分页超过安全上限');
-            const frames = this.decode(events, target.setId);
-            if (!frames.length) throw new Error(delta < 0 ? '当前已经是第一局' : '当前已经是最后一局');
-            this.target = target;
-            this.loadingKey = `${target.roomId}:${target.setId}`;
-            this.frames = frames;
-            this.frameIndex = 0;
-            this.clearTable();
-            this.start();
-        } catch (failure: unknown) {
-            this.target = previousTarget;
-            this.frames = previousFrames;
-            this.frameIndex = previousIndex;
-            this.status(this.message(failure, delta < 0 ? '当前已经是第一局' : '当前已经是最后一局'));
-        }
-    }
-
-    private playedAt(epochMillis: number | undefined, frameIndex: number): string {
-        if (!Number.isFinite(epochMillis) || Number(epochMillis) <= 0) {
-            return `回放+${(Math.max(0, frameIndex - 1) * 1.2).toFixed(1)}秒`;
-        }
-        return new Date(Number(epochMillis)).toLocaleTimeString('zh-CN', { hour12: false });
-    }
-
+    private seatPath(slot: number, tail = ''): string { return 'Users/Seat_' + slot + tail; }
+    private current(generation: number): boolean { return generation === this.generation && this.form?.isShown() === true; }
     private status(value: string, color = Color.WHITE): void {
-        const label = this.form?.node.getChildByName('runtime-authoritative-replay-status')?.getComponent(Label);
+        const label = this.node('ReplayHeadline')?.getComponent(Label);
         if (label) { label.string = value; label.color = color; }
     }
-
     private showMessage(message: string): void { void this.forms.show('UIMessage_Drift', null, null, message); }
-    private bind(path: string, action: () => void): void { const node = this.node(path); if (!node) return;
-        node.on(Button.EventType.CLICK, action, this); this.bindings.push({ node, action }); }
     private node(path: string): Node | null { return this.form?.find(path) ?? null; }
     private active(path: string, value: boolean): void { const node = this.node(path); if (node) node.active = value; }
     private text(path: string, value: string): void { const label = this.node(path)?.getComponent(Label); if (label) label.string = value; }
-    private message(failure: unknown, fallback: string): string { return failure instanceof Error && failure.message.trim() ? failure.message : fallback; }
+    private message(e: unknown, fallback: string): string { return e instanceof Error && e.message.trim() ? e.message : fallback; }
 }

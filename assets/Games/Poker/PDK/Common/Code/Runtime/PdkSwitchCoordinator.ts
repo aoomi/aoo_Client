@@ -79,6 +79,7 @@ export class PdkSwitchCoordinator {
     private disposed = false;
     private leavePending: Promise<void> | null = null;
     private terminalStateVersion = -1;
+    private dissolvedResultActive = false;
     private autoPlayVisible = false;
     private autoPlayCancelButton: Node | null = null;
     private readonly onCancelAutoPlay = (): void => { void this.cancelAutoPlay(); };
@@ -135,10 +136,13 @@ export class PdkSwitchCoordinator {
             },
             voiceCapture: commonDefaults.voiceCapture,
             voiceWindow: commonDefaults.voiceWindow,
-            exit: { request: async () => {
-                play.assertCommonRoomExitAllowed();
-                await this.leave('user-exit');
-            } },
+            exit: {
+                status: () => this.dissolvedResultActive ? 'finished' : play.commonRoomExitStatus(),
+                request: async () => {
+                    if (!this.dissolvedResultActive) play.assertCommonRoomExitAllowed();
+                    await this.leave(this.dissolvedResultActive ? 'pdk-room-dissolved' : 'user-exit');
+                },
+            },
             openRoomRule: () => play.openCommonRoomRule(),
             waitingActions: {
                 ready: () => play.requestCommonRoomReady(),
@@ -173,6 +177,7 @@ export class PdkSwitchCoordinator {
             () => this.runtime,
             message => { void this.showMessage(message); },
             () => this.requestLeave('pdk-room-dissolved'),
+            result => this.presentDissolvedFinalSettlement(result),
         );
         return this.dissolveAdapter.port();
     }
@@ -531,6 +536,8 @@ export class PdkSwitchCoordinator {
             return;
         }
         this.switching = true;
+        this.terminalStateVersion = -1;
+        this.dissolvedResultActive = false;
         this.sourceTicket = { ...ticket };
         const smallRoute = settlementTemplateResolver.resolve({
             gameId: gameCode,
@@ -620,9 +627,11 @@ export class PdkSwitchCoordinator {
                         const stateVersion = Number(terminal.stateVersion ?? -1);
                         if (stateVersion >= 0 && this.terminalStateVersion >= 0 && stateVersion <= this.terminalStateVersion) return;
                         this.terminalStateVersion = stateVersion >= 0 ? stateVersion : Number.MAX_SAFE_INTEGER;
-                        this.dissolveAdapter?.notifyTerminal(body);
+                        if (this.dissolveAdapter) this.dissolveAdapter.notifyTerminal(body);
+                        else this.requestLeave('pdk-room-dissolved');
                         return;
                     }
+                    if (this.dissolvedResultActive) return;
                     this.playController?.onEvent(event, body);
                     const phasePacket = body && typeof body === 'object'
                         ? body as Record<string, unknown> : undefined;
@@ -690,7 +699,11 @@ export class PdkSwitchCoordinator {
                 // Runtime exits can race Hall recovery. Always use the guarded
                 // path so a transient Hall failure cannot become an unhandled
                 // rejection and open Creator's full-screen Error surface.
-                onExit: () => { this.requestLeave('room-not-found'); },
+                onExit: reason => {
+                    if (!this.dissolvedResultActive && this.terminalStateVersion < 0) {
+                        this.requestLeave(reason === 'waiting-room-expired' ? reason : 'room-not-found');
+                    }
+                },
             });
             this.runtime = runtime;
             let play!: PdkPlayController;
@@ -928,7 +941,11 @@ export class PdkSwitchCoordinator {
                     // The settlement prefab may be preloaded before a room controller exists.
                     // Bind idempotently at show time so cached forms always receive live handlers.
                     this.recordController?.onCreate(form);
-                    this.recordController?.onShow(form, roomEnd);
+                    const result = roomEnd && typeof roomEnd === 'object'
+                        ? roomEnd as Record<string, unknown> : undefined;
+                    const latest = result?.dissolved === true && this.runtime
+                        ? this.runtime.dissolvedFinalSettlement(Number(result.roomId)) : null;
+                    this.recordController?.onShow(form, latest ?? roomEnd);
                 },
                 onDestroy: () => this.recordController?.destroy(),
             },
@@ -952,7 +969,27 @@ export class PdkSwitchCoordinator {
         });
     }
 
+    private async presentDissolvedFinalSettlement(result: unknown): Promise<boolean> {
+        const marker = result && typeof result === 'object' ? result as Record<string, unknown> : {};
+        const roomId = Number(marker.roomId ?? this.sourceTicket?.roomId ?? this.sourceTicket?.roomID);
+        const runtime = this.runtime;
+        if (!runtime || !Number.isSafeInteger(roomId) || roomId <= 0) throw new Error('房间大结算的权威数据未就绪');
+        const payload = runtime.dissolvedFinalSettlement(roomId);
+        if (!payload) return false;
+        this.dissolvedResultActive = true;
+        this.settlementPresentationGeneration += 1;
+        this.settlementPendingKey = '';
+        this.commonRoomHistory.requestClose();
+        this.forms.close(this.smallSettlementForm);
+        this.forms.close(AUTO_PLAY_FORM);
+        if (!await this.forms.show(this.bigSettlementForm, payload)) {
+            throw new Error('房间已解散，大结算打开失败');
+        }
+        return true;
+    }
+
     private async showSettlementAfterPresentation(finalSettlement: boolean, setEnd?: unknown): Promise<void> {
+        if (this.dissolvedResultActive) return;
         let payload = setEnd && typeof setEnd === 'object' && !Array.isArray(setEnd)
             ? setEnd as Record<string, unknown> : {};
         payload = {
@@ -1112,10 +1149,8 @@ export class PdkSwitchCoordinator {
             progressKind: 'STAGE', showAfterMs: 0, showDuringProgress: false,
             retainCurrentFrame: true, timeoutMs: 15_000,
         });
-        const pending = (async () => {
-            await transition.retainCurrentPresentation();
-            await this.performLeave(reason, transition);
-        })();
+        const retainedPresentation = transition.retainCurrentPresentation();
+        const pending = this.performLeave(reason, transition, retainedPresentation);
         this.leavePending = pending;
         try {
             await pending;
@@ -1127,7 +1162,7 @@ export class PdkSwitchCoordinator {
         }
     }
 
-    private async performLeave(reason: string, transition: PresentationTransition): Promise<void> {
+    private async performLeave(reason: string, transition: PresentationTransition, retainedPresentation: Promise<void>): Promise<void> {
         this.roomUiGeneration += 1;
         this.settlementPresentationGeneration += 1;
         this.settlementPendingKey = '';
@@ -1151,6 +1186,9 @@ export class PdkSwitchCoordinator {
                 throw error;
             }
         }
+        // Retaining the old frame can overlap Hall confirmation, but teardown
+        // can happen only after both are complete.
+        await retainedPresentation;
         let recoveryError: unknown = null;
         try {
             try {

@@ -1,4 +1,5 @@
-import { Button, Component, Label, Node, Sprite, SpriteFrame, instantiate } from 'cc';
+import { Button, Component, Label, Node, Sprite, instantiate } from 'cc';
+import { UserAvatarService } from '../../../../Common/Code/UI/UserAvatarService';
 
 const LOG_PREFIX = '[chengdu1001BigSettlement]';
 
@@ -9,7 +10,7 @@ export interface Chengdu1001BigSettlementUser {
     /** Omitted when the authority does not publish aggregate win/loss counts. */
     readonly winCount?: number;
     readonly loseCount?: number;
-    readonly totalScore: number;
+    readonly totalScore?: number;
 }
 
 /**
@@ -24,6 +25,7 @@ export interface Chengdu1001BigSettlementData {
     readonly totalRounds: number;
     readonly endedAtText: string;
     readonly roomFinished: boolean;
+    readonly hasRoundDetails?: boolean;
     readonly bestWinnerUserId?: string;
     readonly players: readonly Chengdu1001BigSettlementUser[];
 }
@@ -33,10 +35,6 @@ export interface Chengdu1001BigSettlementActions {
     readonly continueGame: () => void | Promise<void>;
     readonly shareMore?: () => void | Promise<void>;
     readonly showDetails?: () => void | Promise<void>;
-}
-
-export interface Chengdu1001BigSettlementDependencies {
-    readonly loadAvatar?: (avatarUrl: string) => Promise<SpriteFrame | null>;
 }
 
 type BoundButton = Readonly<{ button: Button; handler: () => void }>;
@@ -49,7 +47,6 @@ export class Chengdu1001BigSettlementAdapter {
     constructor(
         private readonly root: Node,
         private readonly actions: Chengdu1001BigSettlementActions,
-        private readonly dependencies: Chengdu1001BigSettlementDependencies = {},
     ) {
         if (root.name !== 'BigSettlement_0') {
             throw new Error(`${LOG_PREFIX} unexpected root name: ${root.name}`);
@@ -62,12 +59,14 @@ export class Chengdu1001BigSettlementAdapter {
         this.validate(data);
         this.root.active = true;
 
-        this.setLabel('FinalSettlementPanel/TopBar/RoomIdLabel', `房间号：${data.roomId}`);
-        this.setLabel('FinalSettlementPanel/TopBar/RoundCountLabel', `${data.currentRound}/${data.totalRounds}局`);
+        this.setLabel('FinalSettlementPanel/TopBar/RoomIdLabel', `房号:${data.roomId}`);
+        this.setLabel('FinalSettlementPanel/TopBar/RoundCountLabel', `局数:${data.currentRound}/${data.totalRounds}`);
         this.setLabel('FinalSettlementPanel/TopBar/EndTimeLabel', data.endedAtText);
 
         this.node('FinalSettlementPanel/BottomBar/NormalActions').active = !data.roomFinished;
         this.node('FinalSettlementPanel/BottomBar/FinishedActions').active = data.roomFinished;
+        this.node('FinalSettlementPanel/BottomBar/FinishedActions/Btn_Details').active =
+            Boolean(this.actions.showDetails) && data.hasRoundDetails !== false;
 
         await Promise.all([
             this.renderBestWinner(data),
@@ -107,7 +106,7 @@ export class Chengdu1001BigSettlementAdapter {
         this.setLabel('FinalSettlementPanel/BestWinnerPanel/BestWinnerScoreLabel', this.formatScore(winner.totalScore));
         await this.setAvatar(
             this.node('FinalSettlementPanel/BestWinnerPanel/BestWinnerHead/AvatarSquare/AvatarMask/AvatarImage'),
-            winner.avatarUrl,
+            winner,
         );
     }
 
@@ -117,11 +116,8 @@ export class Chengdu1001BigSettlementAdapter {
         template.active = false;
         this.clearGeneratedUsers();
 
-        // 列表顺序就是名次：总分降序，同分保持权威消息中的座位顺序。
-        const rankedUsers = data.players.map((player, index) => ({ player, index }))
-            .sort((left, right) => right.player.totalScore - left.player.totalScore || left.index - right.index)
-            .map(({ player }) => player);
-        await Promise.all(rankedUsers.map(async (player, rank) => {
+        // XQP keeps the received player order; the best-winner panel is separate.
+        await Promise.all(data.players.map(async (player, rank) => {
             const item = instantiate(template);
             item.name = `Rank_${rank + 1}_Player_${player.playerId}`;
             item.active = true;
@@ -131,9 +127,12 @@ export class Chengdu1001BigSettlementAdapter {
             this.setLabelFrom(item, 'Head/NickNameBackground/UserNameLabel', player.displayName);
             this.setLabelFrom(item, 'Statistics/WinCount/WinCountLabel', player.winCount === undefined ? '--' : String(player.winCount));
             this.setLabelFrom(item, 'Statistics/LoseCount/LoseCountLabel', player.loseCount === undefined ? '--' : String(player.loseCount));
-            this.setLabelFrom(item, 'TotalScore/TotalWinScoreLabel', player.totalScore >= 0 ? this.formatScore(player.totalScore) : '');
-            this.setLabelFrom(item, 'TotalScore/TotalLoseScoreLabel', player.totalScore < 0 ? this.formatScore(player.totalScore) : '');
-            await this.setAvatar(this.nodeFrom(item, 'Head/AvatarSquare/AvatarMask/AvatarImage'), player.avatarUrl);
+            const score = player.totalScore;
+            this.setLabelFrom(item, 'TotalScore/TotalWinScoreLabel',
+                score === undefined || score >= 0 ? this.formatScore(score) : '');
+            this.setLabelFrom(item, 'TotalScore/TotalLoseScoreLabel',
+                score !== undefined && score < 0 ? this.formatScore(score) : '');
+            await this.setAvatar(this.nodeFrom(item, 'Head/AvatarSquare/AvatarMask/AvatarImage'), player);
         }));
     }
 
@@ -164,18 +163,9 @@ export class Chengdu1001BigSettlementAdapter {
         this.boundButtons.push({ button, handler });
     }
 
-    private async setAvatar(node: Node, avatarUrl: string | undefined): Promise<void> {
+    private async setAvatar(node: Node, player: Chengdu1001BigSettlementUser): Promise<void> {
         const sprite = this.component(node, Sprite, node.name);
-        if (!avatarUrl || !this.dependencies.loadAvatar) {
-            sprite.spriteFrame = null;
-            return;
-        }
-        try {
-            sprite.spriteFrame = await this.dependencies.loadAvatar(avatarUrl);
-        } catch (error: unknown) {
-            sprite.spriteFrame = null;
-            console.error(LOG_PREFIX, 'avatar load failed', { node: node.name, error });
-        }
+        await UserAvatarService.assign(sprite, Number(player.playerId), player.avatarUrl);
     }
 
     private validate(data: Chengdu1001BigSettlementData): void {
@@ -197,6 +187,7 @@ export class Chengdu1001BigSettlementAdapter {
 
     private clearGeneratedUsers(): void {
         for (const item of this.generatedUserItems) {
+            item.removeFromParent();
             item.destroy();
         }
         this.generatedUserItems.length = 0;
@@ -233,7 +224,8 @@ export class Chengdu1001BigSettlementAdapter {
         return component;
     }
 
-    private formatScore(score: number): string {
+    private formatScore(score: number | undefined): string {
+        if (score === undefined) return '—';
         return score > 0 ? `+${score}` : String(score);
     }
 

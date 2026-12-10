@@ -37,6 +37,7 @@ export class NnGameRuntimeEntry implements GameRuntimeEntry {
     private roomId = 0;
     private generation = 0;
     private readonly settlementHistory = new RoomSettlementHistoryFeed();
+    private manualExitStatus: 'waiting' | 'active' | 'finished' | 'spectator' | 'unknown' = 'unknown';
 
     public constructor(private readonly options: NnRuntimeEntryOptions) {
         if (!Number.isSafeInteger(options.playerId) || options.playerId <= 0 || !options.requestPrefix.trim()) {
@@ -127,7 +128,7 @@ export class NnGameRuntimeEntry implements GameRuntimeEntry {
         }
         return {
             mountedRoot: root,
-            exit: { request: async () => {
+            exit: { status: () => this.manualExitStatus, request: async () => {
                 await this.options.requestRoomExit(this.roomId);
                 this.destroy();
             } },
@@ -154,6 +155,8 @@ export class NnGameRuntimeEntry implements GameRuntimeEntry {
     }
 
     private publishCommonRoomSeats(snapshot: NnSnapshot): void {
+        this.manualExitStatus = snapshot.viewerStatus === 'SPECTATOR' ? 'spectator'
+            : snapshot.phase === 'FINISHED' ? 'finished' : snapshot.phase === 'WAITING' ? 'waiting' : 'active';
         const seatCount = snapshot.maxPlayers;
         const localSeatId = snapshot.viewerStatus === 'SEATED' ? snapshot.viewerSeat : -1;
         const seats = Array.from({ length: seatCount }, (_, seatId) => {
@@ -226,6 +229,7 @@ export class NnGameRuntimeEntry implements GameRuntimeEntry {
     }
     private releaseSession(): void {
         this.settlementHistory.clear();
+        this.manualExitStatus = 'unknown';
         this.roomView = null;
         this.controller = null;
         this.roomId = 0;

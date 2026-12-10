@@ -1,11 +1,17 @@
-import { Button, Color, instantiate, isValid, Label, Layout, Node, Toggle, ToggleContainer, UITransform, Vec3 } from 'cc';
+import { Button, Color, Graphics, instantiate, isValid, Label, Layout, Node, Toggle, ToggleContainer, UITransform, Vec3 } from 'cc';
+import { primeReplayAudio } from '../../../Common/Code/Runtime/Replay/ReplayAudio';
 import type { LegacyForm, LegacyFormManager } from '../../../Common/Code/Runtime/ui/LegacyFormManager';
-import { ReplayGateway } from '../../../Common/Code/Runtime/Replay/ReplayGateway';
+import { archiveKind, readArchive, replayKind, type ArchiveChunk, type ReplayTarget } from '../../../Common/Code/Runtime/Replay/ReplayArchive';
+import { ChengduReplayController, chengduArchiveFrames, loadChengduTileAssets } from './ChengduReplayController';
+import { Chengdu1001SmallSettlementAdapter, type Chengdu1001RoundSettlementData } from '../../../Games/Mahjong/Chengdu1001/Code/Chengdu1001SmallSettlementAdapter';
+import { ReplayGateway, type ClubMemberHistoryPage } from '../../../Common/Code/Runtime/Replay/ReplayGateway';
+import { ProductionApiError } from '../../../Common/Code/Runtime/Activity/ProductionApiClient';
 import { PdkReplayController, type PdkReplayTarget } from './PdkReplayController';
 import { PdkCardPresenter } from '../../../Games/Poker/PDK/Common/Code/Runtime/Room/PdkCardPresenter';
 import { StaticList } from '../../../Common/Code/UI/StaticList';
 import { formatPdkRuleSummary } from '../../../Games/Poker/PDK/Common/Code/Rules/PdkRuleSummaryFormatter';
 
+const MAHJONG_HISTORY_SETTLEMENT = 'history/mahjong/SmallSettlement';
 const HISTORY_SMALL_SETTLEMENT = 'history/poker/SmallSettlement';
 const HISTORY_PLAYED_HAND_GAP = 2;
 
@@ -21,7 +27,9 @@ interface HistoryDetail { readonly roomId?: number | string; readonly gameCode?:
     readonly smallSettleTemplate?: string; readonly rounds?: ReadonlyArray<HistoryRound>;
     readonly ruleSnapshot?: Record<string, unknown>; readonly ruleFields?: readonly Record<string, unknown>[] }
 interface HistoryOpenContext { readonly roomId?: number | string; readonly source?: 'HALL' | 'CLUB'; readonly returnForm?: string }
-interface RecordsOpenContext { readonly source?: 'HALL' | 'CLUB'; readonly clubId?: number; readonly unionId?: number }
+interface RecordsOpenContext { readonly source?: 'HALL' | 'CLUB' | 'CLUB_MEMBER'; readonly clubId?: number; readonly unionId?: number;
+    readonly targetAccountId?: string; readonly targetDisplayId?: string; readonly targetName?: string }
+interface MemberHistoryTarget { readonly clubId: number; readonly accountId: string; readonly displayId: string; readonly name: string }
 
 /** Runtime binding for the 2.22 UILobbyRecords/Records prefab family. */
 export class ReplayController {
@@ -39,8 +47,15 @@ export class ReplayController {
     private historyDetail: HistoryDetail | null = null;
     private historyReplayTarget: PdkReplayTarget | null = null;
     private readonly replayUser: PdkReplayController;
+    private readonly mahjongReplay: ChengduReplayController;
+    private historyMahjong: Chengdu1001SmallSettlementAdapter | null = null;
+    private mahjongHistoryGeneration = 0;
+    private replayOpenGeneration = 0;
     private historyClubId = 0;
     private historyUnionId = 0;
+    private memberHistoryTarget: MemberHistoryTarget | null = null;
+    private memberHistoryReady = false;
+    private recordsOpenPending = false;
     private readonly historyCards = new PdkCardPresenter();
     private recordsOpeningInputGated = false;
     private recordsOpeningInputToken = 0;
@@ -50,13 +65,31 @@ export class ReplayController {
         private readonly api: ReplayGateway, private readonly playerId: string,
         private readonly error: (error: unknown) => void) {
         this.replayUser = new PdkReplayController(forms, api, playerId, error);
+        this.mahjongReplay = new ChengduReplayController(forms, api, playerId, error);
     }
 
     public install(): void {
         this.replayUser.install();
+        this.mahjongReplay.install();
+        this.forms.register(MAHJONG_HISTORY_SETTLEMENT, { zOrder: 12, modal: true, lifecycle: {
+            onShow: (form, detail) => { void this.renderMahjongHistory(form, this.object(detail) as HistoryDetail); },
+            onClose: () => this.closeMahjongHistory(),
+            onDestroy: () => this.closeMahjongHistory(),
+        }});
         this.forms.register('UILobbyRecords', { zOrder: 10, lifecycle: {
             onCreate: form => this.bindRecords(form), onShow: form => {
                 this.form = form; this.armRecordsOpeningInputGate();
+                this.updateMemberPagination(form);
+                if (this.memberHistoryTarget) {
+                    this.renderMemberHeader(form, this.memberHistoryTarget);
+                    this.renderState(form, '正在加载战绩…', Color.WHITE);
+                } else {
+                    const header = this.at(form.node, 'Top/Lb_Users')?.getComponent(Label);
+                    if (header) {
+                        header.overflow = Label.Overflow.NONE;
+                        header.string = '大赢家次数:—';
+                    }
+                }
             },
             onLegacyEvent: (form, _payload, sourceNode, event) => this.onRecordsLegacyEvent(form, sourceNode, event),
             onClose: form => this.resetRecords(form), onDestroy: form => this.resetRecords(form),
@@ -77,19 +110,60 @@ export class ReplayController {
     }
 
     public async open(context?: unknown): Promise<void> {
-        if (this.forms.isShown('UILobbyRecords')) return;
+        if (this.recordsOpenPending || this.forms.isShown('UILobbyRecords')) return;
         const entry = this.object(context) as RecordsOpenContext;
-        this.historyClubId = String(entry.source ?? '').toUpperCase() === 'CLUB'
-            ? Math.max(0, Number(entry.clubId ?? 0)) : 0;
+        const source = String(entry.source ?? '').toUpperCase();
+        const isMember = source === 'CLUB_MEMBER' || entry.targetAccountId !== undefined;
+        const clubId = Number(entry.clubId ?? 0);
+        const accountId = String(entry.targetAccountId ?? '');
+        this.memberHistoryTarget = null;
+        this.memberHistoryReady = false;
+        if (isMember) {
+            if (source !== 'CLUB_MEMBER' || !Number.isSafeInteger(clubId) || clubId <= 0 || !/^[1-9]\d{0,18}$/.test(accountId)) {
+                await this.forms.show('UIMessage_Drift', null, null, '缺少原亲友圈或查看对象，未读取战绩');
+                return;
+            }
+            this.memberHistoryTarget = Object.freeze({ clubId, accountId,
+                displayId: String(entry.targetDisplayId ?? ''), name: String(entry.targetName ?? '') });
+        }
+        this.historyClubId = source === 'CLUB' ? Math.max(0, clubId) : 0;
         this.historyUnionId = this.historyClubId > 0 ? Math.max(0, Number(entry.unionId ?? 0)) : 0;
-        const form = await this.forms.show('UILobbyRecords');
-        if (!form) return;
-        this.form = form; this.pageIndex = 0; this.cursors = [0];
-        this.active(form.node, 'Right/Btn_Stats', true);
-        await this.loadPage(0);
+        this.recordsOpenPending = true;
+        try {
+            const form = await this.forms.show('UILobbyRecords');
+            if (!form) return;
+            this.form = form; this.pageIndex = 0; this.cursors = [0]; this.dateOffset = 0; this.currentPage = {};
+            this.updateDatePagination(form);
+            this.updateMemberPagination(form);
+            await this.loadPage(0);
+        } catch (failure: unknown) {
+            this.error(failure);
+        } finally { this.recordsOpenPending = false; }
+    }
+
+    public async openAuthoritativeReplay(target: ReplayTarget): Promise<void> {
+        if (!/^[1-9]\d*$/.test(String(target.roomId)) || !/^\d+$/.test(String(target.setId))) {
+            await this.forms.show('UIMessage_Drift', null, null, '回放参数无效，请重新选择战绩');
+            return;
+        }
+        primeReplayAudio();
+        const request = ++this.replayOpenGeneration;
+        try {
+            const first = await this.api.chunks(target.roomId, target.setId, 0, 100) as ArchiveChunk;
+            if (request !== this.replayOpenGeneration) return;
+            const kind = archiveKind(first);
+            if (kind === 'chengdu1001') await this.mahjongReplay.open(target, first);
+            else if (kind === 'pdk') await this.replayUser.open(target, first);
+            else throw new Error(first.events?.length ? '暂不支持该玩法的回放，或档案缺少玩法信息' : '本小局没有可播放的回放');
+        } catch (failure: unknown) {
+            if (request !== this.replayOpenGeneration) return;
+            await this.forms.show('UIMessage_Drift', null, null, this.message(failure, '回放加载失败，请稍后重试'));
+        }
     }
 
     public destroy(): void {
+        ++this.replayOpenGeneration;
+        this.closeMahjongHistory();
         this.generation += 1; this.loading = false; this.form = null; this.cancelRecordsOpeningInputGate();
         if (isValid(this.node, true) && (this.node as unknown as { _eventProcessor?: unknown })._eventProcessor) {
             for (const dispose of this.disposers.splice(0)) dispose();
@@ -187,10 +261,11 @@ export class ReplayController {
     private onRecordsLegacyEvent(form: LegacyForm, sourceNode: Node, _event: unknown): void {
         if (this.recordsOpeningInputGated) return;
         if (sourceNode === this.at(form.node, 'Popup/Btn_Close')) this.forms.closeAfterPointer('UILobbyRecords');
-        else if (sourceNode === this.at(form.node, 'Right/Btn_Replay')) void this.forms.show('UIReplayCode');
-        else if (sourceNode === this.at(form.node, 'Right/Btn_Stats')) void this.forms.show('UIGameStats');
         else if (sourceNode === this.at(form.node, 'Top/Page/Date/Btn_Previous')) void this.shiftDate(form, 1);
         else if (sourceNode === this.at(form.node, 'Top/Page/Date/Btn_Next')) void this.shiftDate(form, -1);
+        else if (this.memberHistoryTarget) return; // Scoped member history has no private replay or personal stats controls.
+        else if (sourceNode === this.at(form.node, 'Right/Btn_Replay')) void this.forms.show('UIReplayCode');
+        else if (sourceNode === this.at(form.node, 'Right/Btn_Stats')) void this.forms.show('UIGameStats');
     }
 
     private armRecordsOpeningInputGate(): void {
@@ -225,7 +300,7 @@ export class ReplayController {
         this.clickAt(form.node, 'Bottom/Page/Btn_Previous', () => { void this.shiftHistoryRound(form, -1); });
         this.clickAt(form.node, 'Bottom/Page/Btn_Next', () => { void this.shiftHistoryRound(form, 1); });
         this.click(form.node, 'Btn_Replay', () => {
-            if (this.historyReplayTarget) void this.replayUser.open(this.historyReplayTarget);
+            if (this.historyReplayTarget) void this.openAuthoritativeReplay(this.historyReplayTarget);
             else this.error(new Error('当前小局回放码不可用'));
         });
     }
@@ -235,6 +310,8 @@ export class ReplayController {
         this.dateOffset = 0;
         this.cancelRecordsOpeningInputGate();
         this.historyClubId = 0; this.historyUnionId = 0;
+        this.memberHistoryTarget = null; this.memberHistoryReady = false;
+        this.updateMemberPagination(form);
         this.clearGenerated(form.node); this.replayButtonLabel(form, '查看他人回放');
     }
 
@@ -250,9 +327,22 @@ export class ReplayController {
         const form = this.form; if (!form?.isShown() || this.loading) return;
         const cursor = this.cursors[index]; if (!Number.isSafeInteger(cursor) || cursor < 0) return;
         const generation = ++this.generation; this.loading = true;
+        const member = this.memberHistoryTarget;
+        this.updateMemberPagination(form);
+        if (member) this.renderMemberHeader(form, member);
         this.renderState(form, '正在加载战绩…', Color.WHITE);
         try {
-            const range = this.dateRange();
+            const range = member ? this.clubMemberDateRange() : this.dateRange();
+            if (member) {
+                const page = await this.api.clubMemberHistory(member.clubId, member.accountId, cursor, 20, range.startAt, range.endAt);
+                if (!this.accept(generation, form) || this.memberHistoryTarget !== member) return;
+                this.validateMemberPage(page, member, cursor);
+                this.pageIndex = index;
+                this.currentPage = { hasMore: page.hasMore, nextBeforeRoomId: page.nextBeforeRoomId };
+                this.memberHistoryReady = true;
+                this.renderMemberPage(form, member, page);
+                return;
+            }
             const page = this.object(await this.api.history(
                 cursor, 20, range.startAt, range.endAt, this.historyClubId,
             )) as HistoryPage;
@@ -266,10 +356,21 @@ export class ReplayController {
         } catch (failure: unknown) {
             if (!this.accept(generation, form)) return;
             this.currentPage = {};
+            if (member) {
+                this.memberHistoryReady = false;
+                this.renderMemberHeader(form, member);
+                this.renderState(form, this.memberHistoryError(failure), new Color(255, 205, 205, 255));
+                return;
+            }
             this.renderState(form, this.message(failure, '战绩加载失败，请稍后重试'), new Color(255, 205, 205, 255));
             this.node.emit('legacy-history-failed', { page: index + 1, message: this.message(failure, '战绩加载失败') });
             this.error(failure);
-        } finally { if (generation === this.generation) this.loading = false; }
+        } finally {
+            if (generation === this.generation) {
+                this.loading = false;
+                this.updateMemberPagination(form);
+            }
+        }
     }
 
     private async renderPage(form: LegacyForm, page: HistoryPage, generation: number): Promise<void> {
@@ -307,6 +408,122 @@ export class ReplayController {
         content.getComponent(Layout)?.updateLayout();
     }
 
+    private validateMemberPage(page: ClubMemberHistoryPage, target: MemberHistoryTarget, cursor: number): void {
+        // An old or misconfigured server must not render the caller's personal
+        // history as the selected member's record, even if the item shape matches.
+        if (page?.scope !== 'CLUB_MEMBER' || page.clubId !== target.clubId || page.targetAccountId !== target.accountId
+            || typeof page.player?.displayId !== 'string' || typeof page.player?.nickname !== 'string'
+            || !Array.isArray(page.items) || page.items.length > 20 || typeof page.hasMore !== 'boolean'
+            || !Number.isSafeInteger(page.totalCount) || page.totalCount < page.items.length
+            || !Number.isSafeInteger(page.bigWinnerCount) || page.bigWinnerCount < 0 || page.bigWinnerCount > page.totalCount
+            || !Number.isFinite(page.totalTargetScore)
+            || page.items.some(row => !Number.isSafeInteger(row?.roomId) || row.roomId <= 0 || !Number.isFinite(row.targetScore))
+            || (page.hasMore && (!Number.isSafeInteger(page.nextBeforeRoomId) || page.nextBeforeRoomId <= 0
+                || (cursor > 0 && page.nextBeforeRoomId >= cursor)))) {
+            throw new Error('亲友圈目标战绩未通过身份校验');
+        }
+    }
+
+    private renderMemberHeader(form: LegacyForm, target: MemberHistoryTarget, page?: ClubMemberHistoryPage): void {
+        const node = this.at(form.node, 'Top/Lb_Users');
+        const label = node?.getComponent(Label);
+        if (!node || !label) return;
+        label.overflow = Label.Overflow.SHRINK;
+        label.enableWrapText = false;
+        node.getComponent(UITransform)?.setContentSize(510, 40);
+        const displayId = page?.player.displayId || target.displayId;
+        const name = page?.player.nickname || target.name || '所选玩家';
+        label.string = `${name}${displayId ? `（ID:${displayId}）` : ''}${page
+            ? ` · ${page.totalCount} 场 · 大赢家 ${page.bigWinnerCount} 次 · 总分 ${this.memberScore(page.totalTargetScore)}` : ' · 战绩'}`;
+    }
+
+    private renderMemberPage(form: LegacyForm, target: MemberHistoryTarget, page: ClubMemberHistoryPage): void {
+        this.selectedReplay = null;
+        this.renderMemberHeader(form, target, page);
+        if (!page.items.length) {
+            this.renderState(form, '该玩家在本亲友圈这天没有战绩', new Color(225, 235, 242, 255));
+            return;
+        }
+        const content = form.find('Right/View/Content');
+        const template = form.find('Right/View/Dome');
+        if (!content || !template) throw new Error('Records 预制体缺少记录列表');
+        this.clearGenerated(form.node);
+        const { nickname, displayId } = page.player;
+        for (const row of page.items) {
+            const item = instantiate(template);
+            item.name = `runtime-record-${row.roomId}`;
+            item.active = true;
+            const played = this.date(row.playedAt, 'Asia/Shanghai');
+            this.label(item, 'Lb_Date', played.date);
+            this.label(item, 'Lb_Time', played.time);
+            this.label(item, 'Lb_Users', nickname || target.name || '所选玩家');
+            this.label(item, 'Lb_Version', displayId ? `ID:${displayId}` : '本亲友圈');
+            this.label(item, 'Lb_Room', String(row.roomId));
+            this.label(item, 'Lb_Score', row.targetScore > 0 ? this.memberScore(row.targetScore) : '');
+            this.label(item, 'Lb_Detail', row.targetScore <= 0 ? this.memberScore(row.targetScore) : '');
+            this.active(item, 'Btn_Details', false);
+            this.active(item, 'RoundBar', false);
+            content.addChild(item);
+        }
+        content.getComponent(Layout)?.updateLayout();
+    }
+
+    private memberScore(score: number): string { return score > 0 ? `+${score}` : String(score); }
+
+    private memberHistoryError(error: unknown): string {
+        if (error instanceof ProductionApiError) {
+            if (error.status === 403) return '你没有权限查看该玩家在本亲友圈的战绩';
+            if (error.status === 404) return '当前服务尚未启用亲友圈成员战绩';
+        }
+        return '无法读取该玩家在本亲友圈的战绩，请稍后重试';
+    }
+
+    private updateMemberPagination(form: LegacyForm): void {
+        const right = form.find('Right');
+        if (!right) return;
+        const scoped = this.memberHistoryTarget !== null;
+        this.active(form.node, 'Right/Btn_Stats', !scoped);
+        this.active(form.node, 'Right/Btn_Replay', !scoped);
+        let pager = right.getChildByName('ClubMemberRecordsPager');
+        if (!scoped) {
+            if (pager) pager.active = false;
+            return;
+        }
+        if (!pager) {
+            pager = new Node('ClubMemberRecordsPager'); pager.layer = right.layer;
+            pager.addComponent(UITransform).setContentSize(585, 60);
+            pager.setPosition(0, -650, 0); right.addChild(pager);
+            const addButton = (name: string, x: number, caption: string, action: () => void): void => {
+                const node = new Node(name); node.layer = right.layer;
+                node.addComponent(UITransform).setContentSize(150, 48);
+                const graphic = node.addComponent(Graphics);
+                graphic.fillColor = new Color(21, 108, 157, 255); graphic.roundRect(-75, -24, 150, 48, 10); graphic.fill();
+                node.addComponent(Button);
+                const text = new Node('Caption'); text.layer = right.layer;
+                const label = text.addComponent(Label); label.string = caption; label.fontSize = 23; label.lineHeight = 27;
+                node.addChild(text); pager!.addChild(node); node.setPosition(x, 0, 0);
+                // The legacy page's authored Stats and Replay sprites contain
+                // baked labels; don't repurpose or overlay those buttons.
+                node.on(Button.EventType.CLICK, action, this);
+            };
+            addButton('Previous', -225, '上一页', () => { if (this.memberHistoryReady) void this.previousPage(); });
+            addButton('Next', 225, '下一页', () => { if (this.memberHistoryReady) void this.nextPage(); });
+            const indicator = new Node('PageLabel'); indicator.layer = right.layer;
+            const label = indicator.addComponent(Label); label.fontSize = 21; label.lineHeight = 25;
+            pager.addChild(indicator);
+        }
+        pager.active = true;
+        const ready = this.memberHistoryReady && !this.loading;
+        for (const [name, enabled] of [['Previous', ready && this.pageIndex > 0], ['Next', ready && this.currentPage.hasMore === true]] as const) {
+            const node = pager.getChildByName(name);
+            const button = node?.getComponent(Button);
+            const label = node?.getChildByName('Caption')?.getComponent(Label);
+            if (button) button.interactable = enabled;
+            if (label) label.color = enabled ? Color.WHITE : new Color(160, 185, 203, 255);
+        }
+        this.textAt(pager, 'PageLabel', this.memberHistoryReady ? `第 ${this.pageIndex + 1} 页` : '');
+    }
+
     private renderState(form: LegacyForm, text: string, color: Color): void {
         const content = form.find('Right/View/Content'); if (!content) return;
         this.clearGenerated(form.node);
@@ -320,13 +537,9 @@ export class ReplayController {
         const context = this.object(value) as HistoryOpenContext;
         const roomId = String(context.roomId ?? ''); if (!/^\d+$/.test(roomId) || roomId === '0') return;
         try { const detail = this.object(await this.api.room(roomId)) as HistoryDetail;
-            // Hall and club record details have one visual authority. Never resolve
-            // a catalog-specific or legacy record-result prefab on this boundary.
-            const formPath = HISTORY_SMALL_SETTLEMENT;
-            this.forms.register(formPath, { zOrder: 12, lifecycle: {
-                onCreate: form => this.bindHistorySettlement(form),
-                onShow: (form, payload) => { void this.renderHistorySettlement(form, this.object(payload) as HistoryDetail); },
-            }});
+            const play = detail.rounds?.[0]?.playVersion ?? detail.rounds?.[0]?.settlement?.playVersion;
+            const formPath = replayKind(detail.gameCode, detail.playFamily, play) === 'chengdu1001'
+                ? MAHJONG_HISTORY_SETTLEMENT : HISTORY_SMALL_SETTLEMENT;
             await this.forms.show(formPath, { ...detail, recordContext: {
                 source: context.source ?? 'HALL', returnForm: context.returnForm ?? 'UILobbyRecords', roomId,
             }});
@@ -334,6 +547,119 @@ export class ReplayController {
                 gameCode: detail.gameCode ?? '', playFamily: detail.playFamily ?? '',
                 settlementForm: formPath, templateId: 'SmallSettlement' }); }
         catch (failure: unknown) { this.error(failure); }
+    }
+
+    private closeMahjongHistory(): void {
+        ++this.mahjongHistoryGeneration;
+        this.historyMahjong?.dispose();
+        this.historyMahjong = null;
+    }
+
+    private async renderMahjongHistory(form: LegacyForm, detail: HistoryDetail): Promise<void> {
+        this.closeMahjongHistory();
+        const generation = this.mahjongHistoryGeneration;
+        const current = (): boolean => generation === this.mahjongHistoryGeneration && form.isShown();
+        const top = form.find('Small/Top');
+        const body = form.find('Small');
+        if (body) body.active = false;
+        if (!top || !body) {
+            this.forms.close(form.path);
+            this.error(new Error('麻将战绩预制体缺少内容节点'));
+            return;
+        }
+        const roomId = String(detail.roomId ?? '');
+        const rounds = (detail.rounds ?? []).filter(round => Number(round.roundNo) > 0);
+        const roundLimit = Math.max(Number(detail.ruleSnapshot?.roundCount ?? detail.ruleSnapshot?.setCount ?? 0) || 0,
+            ...rounds.map(round => Number(round.roundNo)));
+        const summary = detail.ruleSnapshot?.referenceRuleSummary;
+        const ruleText = Array.isArray(summary) ? summary.map(String).join(' · ') : '成都麻将';
+        const pages = rounds.map(round => ({
+            roomId, stateVersion: 0, currentRound: Number(round.roundNo), totalRounds: roundLimit,
+            settledAtText: this.date(round.settledAt).full, ruleText, canContinue: false,
+            players: (round.settlement?.entries ?? []).filter(entry => Number(entry.playerId) > 0 && Number.isFinite(entry.scoreDelta)).map(entry => ({
+                playerId: String(entry.playerId), displayName: entry.name || `玩家${entry.playerId}`,
+                scoreDelta: Number(entry.scoreDelta), detailLines: [],
+            })),
+        } satisfies Chengdu1001RoundSettlementData)).filter(page => page.players.length >= 2 && page.players.length <= 4);
+        if (!pages.length) {
+            this.forms.close(form.path);
+            await this.forms.show('UIMessage_Drift', null, null, '没有可显示的麻将结算');
+            return;
+        }
+        let selected: ReplayTarget | null = null;
+        const headerPart = (name: string, x: number, width: number): Node => {
+            const node = top.getChildByName(name) ?? new Node(name); node.layer = top.layer;
+            if (!node.parent) top.addChild(node);
+            (node.getComponent(UITransform) ?? node.addComponent(UITransform)).setContentSize(width, 44);
+            node.setPosition(x, 0, 0);
+            return node;
+        };
+        const caption = (node: Node): Label => {
+            const label = node.getComponent(Label) ?? node.addComponent(Label);
+            label.fontSize = 23; label.lineHeight = 31; label.horizontalAlign = Label.HorizontalAlign.CENTER;
+            return label;
+        };
+        const codeText = caption(headerPart('HistoryReplayCode', 550, 240)); codeText.string = '';
+        const replayNode = headerPart('HistoryReplayButton', 925, 160);
+        const replayLabel = caption(replayNode); replayLabel.string = '查看回放';
+        replayLabel.color = new Color(170, 255, 198, 255);
+        const replayBtn = replayNode.getComponent(Button) ?? replayNode.addComponent(Button);
+        replayBtn.interactable = false;
+        replayNode.off(Button.EventType.CLICK, undefined, this);
+        replayNode.on(Button.EventType.CLICK, () => { if (selected) void this.openAuthoritativeReplay(selected); }, this);
+        const cached = new Map<number, Promise<ArchiveChunk>>();
+        try {
+            const { atlas, art } = await loadChengduTileAssets();
+            if (!current()) return;
+            const adapter = this.historyMahjong = new Chengdu1001SmallSettlementAdapter(form.node, {
+                continueGame: () => this.forms.close(form.path), exitRoom: () => this.forms.close(form.path),
+            }, atlas, art);
+            const rendering = adapter.render(pages[0], {
+                history: pages, closeHistory: () => this.forms.close(form.path), startAtFirst: true,
+                historyPageChanged: page => {
+                    if (!current()) return;
+                    const info = rounds.find(round => Number(round.roundNo) === page.currentRound);
+                    const target = selected = { roomId, setId: String(page.currentRound - 1) };
+                    const code = String(info?.replayCode ?? '');
+                    codeText.string = code ? `回放码:${code}` : '回放码:--';
+                    replayBtn.interactable = true;
+                    if (page.stateVersion > 0) return;
+                    let request = cached.get(page.currentRound);
+                    if (!request) {
+                        request = readArchive(this.api, target);
+                        cached.set(page.currentRound, request);
+                    }
+                    void request.then(archive => {
+                        if (!current()) return;
+                        const snapshot = chengduArchiveFrames(archive, target).reverse().find(frame => frame.snapshot.roundScored)?.snapshot;
+                        if (!snapshot) return;
+                        return adapter.enrichHistoryPage({
+                            ...page, stateVersion: snapshot.stateVersion,
+                            totalRounds: Math.max(page.totalRounds, snapshot.totalRounds),
+                            players: Object.entries(snapshot.seats).map(([seatId, seat]) => {
+                                const saved = page.players.find(player => player.playerId === String(seat.playerId));
+                                const winIndex = (snapshot.winningOrder ?? []).indexOf(Number(seatId));
+                                const raw = snapshot.roundScoreDelta?.[String(seat.playerId)];
+                                return {
+                                    playerId: String(seat.playerId), displayName: seat.displayName || saved?.displayName || `玩家${seat.playerId}`,
+                                    avatarUrl: seat.avatarUrl,
+                                    scoreDelta: Number(raw ?? saved?.scoreDelta ?? 0) / (snapshot.scoreScale === 100 ? 100 : 1),
+                                    detailLines: [], handTiles: seat.cards?.filter(tile => tile > 0),
+                                    melds: (snapshot.melds?.[seatId] ?? []).map(meld => ({
+                                        tiles: meld.tiles, concealed: meld.operation === 'GANG' && meld.sourceSeat === Number(seatId),
+                                    })),
+                                    winningSequence: winIndex < 0 ? undefined : winIndex + 1,
+                                };
+                            }),
+                        });
+                    }).catch(() => { cached.delete(page.currentRound); });
+                },
+            });
+            if (current()) body.active = true;
+            await rendering;
+        } catch (failure: unknown) {
+            if (current()) { this.forms.close(form.path); this.error(failure); }
+        }
     }
 
     private async renderHistorySettlement(form: LegacyForm, detail: HistoryDetail): Promise<void> {
@@ -562,7 +888,7 @@ export class ReplayController {
         this.interactable(form.node, 'Btn_Replay', false);
         this.replayButtonLabel(form, '正在加载…');
         try {
-            await this.replayUser.open(target);
+            await this.openAuthoritativeReplay(target);
             this.node.emit('legacy-authoritative-replay-opened', target);
         } catch (failure: unknown) {
             await this.forms.show('UIMessage_Drift', null, null, this.message(failure, '回放加载失败，请稍后重试'));
@@ -587,7 +913,9 @@ export class ReplayController {
 
     private clearGenerated(root: Node): void {
         for (const name of ['Right/View/Content', 'mj_layout_player', 'poker_layout_player']) { const parent = name.includes('/') ? this.at(root, name) : this.desc(root, name); if (!parent) continue;
-            for (const child of [...parent.children]) if (child.name.startsWith('runtime-record-') || child.name.startsWith('runtime-result-')) child.destroy(); }
+            for (const child of [...parent.children]) if (child.name.startsWith('runtime-record-') || child.name.startsWith('runtime-result-')) {
+                child.removeFromParent(); child.destroy();
+            } }
     }
     private accept(generation: number, form: LegacyForm): boolean { return generation === this.generation && this.form === form && form.isShown(); }
     private async shiftDate(form: LegacyForm, delta: number): Promise<void> {
@@ -616,6 +944,13 @@ export class ReplayController {
         const end = new Date(start);
         end.setDate(end.getDate() + 1);
         return { startAt: start.getTime(), endAt: end.getTime() };
+    }
+    private clubMemberDateRange(): { startAt: number; endAt: number } {
+        // The server's club day is Asia/Shanghai. Match that boundary even if
+        // the reviewing phone or computer is set to a different time zone.
+        const day = 86_400_000, offset = 8 * 3_600_000;
+        const startAt = Math.floor((Date.now() + offset) / day) * day - offset - this.dateOffset * day;
+        return { startAt, endAt: startAt + day };
     }
     private active(root: Node, name: string, value: boolean): void { const node = name.includes('/') ? this.at(root, name) : this.desc(root, name); if (node) node.active = value; }
     private interactable(root: Node, name: string, value: boolean): void { const button = this.desc(root, name)?.getComponent(Button); if (button) button.interactable = value; }
@@ -646,8 +981,8 @@ export class ReplayController {
     private at(root: Node, path: string): Node | null { let node: Node | null = root; for (const name of path.split('/')) node = node?.getChildByName(name) ?? null; return node; }
     private object(value: unknown): Record<string, unknown> { return value && typeof value === 'object' ? value as Record<string, unknown> : {}; }
     private message(failure: unknown, fallback: string): string { return failure instanceof Error && failure.message.trim() ? failure.message : fallback; }
-    private date(value: unknown): { date: string; time: string; full: string } { const parsed = new Date(typeof value === 'number' && value < 100000000000 ? value * 1000 : String(value ?? ''));
+    private date(value: unknown, timeZone?: string): { date: string; time: string; full: string } { const parsed = new Date(typeof value === 'number' && value < 100000000000 ? value * 1000 : String(value ?? ''));
         if (!Number.isFinite(parsed.getTime())) return { date: '-', time: '', full: '' };
-        const date = parsed.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }); const time = parsed.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+        const date = parsed.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit', timeZone }); const time = parsed.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone });
         return { date, time, full: `${date} ${time}` }; }
 }

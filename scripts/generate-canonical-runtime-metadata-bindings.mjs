@@ -39,9 +39,57 @@ for (const row of rows) {
   }
 }
 
+const optionalOption = name => {
+  const index = process.argv.indexOf(name);
+  return index < 0 ? undefined : option(name);
+};
+const chengduManifestInput = optionalOption('--chengdu-runtime-manifest');
+let bindingManifestSha256 = registrySha256;
+let bindingReleaseEdition = registry.releaseEdition;
+if (chengduManifestInput) {
+  // The joint XML release publishes fresh locks only for 1001/2001. The
+  // previously signed registry supplies provider/client routing for all games.
+  const manifestBytes = await readFile(chengduManifestInput);
+  const manifest = JSON.parse(manifestBytes);
+  const xmlIds = new Set([1001, 2001]);
+  const changedIds = manifest.issuanceEvidence?.changedGameIds;
+  if (manifest.schemaVersion !== 1 || manifest.manifestKind !== 'runtime-metadata-canonical'
+      || manifest.manifestStatus !== 'SIGNED_CANONICAL_INPUT' || manifest.consumable !== true
+      || typeof manifest.releaseEdition !== 'string' || !manifest.releaseEdition
+      || registry.registryStatus !== 'SIGNED_CANONICAL_INPUT' || registry.consumable !== true
+      || !Array.isArray(manifest.rows) || manifest.rows.length !== rows.length
+      || manifest.issuanceEvidence?.kind !== 'XML_SOURCE_PUBLICATION'
+      || !Array.isArray(changedIds) || changedIds.length !== xmlIds.size
+      || [...xmlIds].some(id => !changedIds.includes(id))
+      || manifest.issuanceEvidence.unchangedGameCount !== rows.length - xmlIds.size) {
+    throw new Error('CHENGDU_RUNTIME_PUBLICATION_INVALID');
+  }
+  const manifestById = new Map(manifest.rows.map(row => [row.gameId, row]));
+  const identityFields = ['gameCode', 'family', 'playVersion', 'regionCode', 'contractVersion',
+    'snapshotSchemaVersion', 'cardCodecVersion', 'eventInterpreterVersion', 'protocolVersion'];
+  const lockFields = ['sourceHash', 'releaseId', 'indexGeneration'];
+  for (const row of rows) {
+    const published = manifestById.get(row.gameId);
+    if (!published || row.status !== 'CONSUMABLE' || row.providerKey === null || row.contractVersion === null
+        || identityFields.some(key => !published[key] || published[key] !== row[key])) {
+      throw new Error(`CHENGDU_RUNTIME_IDENTITY_MISMATCH gameId=${row.gameId}`);
+    }
+    if (!/^[a-f0-9]{64}$/.test(published.sourceHash ?? '')
+        || !Number.isSafeInteger(published.releaseId) || published.releaseId <= 0
+        || !Number.isSafeInteger(published.indexGeneration) || published.indexGeneration <= 0
+        || (!xmlIds.has(row.gameId) && lockFields.some(key => published[key] !== row[key]))) {
+      throw new Error(`CHENGDU_RUNTIME_LOCK_MISMATCH gameId=${row.gameId}`);
+    }
+  }
+  bindingManifestSha256 = createHash('sha256').update(manifestBytes).digest('hex');
+  bindingReleaseEdition = manifest.releaseEdition;
+}
+
 const literal = value => JSON.stringify(value);
 const bindingLiteral = row => `  Object.freeze({gameId:${row.gameId},gameCode:${literal(row.gameCode)},family:${literal(row.family)},playVersion:${literal(row.playVersion)},regionCode:${literal(row.regionCode)},providerKey:${literal(row.providerKey)},clientRuntimeEntry:${literal(row.clientRuntimeEntry)},contractVersion:${literal(row.contractVersion)},status:${literal(row.status)},failureCodes:Object.freeze(${literal(row.failureCodes ?? [])})})`;
-const content = `/* GENERATED FILE. Source: explicit signed canonical identity registry. Do not hand edit. */
+const bindingSource = chengduManifestInput ? 'signed Chengdu runtime manifest + canonical identity registry'
+  : 'explicit signed canonical identity registry';
+const content = `/* GENERATED FILE. Source: ${bindingSource}. Do not hand edit. */
 export type CanonicalIdentityRuntimeStatus = 'CONSUMABLE' | 'FAIL_CLOSED';
 
 export interface CanonicalRuntimeMetadataBinding {
@@ -57,8 +105,8 @@ export interface CanonicalRuntimeMetadataBinding {
     readonly failureCodes: readonly string[];
 }
 
-export const CANONICAL_RUNTIME_METADATA_MANIFEST_SHA256 = ${literal(registrySha256)} as const;
-export const CANONICAL_RUNTIME_METADATA_RELEASE_EDITION = ${literal(registry.releaseEdition)} as const;
+export const CANONICAL_RUNTIME_METADATA_MANIFEST_SHA256 = ${literal(bindingManifestSha256)} as const;
+export const CANONICAL_RUNTIME_METADATA_RELEASE_EDITION = ${literal(bindingReleaseEdition)} as const;
 export const CANONICAL_RUNTIME_METADATA_BINDINGS: readonly CanonicalRuntimeMetadataBinding[] = Object.freeze([
 ${rows.map(bindingLiteral).join(',\n')}
 ]);
@@ -98,10 +146,6 @@ export function assertCanonicalManifest(expectedSha256: string, expectedEdition:
 
 // Catalog projection uses the same explicit registry identity input.
 let catalogProjection = null;
-const optionalOption = name => {
-  const index = process.argv.indexOf(name);
-  return index < 0 ? undefined : process.argv[index + 1];
-};
 const catalogInput = optionalOption('--catalog-input');
 const presentationInput = optionalOption('--presentation-input');
 const catalogOutput = optionalOption('--catalog-output');

@@ -412,9 +412,10 @@ export class ProtocolClient extends LegacyWebSocketClient {
             return Promise.reject(new Error('COMMON_ROOM_AUTHORITY_CURSOR_REQUIRED'));
         }
         const identity = String(payload.identity ?? '').trim();
+        const isPreset = command === 'chat.quick' || command === 'chat.quickText';
         const quickId = command === 'chat.text' ? 0
             : command === 'chat.expression' ? 100 + Number(identity)
-                : command === 'chat.quick' ? Number(identity) : undefined;
+                : isPreset ? Number(identity) : undefined;
         if (quickId !== undefined && (!Number.isSafeInteger(quickId) || quickId < 0 || quickId > 9999)) {
             return Promise.reject(new Error('COMMON_ROOM_QUICK_ID_INVALID'));
         }
@@ -424,10 +425,13 @@ export class ProtocolClient extends LegacyWebSocketClient {
         }
         return this.request<unknown>('common.room.dispatch', {
             ...payload, action,
-            ...(quickId !== undefined ? { quickId, content: command === 'chat.text' ? payload.text : '' } : {}),
+            ...(quickId !== undefined ? { quickId, content: command === 'chat.text' || isPreset ? (payload.text ?? '') : '' } : {}),
             ...(assetId !== undefined ? { assetId } : {}),
+            // Chat is an authenticated transient event, not a turn mutation.
+            // Do not tie it to a turn version that can advance in flight.
+            ...(action !== 'quick_text' ? { expectedStateVersion: cursor.stateVersion } : {}),
             roomId: authority.roomId, playVersion: authority.playVersion,
-            roundNo: cursor.roundNo, expectedStateVersion: cursor.stateVersion, seatId,
+            roundNo: cursor.roundNo, seatId,
         }).then(response => {
             const body = response && typeof response === 'object'
                 ? response as Record<string, unknown> : {};
